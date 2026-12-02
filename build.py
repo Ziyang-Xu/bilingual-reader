@@ -996,6 +996,11 @@ def backfill_fingerprints():
         write_json_atomic(BOOKS, books, indent=1)
 
 
+def is_project(d):
+    """A code project (git repo / Python environment) inside the library: not books, don't scan it."""
+    return any(os.path.exists(os.path.join(d, x)) for x in (".git", ".venv", ".venv-mlx", "pyvenv.cfg", "node_modules"))
+
+
 def book_id_for(path):
     """A book is recognised by its content, not its path: moving or renaming a file (or
     reorganising the library's folders) keeps its id, and with it the built pages, notes,
@@ -1272,7 +1277,7 @@ def main():
             files = []
             for d, sub, names in os.walk(root):
                 sub[:] = [s for s in sub if args.recursive and not s.startswith(".")
-                          and os.path.join(d, s) != ROOT]
+                          and os.path.join(d, s) != ROOT and not is_project(os.path.join(d, s))]
                 files += [os.path.join(d, n) for n in names if n.lower().endswith((".epub", ".pdf"))]
             files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))   # EPUBs, then top-level books first
             backfill_fingerprints()

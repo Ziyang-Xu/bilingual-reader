@@ -165,7 +165,8 @@ def library():
     files = []
     if root and os.path.isdir(root):
         for d, sub, names in os.walk(root):
-            sub[:] = sorted(x for x in sub if not x.startswith(".") and os.path.join(d, x) != HERE)
+            sub[:] = sorted(x for x in sub if not x.startswith(".") and os.path.join(d, x) != HERE
+                            and not build_module().is_project(os.path.join(d, x)))
             files += [os.path.join(d, n) for n in names if n.lower().endswith((".pdf", ".epub")) and not n.startswith(".")]
     # same order as the translator: EPUBs, then top-level books first, then by path
     files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))
