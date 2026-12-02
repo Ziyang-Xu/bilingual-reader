@@ -958,25 +958,65 @@ class EpubBook:
 
 
 # ---------------------------------------------------------------- books.json
+FINGERPRINTS = {}       # absolute path -> content fingerprint (filled by book_id_for)
+
+
+def fingerprint(path):
+    """Identity of a book file independent of its name and folder: size + first and last MiB."""
+    size = os.path.getsize(path)
+    h = hashlib.sha1(str(size).encode())
+    with open(path, "rb") as f:
+        h.update(f.read(1 << 20))
+        if size > 2 << 20:
+            f.seek(-(1 << 20), 2)
+            h.update(f.read(1 << 20))
+    return h.hexdigest()[:16]
+
+
 def register(book_id, title, kind, source, pages, total):
     books = read_json(BOOKS, [])
     old = next((b for b in books if b["id"] == book_id), {})
     entry = dict(old, id=book_id, title=title, kind=kind, source=source, total=total,
                  pages=sorted(set(pages) | set(old.get("pages", []))))
+    if FINGERPRINTS.get(source):
+        entry["fingerprint"] = FINGERPRINTS[source]
     books = [b for b in books if b["id"] != book_id] + [entry]
     write_json_atomic(BOOKS, books, indent=1)
 
 
+def backfill_fingerprints():
+    """Give every registered book whose file is where we last saw it a content fingerprint,
+    so it is still recognised after you move or rename it."""
+    books, changed = read_json(BOOKS, []), False
+    for b in books:
+        if not b.get("fingerprint") and b.get("source") and os.path.exists(b["source"]):
+            b["fingerprint"] = fingerprint(b["source"])
+            changed = True
+    if changed:
+        write_json_atomic(BOOKS, books, indent=1)
+
+
 def book_id_for(path):
-    """Reuse the id of an already registered source file, else a stable slug."""
+    """A book is recognised by its content, not its path: moving or renaming a file (or
+    reorganising the library's folders) keeps its id, and with it the built pages, notes,
+    bookmarks and reading progress. The registered source path follows the file."""
     src = os.path.abspath(path)
-    for b in read_json(BOOKS, []):
+    fp = FINGERPRINTS.get(src) or fingerprint(src)
+    FINGERPRINTS[src] = fp
+    books = read_json(BOOKS, [])
+    for b in books:                                   # same content (maybe moved / renamed)
+        if b.get("fingerprint") == fp:
+            if b.get("source") != src and not os.path.exists(b.get("source") or ""):
+                b["source"] = src                     # moved: follow it
+                write_json_atomic(BOOKS, books, indent=1)
+            return b["id"], b.get("title")
+    for b in books:                                   # registered before fingerprints existed
         if b.get("source") == src:
             return b["id"], b.get("title")
     stem = os.path.splitext(os.path.basename(path))[0]
     slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode().lower())
     slug = slug.strip("-")[:40].strip("-") or "book"
-    return "%s-%s" % (slug, hashlib.sha1(src.encode()).hexdigest()[:6]), None
+    return "%s-%s" % (slug, fp[:6]), None
 
 
 def nice_title(path, meta, kind):
@@ -1200,6 +1240,7 @@ def main():
                           and os.path.join(d, s) != ROOT]
                 files += [os.path.join(d, n) for n in names if n.lower().endswith((".epub", ".pdf"))]
             files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))   # EPUBs, then top-level books first
+            backfill_fingerprints()
             log("library %s: %d books (%d epub, %d pdf)" % (root, len(files),
                 sum(f.lower().endswith(".epub") for f in files), sum(f.lower().endswith(".pdf") for f in files)))
             for i, f in enumerate(files, 1):

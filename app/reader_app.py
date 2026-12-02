@@ -47,6 +47,7 @@ PY = "/usr/bin/python3"           # build.py / serve.py use the system Python (+
 STATUS = os.path.join(ROOT, "cache", "status.json")
 LOCK = os.path.join(ROOT, "cache", "run.lock")
 BUILD_LOG = os.path.join(ROOT, "cache", "build.log")
+RESCAN_MIN = 30                   # look for new / moved books this often when nothing is running
 
 
 def load_config():
@@ -98,6 +99,7 @@ class App(NSObject):
         self.serve = None
         self.job = None
         self.paused = not self.cfg["translate"]
+        self.last_scan = time.time()
         return self
 
     # ------------------------------------------------------------ lifecycle
@@ -207,6 +209,12 @@ class App(NSObject):
     def tick_(self, _):
         self.ensure_serve()
         running = self.job_running()
+        if running:
+            self.last_scan = time.time()
+        elif (not self.paused and self.cfg["library"] and os.path.isdir(os.path.expanduser(self.cfg["library"]))
+              and time.time() - self.last_scan > RESCAN_MIN * 60):
+            self.start_job()                       # new / moved books: pick them up (finished pages are skipped)
+            self.last_scan = time.time()
         st = {}
         try:
             st = json.load(open(STATUS))
@@ -226,7 +234,13 @@ class App(NSObject):
             self.i_book.setTitle_("")
             self.i_toggle.setTitle_("继续翻译" if not done else "重新检查书库")
         self.i_book.setHidden_(not running)
-        self.i_lib.setTitle_("书库：" + (self.cfg["library"] or "未选择（点这里选择）"))
+        lib = self.cfg["library"]
+        if not lib:
+            self.i_lib.setTitle_("书库：未选择（点这里选择）")
+        elif not os.path.isdir(os.path.expanduser(lib)):
+            self.i_lib.setTitle_("书库文件夹不见了（点这里重新选择）")
+        else:
+            self.i_lib.setTitle_("书库：" + lib)
         try:
             ms = json.loads(urllib.request.urlopen("http://127.0.0.1:8090/service/status", timeout=1).read())
             m = "加载中…" if ms["loading"] else ("已加载，%d 分钟后空闲释放" % max(0, ms["idle_unload_min"] - ms["idle_s"] // 60)
