@@ -180,6 +180,7 @@ class App(NSObject):
             defaults.setDouble_forKey_(390.0, key)
         self.status = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
         self.status.setAutosaveName_("BilingualReader")
+        self.status.button().setAccessibilityLabel_("双语阅读器")      # name for VoiceOver / menu-bar managers
         btn = self.status.button()
         img = symbol("book.pages", "译")
         if img is not None:
