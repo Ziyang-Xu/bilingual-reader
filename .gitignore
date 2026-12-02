@@ -1,0 +1,21 @@
+# Generated from your own books: page images, extracted text, translations, unpacked EPUBs.
+# Never commit these (copyright, and they can be hundreds of MB).
+web/data/
+
+# Translation cache, logs, run state
+cache/
+
+# Your notes, bookmarks and reading progress
+notes/
+
+# Local Python environment for MLX
+.venv-mlx/
+.venv/
+__pycache__/
+*.pyc
+*.tmp
+
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/

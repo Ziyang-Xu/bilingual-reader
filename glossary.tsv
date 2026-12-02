@@ -1,0 +1,42 @@
+# Glossary for the local translator: English term <TAB> Chinese <TAB> optional note.
+# Only the terms that occur in a paragraph are given to the model with that paragraph.
+# Matching ignores case and also catches plurals (ley -> leys). Lines starting with # are ignored.
+# Editing an entry: sentences containing the term are translated again on the next run.
+# Avoid words with several meanings (sow = pig / to plant, stock, drill ...): every match is applied.
+holding	农场	smallholding / farm, not a company
+smallholding	小农场
+self-supporter	自给自足者
+self-sufficiency	自给自足
+husbandry	农牧经营
+ley	轮作草地	temporary grass and clover
+rotation	轮作
+four-course rotation	四年轮作制
+clamp	土豆窖堆	outdoor store for roots under straw and earth
+poach	踩烂	animals trampling wet land
+muck	厩肥
+muck-heap	粪堆
+dung	粪肥
+fodder	饲料
+haulm	茎叶
+earth up	培土
+tilth	细碎表土
+heifer	小母牛
+ewe	母羊
+gilt	后备母猪
+boar	公猪
+hay	干草
+silage	青贮饲料
+compost	堆肥
+mulch	覆盖物
+brassica	芸薹属蔬菜
+pulses	豆类
+scythe	长柄镰刀
+rick	草垛
+byre	牛棚
+pasture	牧场
+deep litter	厚垫料
+cold frame	冷床
+cloche	钟形罩
+green manure	绿肥
+Dexter	德克斯特牛
+Balfour method	巴尔弗养鸡法

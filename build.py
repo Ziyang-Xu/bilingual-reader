@@ -1,0 +1,1231 @@
+#!/usr/bin/env python3
+"""Build sentence-aligned bilingual pages for the local reader (web/).
+
+    # every EPUB, then every PDF in a folder (resumable, safe to interrupt)
+    python3 -E build.py library ~/Books [--recursive]
+    # one book, some pages
+    python3 -E build.py pdf  BOOK.pdf  [--id ID] [--title TITLE] [--pages 18-39]
+    python3 -E build.py epub BOOK.epub [--id ID] [--title TITLE] [--pages 18-41]
+    (-E, not -I: Pillow lives in the user site-packages, which -I hides)
+
+    python3 serve.py                       ->  http://127.0.0.1:8765/
+
+Per page: text + geometry -> paragraphs (indents, run-in headings, titles broken
+over lines, lists) -> sentences -> translation -> web/data/<id>/pNNN.json.
+
+Translation engines (--engine):
+  mlx (default)  TranslateGemma 12B on mlx_lm.server (mlx_server.sh, started
+                 automatically). A whole paragraph per request, one sentence per
+                 line, preceded by the section heading and the previous sentence
+                 as context; terms from glossary.tsv are added to the prompt.
+  <ollama model> the same through Ollama, e.g. translategemma:12b
+  google         unofficial free endpoint (rate limited; backs off and retries)
+
+Persistence: translations are appended to cache/translations.jsonl (fsync'd),
+pages and books.json are replaced atomically, finished pages are skipped on the
+next run (and rebuilt when their translations are missing, e.g. after a glossary
+edit). Progress: cache/status.json and cache/build.log.
+
+PDF:  needs a text layer (pdftotext -bbox-layout gives word boxes); the page
+      is shown as an image (pdftoppm) with sentence rectangles on top.
+EPUB: fixed-layout pages (one absolutely positioned element per line) are
+      shown as-is in an iframe; sentences are stored as (line, start, end)
+      character ranges and the browser computes their rectangles.
+"""
+import argparse
+import datetime
+import glob
+import hashlib
+import html
+import json
+import os
+import posixpath
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+from html.parser import HTMLParser
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(ROOT, "web")
+CACHE_DIR = os.path.join(ROOT, "cache")
+LEGACY_CACHE = os.path.join(CACHE_DIR, "translations.json")
+CACHE = os.path.join(CACHE_DIR, "translations.jsonl")
+STATUS = os.path.join(CACHE_DIR, "status.json")
+LOG = os.path.join(CACHE_DIR, "build.log")
+LOCK = os.path.join(CACHE_DIR, "run.lock")
+BOOKS = os.path.join(WEB, "data", "books.json")
+SCHEMA = 7          # bump when page JSON changes; older pages are rebuilt
+OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
+MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
+
+
+# ---------------------------------------------------------------- small helpers
+def log(msg):
+    line = "%s %s" % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg)
+    print(line, flush=True)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def write_json_atomic(path, obj, indent=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=indent)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+STATUS_NOW = {}
+
+
+def status(**kw):
+    STATUS_NOW.update(kw, updated=datetime.datetime.now().isoformat(timespec="seconds"))
+    write_json_atomic(STATUS, STATUS_NOW, indent=1)
+
+
+# ---------------------------------------------------------------- sentences
+ABBR = {
+    "e.g", "i.e", "etc", "p", "pp", "dr", "mr", "mrs", "ms", "st", "fig", "figs",
+    "cf", "vs", "approx", "ca", "jr", "sr", "prof", "mt", "vol", "ed", "eds", "al",
+    "inc", "ltd", "oz", "lb", "lbs", "ft", "yd", "yds", "cm", "mm", "km", "sq",
+    "hr", "hrs", "no", "nos", "var", "spp", "sp",
+}
+TERM = re.compile(r"[.!?…]+[\"”’»)\]]*")
+OPENERS = "“\"‘'([«"
+
+
+def split_sentences(text):
+    """Return (start, end) spans of sentences in text."""
+    spans, start = [], 0
+    for m in TERM.finditer(text):
+        end = m.end()
+        nxt = end
+        while nxt < len(text) and text[nxt] == " ":
+            nxt += 1
+        if nxt >= len(text):
+            break
+        c = text[nxt]
+        if nxt == end:              # "e.g.x", "3.5", "p.121": no space -> no break ...
+            # ... except "sell.Of": some fixed-layout EPUBs drop the space glyph
+            if not (c.isupper() and re.search(r"[a-z]{2}[.!?]+$", text[:end])):
+                continue
+        if not (c.isupper() or c.isdigit() or c in OPENERS):
+            continue
+        if text[m.start()] == "." and m.end() - m.start() == 1:
+            wm = re.search(r"(\S+)$", text[start:m.start()])
+            w = (wm.group(1) if wm else "").lower().lstrip(OPENERS)
+            if w in ABBR or re.fullmatch(r"[a-z]", w) or re.fullmatch(r"(?:[a-z]\.)+[a-z]", w):
+                continue
+        spans.append((start, end))
+        start = nxt
+    if text[start:].strip():
+        spans.append((start, len(text)))
+    out = []
+    for s, e in spans:
+        while s < e and text[s].isspace():
+            s += 1
+        while e > s and text[e - 1].isspace():
+            e -= 1
+        if e > s:
+            out.append((s, e))
+    return out
+
+
+def ends_sentence(t):
+    return bool(re.search(r"[.!?…:][\"”’)\]]*\s*$", t))
+
+
+GLOSSARY = os.path.join(ROOT, "glossary.tsv")
+
+
+class Glossary:
+    """glossary.tsv: term <TAB> Chinese [<TAB> note]. Reloaded when the file changes."""
+    def __init__(self):
+        self.mtime, self.entries, self.rx = None, [], None
+
+    def load(self):
+        try:
+            mt = os.stat(GLOSSARY).st_mtime
+        except OSError:
+            self.entries, self.rx = [], None
+            return
+        if mt == self.mtime:
+            return
+        self.mtime, self.entries = mt, []
+        for line in open(GLOSSARY, encoding="utf-8"):
+            if line.strip() and not line.startswith("#"):
+                f = line.rstrip("\n").split("\t")
+                if len(f) >= 2 and f[0].strip() and f[1].strip():
+                    self.entries.append((f[0].strip(), f[1].strip()))
+        self.entries.sort(key=lambda e: -len(e[0]))              # longest first: "muck-heap" before "muck"
+        self.rx = re.compile(r"(?<![\w-])(%s)(?:e?s)?(?![\w-])" % "|".join(re.escape(e) for e, _ in self.entries),
+                             re.I) if self.entries else None
+        self.by = {e.lower(): (e, z) for e, z in self.entries}
+
+    def matches(self, text):
+        self.load()
+        if not self.rx:
+            return []
+        seen = []
+        for m in self.rx.finditer(text):
+            e = self.by[m.group(1).lower()]
+            if e not in seen:
+                seen.append(e)
+        return seen
+
+    def instruction(self, text):
+        es = self.matches(text)
+        return ("Use these term translations: %s. " % "; ".join('"%s" = %s' % e for e in es)) if es else ""
+
+    def signature(self, text):
+        es = self.matches(text)
+        return hashlib.sha1(";".join("%s=%s" % e for e in es).encode()).hexdigest()[:6] if es else ""
+
+
+GLOSS = Glossary()
+
+
+DANGLING = re.compile(r"(?:^|\s)(?:of|the|a|an|and|or|nor|but|to|for|in|on|at|by|from|with|into|onto|as|than|that|"
+                      r"via|&|de|du|des|la|le|les|et|ou|à|au|aux|en|pour|par|sur|dans|avec|un|une|d'|l')$", re.I)
+
+
+def dangling(t):
+    """Text that cannot end here: 'The Complete Book of', 'THE MEANING OF', 'soil,'."""
+    t = t.rstrip()
+    return bool(DANGLING.search(t) or re.search(r"[,\-–—(/&]$", t) or re.search(r"\b(?:d|l)['’]$", t, re.I))
+
+
+def continues(text, nxt):
+    """Layout broke a sentence: the previous block stops on a word that needs a
+    continuation, or the next one starts in lower case."""
+    if not text or ends_sentence(text):
+        return False
+    return dangling(text) or nxt[:1].islower()
+
+
+def heading_like(t):
+    """A short line without final punctuation: section heading, label, run-in title."""
+    return len(t.split()) <= 10 and bool(re.search(r"[A-Za-z]", t)) \
+        and not re.search(r"[.!?…:;,]['\"”’)\]]*$", t)
+
+
+def new_para_in_column(text, indent, size, face_changed, prev_len, para_max):
+    """Paragraphs without blank lines between them (book typography): after a finished
+    sentence, a new paragraph starts with a first-line indent, with a run-in heading in
+    another face ("Cows  First, the cow ..."), or after a clearly short last line.
+    prev_len / para_max: length of the previous line / longest line so far (chars or width)."""
+    if not ends_sentence(text):
+        return False
+    if 0.5 * size < indent < 4 * size:
+        return True
+    if face_changed:
+        return True
+    return para_max > 0 and prev_len < 0.6 * para_max
+
+
+def is_heading(t):
+    """Short all-caps line without final punctuation: 'THE FOOD CHAIN'."""
+    letters = re.sub(r"[^A-Za-z]", "", t)
+    return 0 < len(t) <= 60 and len(letters) >= 3 and letters.isupper() and not ends_sentence(t)
+
+
+def keep_para(pa):
+    return bool(re.search(r"[^\W\d_]", pa.text))      # drop bare page numbers
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKC", s).replace("­", "")
+    s = re.sub(r"([a-z][,;:])(?=[A-Za-z])", r"\1 ", s)        # "land,you" -> "land, you"
+    s = re.sub(r"([a-z]{2}[.!?])(?=[A-Z])", r"\1 ", s)        # "sell.Of"  -> "sell. Of"
+    s = re.sub(r"\s+", " ", s).strip()
+    toks = s.split(" ")
+    if len(toks) >= 3 and all(len(t) == 1 for t in toks):    # letter-spaced "O c e a n s"
+        s = "".join(toks)
+    return s
+
+
+# ---------------------------------------------------------------- translation
+class Blocked(Exception):
+    """Google answered with its rate-limit / captcha page."""
+
+
+NOTE = re.compile(r"[（(][^（）()]*(根据|语境|可选|翻译|译为|注[:：]|直译|意译|备选)[^（）()]*[)）]")
+
+
+def clean_local(src, out):
+    """LLM habits on isolated short lines: alternatives + a note in brackets
+    ("盛夏时节。晚夏。（根据具体语境…）"). Keep the first rendering only."""
+    noted = bool(NOTE.search(out)) or bool(re.search(r"\s/\s|或者", out))
+    out = NOTE.sub("", out).strip()
+    if not re.search(r"[.!?:;]\W*$", src):          # heading / label: no full stop of its own
+        parts = [p for p in re.split(r"[。；;]|\s/\s|或者", out) if p.strip()]
+        if noted and len(src.split()) <= 6 and len(parts) > 1:
+            out = parts[0].strip()
+        out = re.sub(r"[。.]$", "", out)
+    return out
+
+
+class Translator:
+    """Google machine translation with an append-only, fsync'd cache and
+    unlimited retries with exponential back-off."""
+
+    def __init__(self, tl="zh-CN", pace=1.5, wait0=15, wait_max=3600, engine="google", workers=1):
+        self.tl, self.pace, self.wait0, self.wait_max = tl, pace, wait0, wait_max
+        self.engine, self.workers = engine, workers      # engine: "google" or an Ollama model name
+        self.ctx_head = self.ctx_prev = None             # running context for paragraph translation
+        self.label = "translategemma-12b" if engine in ("mlx", "translategemma:12b") else engine
+        if engine != "google":
+            self.pace = self.pace0 = 0
+        self.pace0, self.ok = pace, 0
+        self.cache = dict(read_json(LEGACY_CACHE, {}))
+        self.origin = {k: "google" for k in self.cache}         # key -> engine that produced it
+        if os.path.exists(CACHE):
+            with open(CACHE, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        r = json.loads(line)
+                        self.cache[r["k"]] = r["v"]
+                        self.origin[r["k"]] = r.get("e", "google")
+                    except (ValueError, KeyError):
+                        pass                    # half-written last line after a crash
+        self.new = 0
+
+    def key(self, t):
+        # local model translations are made with paragraph context: own namespace, so the
+        # sentence-by-sentence results of earlier runs are not reused
+        if self.engine == "google":
+            return self.tl + "|" + t
+        g = GLOSS.signature(t)                     # glossary edits -> new key -> translated again
+        return self.tl + "#ctx" + ("~" + g if g else "") + "|" + t
+
+    def get(self, t):
+        return self.cache.get(self.key(t))
+
+    @staticmethod
+    def wanted(t):
+        # fragments of <= 3 letters ("W", "e a": letters of curved text) stay as they are
+        return len(re.findall(r"[^\W\d_]", t)) > 3
+
+    def _store(self, pairs):
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(CACHE, "a", encoding="utf-8") as f:
+            for t, z in pairs:
+                self.cache[self.key(t)] = z
+                self.origin[self.key(t)] = self.label
+                f.write(json.dumps({"k": self.key(t), "v": z, "e": self.label}, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def _request(self, lines):
+        # curl, not urllib: Google answers 429 to the system Python's TLS client.
+        url = ("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=%s&dt=t"
+               % self.tl)
+        cmd = ["curl", "-sS", "-m", "60", "-X", "POST", "--data-urlencode", "q@-",
+               "-w", "\n@@HTTP %{http_code}", url]
+        r = subprocess.run(cmd, input="\n".join(lines).encode("utf-8"), capture_output=True)
+        if r.returncode != 0:
+            raise RuntimeError("network: " + (r.stderr.decode("utf-8", "replace").strip() or "curl exit %d" % r.returncode))
+        body, _, code = r.stdout.decode("utf-8", "replace").rpartition("\n@@HTTP ")
+        if code in ("302", "429") or "google.com/sorry" in body:
+            raise Blocked("HTTP %s: Google flagged unusual traffic (rate limit / captcha page)" % code)
+        if code != "200":
+            raise RuntimeError("HTTP %s" % code)
+        data = json.loads(body)
+        return "".join(seg[0] for seg in data[0] if seg and seg[0]).split("\n")
+
+    # ------------------------------------------------ local model (Ollama, e.g. TranslateGemma)
+    LANGS = {"en": "English", "fr": "French", "zh-CN": "Chinese", "zh-Hans": "Chinese"}
+    FR = set("le la les des du une est et pour dans sur qui que au aux avec sont pas plus ou par ce cette il elle on être".split())
+    EN = set("the and of to is in for with that are be on as it this by or from can at an not".split())
+
+    def _src_lang(self, t):
+        w = re.findall(r"[a-zàâçéèêëîïôûùüÿœ']+", t.lower())
+        fr = sum(x in self.FR for x in w) + 2 * len(re.findall(r"[àâçéèêëîïôûùœ]", t.lower()))
+        en = sum(x in self.EN for x in w)
+        return "fr" if fr > en else "en"
+
+    def _request_local(self, text):
+        out = self._complete(text)
+        if self.tl.startswith("zh"):                    # one sentence in, one line out
+            out = re.sub(r"\s*\n\s*", "", out)
+        if not out:
+            raise RuntimeError("empty translation")
+        return [clean_local(text, out)]
+
+    def _request_para(self, ctx, sents):
+        """Translate context lines + the paragraph's sentences in one request, one per line.
+        Returns the sentences' translations, or None when the model merged/split lines."""
+        lines = ctx + sents
+        out = [l.strip() for l in self._complete("\n".join(lines), max_tokens=2048).split("\n") if l.strip()]
+        if len(out) != len(lines):
+            return None
+        return [clean_local(t, z) for t, z in zip(sents, out[len(ctx):])]
+
+    def _complete(self, text, max_tokens=512):
+        sl = self._src_lang(text)
+        src, dst = self.LANGS[sl], self.LANGS.get(self.tl, "Chinese")
+        tcode = "zh-Hans" if self.tl.startswith("zh") else self.tl
+        # prompt recommended on the TranslateGemma model card
+        prompt = ("You are a professional %s (%s) to %s (%s) translator. Your goal is to accurately convey "
+                  "the meaning and nuances of the original %s text while adhering to %s grammar, vocabulary, "
+                  "and cultural sensitivities.\nProduce only the %s translation, without any additional "
+                  "explanations or commentary. %sPlease translate the following %s text into %s:\n\n\n%s"
+                  % (src, sl, dst, tcode, src, dst, dst, GLOSS.instruction(text), src, dst, text))
+        if self.engine == "mlx":
+            # mlx_lm.server batches concurrent requests (--decode-concurrency); raw Gemma turn
+            # format = what the model's chat template renders (the tokenizer adds <bos>)
+            body = json.dumps({"prompt": "<start_of_turn>user\n" + prompt + "<end_of_turn>\n<start_of_turn>model\n",
+                               "max_tokens": max_tokens, "temperature": 0, "stop": ["<end_of_turn>"]}).encode()
+            req = urllib.request.Request(MLX + "/v1/completions", body, {"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=600) as r:
+                out = json.loads(r.read())["choices"][0]["text"]
+        else:
+            body = json.dumps({"model": self.engine, "stream": False, "keep_alive": "30m",
+                               "messages": [{"role": "user", "content": prompt}],
+                               "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": 4096}}).encode()
+            req = urllib.request.Request(OLLAMA + "/api/chat", body, {"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=600) as r:
+                out = json.loads(r.read())["message"]["content"]
+        return re.sub(r"<[^>\s]*(turn|eos|bos)[^>]*>", "", out).strip()
+
+    def translate_paras(self, paras):
+        """Paragraph-aware translation (local models). Each paragraph is translated in one
+        request, its sentences one per line, preceded by context lines: the current section
+        heading and the sentence before. Context carries over from page to page
+        (self.ctx_head / self.ctx_prev, reset per book)."""
+        if self.engine == "google":
+            return self.translate([t for p in paras for t in p])
+        jobs, todo = [], 0
+        for para in paras:
+            sents = [t for t in para if self.wanted(t)]
+            heading = len(para) == 1 and heading_like(para[0])
+            for i in range(0, len(sents), 12):                     # long paragraphs: chunks
+                chunk = sents[i:i + 12]
+                prev = sents[i - 1] if i else self.ctx_prev
+                ctx = [c for c in ((self.ctx_head if not heading else None), prev) if c]
+                if any(self.get(t) is None for t in chunk):
+                    jobs.append((ctx, chunk))
+                    todo += sum(self.get(t) is None for t in chunk)
+            if heading:
+                self.ctx_head = para[0]
+            if sents:
+                self.ctx_prev = sents[-1]
+        from concurrent.futures import ThreadPoolExecutor
+        def run(job):
+            ctx, chunk = job
+            res = self._request_patiently(("para", ctx, chunk))
+            if res is None:                                        # line count mismatch
+                res = [self._request_patiently([t])[0] for t in chunk]
+            return chunk, res
+        with ThreadPoolExecutor(max(1, self.workers)) as ex:
+            for chunk, res in ex.map(run, jobs):
+                fresh = [(t, z) for t, z in zip(chunk, res) if self.get(t) is None]
+                self._store(fresh)
+                self.new += len(fresh)
+        return todo
+
+    def _translate_local(self, todo):
+        from concurrent.futures import ThreadPoolExecutor
+        def one(t):
+            return t, self._request_patiently([t])[0]
+        with ThreadPoolExecutor(max(1, self.workers)) as ex:
+            for t, z in ex.map(one, todo):
+                self._store([(t, z)])
+                self.new += 1
+        return len(todo)
+
+    def _request_patiently(self, lines):
+        wait = None
+        while True:
+            try:
+                if self.engine == "google":
+                    res = self._request(lines)
+                elif isinstance(lines, tuple):                 # ("para", ctx, sentences)
+                    res = self._request_para(lines[1], lines[2])
+                else:
+                    res = self._request_local(lines[0])
+                self.ok += 1
+                if self.ok % 50 == 0 and self.pace > self.pace0:     # recover speed slowly
+                    self.pace = max(self.pace0, self.pace * 0.8)
+                    log("  pace -> %.1fs between requests" % self.pace)
+                time.sleep(self.pace)
+                return res
+            except Exception as e:
+                blocked = isinstance(e, Blocked)
+                if self.engine == "mlx":
+                    restart_mlx_server_if_dead()
+                if wait is None:
+                    wait = 120 if blocked else self.wait0
+                    if blocked:                                      # slow down for good
+                        self.pace = min(self.pace * 2, 20)
+                        self.ok = 0
+                until = datetime.datetime.now() + datetime.timedelta(seconds=wait)
+                log("  %s: %s; waiting %ds until %s (pace now %.1fs)"
+                    % ("BLOCKED by Google" if blocked else self.engine + " failed", str(e)[:120], wait,
+                       until.strftime("%H:%M:%S"), self.pace))
+                status(state="blocked" if blocked else "waiting", error=str(e)[:200],
+                       retry_at=until.isoformat(timespec="seconds"), pace=self.pace)
+                time.sleep(wait)
+                wait = min(wait * 2, self.wait_max)
+                status(state="running", error=None, retry_at=None)
+
+    def translate(self, texts):
+        todo, seen = [], set()
+        for t in texts:
+            if t not in seen and self.wanted(t) and self.get(t) is None:
+                seen.add(t); todo.append(t)
+        if self.engine != "google":
+            return self._translate_local(todo)
+        batch, size = [], 0
+        for t in todo + [None]:
+            if batch and (t is None or size + len(t) > 3000 or len(batch) >= 60):
+                res = self._request_patiently(batch)
+                if len(res) != len(batch):          # Google merged/split lines: go one by one
+                    res = [self._request_patiently([x])[0] for x in batch]
+                self._store([(a, z.strip()) for a, z in zip(batch, res)])
+                self.new += len(batch)
+                batch, size = [], 0
+            if t is not None:
+                batch.append(t); size += len(t) + 1
+        return len(todo)
+
+
+# ---------------------------------------------------------------- paragraphs
+class Para:
+    """Paragraph text plus a map from text ranges back to source units."""
+    def __init__(self):
+        self.text = ""
+        self.units = []     # (para_start, para_end, unit)  unit = whatever the source needs
+        self.breaks = set() # forced sentence boundaries around run-in headings
+        self.nwords = 0
+        self.cur_style = None
+        self.run = None     # word index where a candidate run-in heading started
+        self.lines = []     # text offsets where a printed line starts
+        self.hard = set()   # offsets of hard line breaks (list items): own sentence + line break
+
+    def style(self, st, line_start):
+        """A short differently styled run that starts a paragraph, or starts a line
+        after a finished sentence ("... like this: / 1 One-Year Ley A ley was ..."),
+        becomes its own sentence. Styled words inside a sentence are left alone."""
+        if st == self.cur_style:
+            return
+        if self.run is not None and self.nwords - self.run <= 8 and not ends_sentence(self.text) \
+                and not dangling(self.text):
+            self.breaks.add(len(self.text))              # end of the run-in heading
+        self.run = None
+        if self.nwords == 0 or (line_start and ends_sentence(self.text)):
+            self.breaks.add(len(self.text))
+            self.run = self.nwords
+        self.cur_style = st
+
+    def add(self, piece, unit, first_in_line, glue=None):
+        if self.text and glue is not None:
+            self.text += glue
+        elif self.text:
+            if first_in_line and re.search(r"[A-Za-z][-­]$", self.text) and piece[:1].islower():
+                # soft line-break hyphen: "conser-" + "vation"
+                ps, pe, pu = self.units[-1]
+                self.text = self.text[:-1]
+                self.units[-1] = (ps, pe - 1, pu)
+            elif first_in_line and re.search(r"[‐‑]$", self.text):
+                pass                         # hard hyphen at line end: keep, no space
+            else:
+                self.text += " "
+        s = len(self.text)
+        if first_in_line:
+            self.lines.append(s)
+        self.text += piece
+        self.units.append((s, len(self.text), unit))
+        self.nwords += len(piece.split())
+
+    def find_list(self):
+        """Lines that are separate items (table of contents, ingredient lists, labels):
+        3+ lines, and at every line break the line before ends without punctuation and
+        without a dangling word while the next starts with a capital or a digit.
+        Wrapped prose always has some break that fails this test."""
+        starts = [p for p in self.lines if 0 < p < len(self.text)]
+        if len(starts) < 2:
+            return
+        bounds = [0] + starts + [len(self.text)]
+        if max(b - a for a, b in zip(bounds, bounds[1:])) > 45:
+            return                                       # items are short; prose lines are not
+        for p in starts:
+            before, after = self.text[:p].rstrip(), self.text[p:p + 1]
+            if ends_sentence(before) or dangling(before) or not (after.isupper() or after.isdigit()) \
+                    or not re.search(r"\w$", before):
+                return
+        self.hard = set(starts)
+        self.breaks |= self.hard
+
+
+def sentences_of(para):
+    para.find_list()
+    spans = split_sentences(para.text)
+    if para.breaks:
+        cut = []
+        for s, e in spans:
+            pts = [s] + sorted(b for b in para.breaks if s < b < e) + [e]
+            for a, b in zip(pts, pts[1:]):
+                while a < b and para.text[a].isspace():
+                    a += 1
+                while b > a and para.text[b - 1].isspace():
+                    b -= 1
+                if b > a:
+                    cut.append((a, b))
+        spans = cut
+    for s, e in spans:
+        yield s, e, [(max(s, us), min(e, ue), u) for us, ue, u in para.units if us < e and ue > s]
+
+
+def styled_share(parts, key):
+    """Fraction of a sentence's characters whose unit has unit[key] set."""
+    tot = sum(b - a for a, b, _ in parts) or 1
+    return sum(b - a for a, b, u in parts if u.get(key)) / tot
+
+
+# ---------------------------------------------------------------- PDF
+WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>')
+TEXT_RUN = re.compile(r'<text top="(-?[\d.]+)" left="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)"[^>]*>(.*?)</text>', re.S)
+
+
+def pdf_lines(bbox):
+    """[(flow, block, line_key, height, [(text, x0, y0, x1, y1)])] in reading order."""
+    out = []
+    for fi, flow in enumerate(re.findall(r"<flow>(.*?)</flow>", bbox, re.S)):
+        for bi, block in enumerate(re.findall(r"<block[^>]*>(.*?)</block>", flow, re.S)):
+            for li, line in enumerate(re.findall(r"<line[^>]*>(.*?)</line>", block, re.S)):
+                words = [(html.unescape(t), float(a), float(b), float(c), float(d))
+                         for a, b, c, d, t in WORD.findall(line)]
+                if not words:
+                    continue
+                hs = sorted(w[4] - w[2] for w in words)
+                out.append((fi, (fi, bi), (fi, bi, li), hs[len(hs) // 2], words))
+    return out
+
+
+def pdf_runs(pdf, p):
+    """Text runs with bold / italic flags (pdftohtml marks them from the font)."""
+    xml = subprocess.run(["pdftohtml", "-xml", "-i", "-zoom", "1", "-f", str(p), "-l", str(p), "-stdout", pdf],
+                         capture_output=True, text=True, errors="replace").stdout
+    return [(float(l), float(t), float(l) + float(w), float(t) + float(h), "<b>" in s, "<i>" in s)
+            for t, l, w, h, s in TEXT_RUN.findall(xml)]
+
+
+def style_at(runs, x, y):
+    for x0, y0, x1, y1, b, i in runs:
+        if x0 - 0.5 <= x <= x1 + 0.5 and y0 - 0.5 <= y <= y1 + 0.5:
+            return b, i
+    return False, False
+
+
+def erase_text(src, dst, boxes, W, H):
+    """Copy of the page image with every text line painted over by the colours
+    found just left and right of it (a horizontal gradient per pixel row)."""
+    from PIL import Image
+    im = Image.open(src).convert("RGB")
+    sx, sy = im.width / W, im.height / H
+    px = im.load()
+    for x0, y0, x1, y1 in boxes:
+        h = (y1 - y0) * sy
+        X0, X1 = int(x0 * sx - 0.12 * h) - 1, int(x1 * sx + 0.12 * h) + 2
+        Y0, Y1 = int(y0 * sy - 0.12 * h) - 1, int(y1 * sy + 0.18 * h) + 2
+        X0, Y0 = max(X0, 3), max(Y0, 0)
+        X1, Y1 = min(X1, im.width - 4), min(Y1, im.height)
+        if X1 <= X0 or Y1 <= Y0:
+            continue
+        for y in range(Y0, Y1):
+            L = tuple(sum(px[X0 - k, y][c] for k in (1, 2, 3)) // 3 for c in range(3))
+            R = tuple(sum(px[X1 + k, y][c] for k in (0, 1, 2)) // 3 for c in range(3))
+            row = Image.new("RGB", (2, 1)); row.putpixel((0, 0), L); row.putpixel((1, 0), R)
+            im.paste(row.resize((X1 - X0, 1), Image.BILINEAR), (X0, y))
+    tmp = dst + ".tmp.jpg"
+    im.save(tmp, quality=82)
+    os.replace(tmp, dst)
+
+
+class PdfBook:
+    kind = "pdf"
+
+    def __init__(self, path, book_id, dpi=130):
+        self.path, self.id, self.dpi = path, book_id, dpi
+        self.outdir = os.path.join(WEB, "data", book_id)
+        info = subprocess.run(["pdfinfo", path], capture_output=True, text=True, errors="replace").stdout
+        m = re.search(r"Pages:\s+(\d+)", info)
+        self.npages = int(m.group(1)) if m else 0
+        t = re.search(r"^Title:[ \t]*(.*)$", info, re.M)        # may be empty: don't run into "Subject:"
+        self.meta_title = t.group(1).strip() if t else ""
+
+    def has_text(self):
+        """False for scanned books without a text layer (they need OCR first)."""
+        last = min(self.npages, 40)
+        txt = subprocess.run(["pdftotext", "-f", "1", "-l", str(last), self.path, "-"],
+                             capture_output=True, text=True, errors="replace").stdout
+        return len(re.findall(r"[^\W\d_]", txt)) > 50 * last
+
+    def extract(self, p):
+        bbox = subprocess.run(["pdftotext", "-f", str(p), "-l", str(p), "-bbox-layout", self.path, "-"],
+                              capture_output=True, text=True, errors="replace", check=True).stdout
+        m = re.search(r'<page width="([\d.]+)" height="([\d.]+)"', bbox)
+        W, H = float(m.group(1)), float(m.group(2))
+        runs = pdf_runs(self.path, p)
+        paras, cur, prev, boxes, cur_w = [], None, None, [], 0
+        for flow, block, lkey, h, words in pdf_lines(bbox):
+            boxes.append((min(w[1] for w in words), min(w[2] for w in words),
+                          max(w[3] for w in words), max(w[4] for w in words)))
+            first = words[0][0]
+            heading = is_heading(" ".join(w[0] for w in words))
+            new = cur is None or heading or prev[3]
+            if not new and abs(h - prev[1]) > 0.22 * max(h, prev[1]):
+                new = True                      # font size change: heading / caption
+            elif not new and flow != prev[0]:
+                new = ends_sentence(cur.text) or not first[:1].islower()
+            elif not new and block != prev[2] and ends_sentence(cur.text):
+                new = True
+            elif not new:
+                bold = style_at(runs, (words[0][1] + words[0][3]) / 2, (words[0][2] + words[0][4]) / 2)[0]
+                new = new_para_in_column(cur.text, words[0][1] - prev[4], h, bold != prev[6],
+                                         prev[5] - prev[4], cur_w)
+            line_text = " ".join(w[0] for w in words)
+            if new and cur is not None and continues(cur.text, line_text) \
+                    and -0.3 * h < min(w[2] for w in words) - prev[7] < 1.6 * max(h, prev[1]):
+                new = False                        # heading / title broken over lines
+            if new:
+                cur = Para(); paras.append(cur); cur_w = 0
+            elif prev is not None:
+                cur_w = max(cur_w, prev[5] - prev[4])
+            for i, (t, x0, y0, x1, y1) in enumerate(words):
+                b, it = style_at(runs, (x0 + x1) / 2, (y0 + y1) / 2)
+                cur.style((b, it), i == 0)
+                cur.add(t, {"line": lkey, "box": (x0, y0, x1, y1), "b": b, "i": it}, i == 0)
+            prev = (flow, h, block, heading, words[0][1], max(w[3] for w in words),
+                    style_at(runs, (words[0][1] + words[0][3]) / 2, (words[0][2] + words[0][4]) / 2)[0],
+                    max(w[4] for w in words))
+        return {"W": W, "H": H, "paras": [pa for pa in paras if keep_para(pa)], "boxes": boxes}
+
+    def assets(self, p, ex):
+        os.makedirs(self.outdir, exist_ok=True)
+        img = os.path.join(self.outdir, "p%03d" % p)
+        if not os.path.exists(img + ".jpg"):
+            subprocess.run(["pdftoppm", "-f", str(p), "-l", str(p), "-r", str(self.dpi), "-jpeg",
+                            "-jpegopt", "quality=82", "-singlefile", self.path, img + ".tmp"], check=True)
+            os.replace(img + ".tmp.jpg", img + ".jpg")
+        if not os.path.exists(img + "_bg.jpg"):
+            erase_text(img + ".jpg", img + "_bg.jpg", ex["boxes"], ex["W"], ex["H"])
+
+    def page_json(self, p, ex, tr):
+        W, H = ex["W"], ex["H"]
+        out, n = [], 0
+        for pa in ex["paras"]:
+            sents = []
+            spans = list(sentences_of(pa))
+            single = len(spans) == 1
+            for s, e, parts in spans:
+                lines = {}
+                for _, _, u in parts:
+                    x0, y0, x1, y1 = u["box"]
+                    b = lines.setdefault(u["line"], [x0, y0, x1, y1])
+                    b[:] = [min(b[0], x0), min(b[1], y0), max(b[2], x1), max(b[3], y1)]
+                rects = [[round(x0 / W, 5), round(y0 / H, 5), round((x1 - x0) / W, 5), round((y1 - y0) / H, 5)]
+                         for x0, y0, x1, y1 in lines.values()]
+                en = norm(pa.text[s:e])
+                st = {"id": "s%d" % n, "en": en, "zh": tr.get(en) or "", "rects": rects}
+                if s in pa.hard:
+                    st["nl"] = 1                   # list item: starts on a new line
+                if single and heading_like(en):
+                    st["h"] = 1                    # heading: own box, bold, at least body size
+                if styled_share(parts, "b") > 0.5:
+                    st["b"] = 1
+                if styled_share(parts, "i") > 0.5:
+                    st["i"] = 1
+                sents.append(st)
+                n += 1
+            if sents:
+                out.append(sents)
+        return {"kind": "pdf", "schema": SCHEMA, "width": W, "height": H,
+                "image": "data/%s/p%03d.jpg" % (self.id, p),
+                "background": "data/%s/p%03d_bg.jpg" % (self.id, p), "paras": out}
+
+
+# ---------------------------------------------------------------- EPUB (fixed layout)
+class LineParser(HTMLParser):
+    """Element children of #TextContainer* = lines; text = their textContent."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth, self.cur, self.lines = 0, None, []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if self.depth == 0:
+            if (a.get("id") or "").startswith("TextContainer"):
+                self.depth = 1
+            return
+        if self.depth == 1:
+            self.cur = {"cls": a.get("class") or "", "style": a.get("style") or "", "text": ""}
+            self.lines.append(self.cur)
+        if self.depth >= 2 and self.cur is not None:
+            m = re.search(r"margin-left:\s*(-?[\d.]+)px", a.get("style") or "")
+            if m and float(m.group(1)) > 0:
+                # justified lines: word spaces are drawn as margins, not space characters
+                self.cur.setdefault("gaps", []).append((len(self.cur["text"]), float(m.group(1))))
+        if self.depth == 1:
+            pass
+        elif self.depth == 2 and self.cur is not None and not re.search(r"\bfs\d+\b", self.cur["cls"]):
+            # transformed lines (<div class="t2"><span class="f3 fs3">): face/size sit one level down
+            self.cur["cls"] += " " + " ".join(c for c in (a.get("class") or "").split()
+                                              if re.fullmatch(r"f\d+|fs\d+", c))
+        self.depth += 1
+
+    def handle_startendtag(self, tag, attrs):
+        if self.depth == 1:
+            self.lines.append({"cls": "", "style": "", "text": ""})
+
+    def handle_endtag(self, tag):
+        if self.depth > 0:
+            self.depth -= 1
+            if self.depth == 1:
+                self.cur = None
+
+    def handle_data(self, d):
+        if self.depth > 1 and self.cur is not None:
+            self.cur["text"] += d
+
+
+def with_gap_spaces(raw, lead, t, gaps, size):
+    """Insert a space where a margin wider than ~0.18 em separates two words ("intensive"
+    + margin + "vegetable"). Small margins are kerning. Returns the text and the offsets
+    (in the new text) of the inserted spaces."""
+    ins, out, pos = [], [], lead
+    for off, px in sorted(gaps):
+        if px < 0.18 * size or not (lead < off < lead + len(t)) or raw[off - 1].isspace() or raw[off].isspace():
+            continue
+        out.append(raw[pos:off])
+        ins.append(sum(map(len, out)) + len(ins))
+        pos = off
+    if not ins:
+        return t, []
+    out.append(raw[pos:lead + len(t)])
+    text = ""
+    for i, piece in enumerate(out):
+        text += piece + (" " if i < len(ins) else "")
+    return text, ins
+
+
+def dom_offset(u, k):
+    """Offset k in the extracted piece -> character offset in the page's DOM text."""
+    return u["start"] + k - sum(1 for p in u.get("ins", ()) if p < k)
+
+
+class EpubBook:
+    kind = "epub"
+
+    def __init__(self, path, book_id):
+        self.path, self.id = path, book_id
+        self.outdir = os.path.join(WEB, "data", book_id)
+        self.z = zipfile.ZipFile(path)
+        c = ET.fromstring(self.z.read("META-INF/container.xml"))
+        opf_path = c.find(".//{*}rootfile").get("full-path")
+        opf = ET.fromstring(self.z.read(opf_path))
+        man = {i.get("id"): i.get("href") for i in opf.find("{*}manifest")}
+        base = posixpath.dirname(opf_path)
+        self.spine = [posixpath.normpath(posixpath.join(base, man[r.get("idref")])) for r in opf.find("{*}spine")]
+        self.npages = len(self.spine)
+        t = opf.find(".//{http://purl.org/dc/elements/1.1/}title")
+        self.meta_title = (t.text or "").strip() if t is not None else ""
+        self.fixed = b"pre-paginated" in self.z.read(opf_path)
+        self.css_sizes = {}
+        for n in self.z.namelist():
+            if n.endswith(".css"):
+                for cls, px in re.findall(r"\.(fs\d+)\s*\{\s*font-size:\s*([\d.]+)px",
+                                          self.z.read(n).decode("utf-8", "replace")):
+                    self.css_sizes[cls] = float(px)
+
+    def has_text(self):
+        return True
+
+    def unpack(self):
+        book_dir = os.path.join(self.outdir, "book")
+        done = os.path.join(book_dir, ".complete")
+        if os.path.exists(done):
+            return
+        for n in self.z.namelist():                   # extract safely (no absolute / .. paths)
+            if n.startswith("/") or ".." in n.split("/") or n.endswith("/"):
+                continue
+            dst = os.path.join(book_dir, *n.split("/"))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(self.z.read(n))
+        open(done, "w").close()
+
+    def extract(self, p):
+        name = self.spine[p - 1]
+        xhtml = self.z.read(name).decode("utf-8", "replace")
+        vp = re.search(r'content="width=([\d.]+),\s*height=([\d.]+)"', xhtml)
+        W, H = (float(vp.group(1)), float(vp.group(2))) if vp else (1000.0, 1300.0)
+        lp = LineParser(); lp.feed(xhtml)
+        paras, cur, prev, cur_max = [], None, None, 0
+        for idx, ln in enumerate(lp.lines):
+            raw = ln["text"]
+            t = raw.strip()
+            if not t:
+                continue
+            lead = len(raw) - len(raw.lstrip())
+            font = " ".join(c for c in ln["cls"].split() if re.fullmatch(r"fs\d+", c))   # size only
+            size = max([self.css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
+            t, ins = with_gap_spaces(raw, lead, t, ln.get("gaps", ()), size)
+            bm, lm = re.search(r"bottom:([-\d.]+)px", ln["style"]), re.search(r"left:([-\d.]+)px", ln["style"])
+            bottom, left = (float(bm.group(1)) if bm else 0), (float(lm.group(1)) if lm else 0)
+            fm = re.search(r"\bf\d+\b", ln["cls"])
+            fam = fm.group(0) if fm else ""                       # font face class
+            same_line = prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size and left > prev["left"]
+            if same_line and cur is not None:
+                # another piece of the same printed line (hyphen, italic word ...)
+                hy = re.fullmatch(r"[-‐‑]", t) or re.search(r"[-‐‑]$", cur.text)
+                if not hy:
+                    cur.style(fam, False)
+                cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue="" if hy else " ")
+                prev["len"] += len(t)
+                continue
+            heading = is_heading(t)
+            new = cur is None or heading or prev["heading"]
+            if not new and font != prev["font"]:
+                new = True
+            elif not new:
+                gap = prev["bottom"] - bottom      # > 0: this line is below the previous one
+                same_col = abs(left - prev["left"]) < 3 * size
+                if same_col and 0.4 * size < gap < 2.2 * size:
+                    new = new_para_in_column(cur.text, left - prev["left"], size, fam != prev["fam"],
+                                             prev["len"], cur_max)
+                elif gap < 0 and left > prev["left"] + 8 * size and prev["len"] >= 35 \
+                        and not ends_sentence(cur.text):
+                    new = False                    # full line -> top of next column
+                else:
+                    new = True                     # blank line, labels, captions ...
+            if new and cur is not None and continues(cur.text, t) \
+                    and 0 < prev["bottom"] - bottom < 2.6 * max(size, prev["size"]) \
+                    and abs(left - prev["left"]) < 25 * size:
+                new = False                        # "The Complete Book of / SELF-SUFFICIENCY"
+            if new:
+                cur = Para(); paras.append(cur); cur_max = 0
+            elif prev is not None:
+                cur_max = max(cur_max, prev["len"])
+            cur.style(fam, True)
+            cur.add(t, {"line": idx, "start": lead, "ins": ins}, True)
+            prev = {"font": font, "bottom": bottom, "left": left, "heading": heading, "len": len(t), "fam": fam,
+                    "size": size}
+        return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa)]}
+
+    def assets(self, p, ex):
+        self.unpack()
+
+    def page_json(self, p, ex, tr):
+        out, n = [], 0
+        for pa in ex["paras"]:
+            sents = []
+            spans = list(sentences_of(pa))
+            single = len(spans) == 1
+            for s, e, parts in spans:
+                segs = []
+                for a, b, u in parts:
+                    us = next(us for us, ue, uu in pa.units if uu is u)
+                    segs.append([u["line"], dom_offset(u, a - us), dom_offset(u, b - us)])
+                en = norm(pa.text[s:e])
+                sents.append({"id": "s%d" % n, "en": en, "zh": tr.get(en) or "", "segs": segs})
+                if s in pa.hard:
+                    sents[-1]["nl"] = 1
+                if single and heading_like(en):
+                    sents[-1]["h"] = 1
+                n += 1
+            if sents:
+                out.append(sents)
+        return {"kind": "epub", "schema": SCHEMA, "width": ex["W"], "height": ex["H"],
+                "xhtml": "data/%s/book/%s" % (self.id, ex["name"]), "paras": out}
+
+
+# ---------------------------------------------------------------- books.json
+def register(book_id, title, kind, source, pages, total):
+    books = read_json(BOOKS, [])
+    old = next((b for b in books if b["id"] == book_id), {})
+    entry = dict(old, id=book_id, title=title, kind=kind, source=source, total=total,
+                 pages=sorted(set(pages) | set(old.get("pages", []))))
+    books = [b for b in books if b["id"] != book_id] + [entry]
+    write_json_atomic(BOOKS, books, indent=1)
+
+
+def book_id_for(path):
+    """Reuse the id of an already registered source file, else a stable slug."""
+    src = os.path.abspath(path)
+    for b in read_json(BOOKS, []):
+        if b.get("source") == src:
+            return b["id"], b.get("title")
+    stem = os.path.splitext(os.path.basename(path))[0]
+    slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode().lower())
+    slug = slug.strip("-")[:40].strip("-") or "book"
+    return "%s-%s" % (slug, hashlib.sha1(src.encode()).hexdigest()[:6]), None
+
+
+def nice_title(path, meta, kind):
+    stem = os.path.splitext(os.path.basename(path))[0]
+    stem = re.sub(r"(\s*\([^()]*\.[a-z]{2,}[^()]*\))+\s*$", "", stem)   # "(site.xx, other.yy)" suffixes
+    t = meta if meta and len(meta) > 3 and not meta.lower().startswith(("untitled", "microsoft")) else stem
+    return "%s (%s)" % (t.strip(), kind.upper())
+
+
+PAGE_BATCH = 4
+
+
+def missing_translations(path, tr):
+    """A finished page whose sentences lack a translation under the current cache keys
+    (e.g. a glossary entry changed): build it again."""
+    d = read_json(path, {})
+    return any(tr.wanted(s["en"]) and tr.get(s["en"]) is None for para in d.get("paras", []) for s in para)
+
+
+def page_done(path):
+    return read_json(path, {}).get("schema") == SCHEMA and read_json(path, {}).get("complete")
+
+
+# ---------------------------------------------------------------- one book
+def process_book(book, tr, pages, title, label=""):
+    if book.kind == "epub" and not book.fixed:
+        log("%s skipped %s: reflowable EPUB (only fixed-layout EPUBs are supported so far)" % (label, title))
+        return False
+    if not book.has_text():
+        log("%s skipped %s: no text layer (scanned PDF, needs OCR first)" % (label, title))
+        return False
+    pages = [p for p in pages if 1 <= p <= book.npages]
+    done = []
+    src = os.path.abspath(book.path)
+    register(book.id, title, book.kind, src, [], book.npages)
+    log("%s %s: %d pages -> web/data/%s" % (label, title, len(pages), book.id))
+    tr.ctx_head = tr.ctx_prev = None
+    batch = []
+
+    def flush():
+        # several pages per round: their paragraphs share the worker pool (context still in order)
+        if not batch:
+            return
+        items = []
+        for p, pj in batch:
+            ex = book.extract(p)
+            book.assets(p, ex)
+            items.append((p, pj, ex, [[norm(pa.text[s:e]) for s, e, _ in sentences_of(pa)] for pa in ex["paras"]]))
+        new = tr.translate_paras([para for it in items for para in it[3]])
+        for p, pj, ex, paras in items:
+            obj = book.page_json(p, ex, tr)
+            obj["complete"] = True
+            write_json_atomic(pj, obj)
+            done.append(p)
+            log("%s page %d/%d: %d sentences" % (label, p, book.npages, sum(map(len, paras))))
+        register(book.id, title, book.kind, src, sorted(done), book.npages)
+        log("%s pages %d-%d: %d newly translated (session total %d)" % (label, batch[0][0], batch[-1][0], new, tr.new))
+        batch.clear()
+
+    for i, p in enumerate(pages, 1):
+        pj = os.path.join(book.outdir, "p%03d.json" % p)
+        if page_done(pj) and not missing_translations(pj, tr):
+            done.append(p)
+            continue
+        status(state="running", book=title, book_id=book.id, page=p, pages=len(pages), done_in_book=i - 1)
+        batch.append((p, pj))
+        if len(batch) >= PAGE_BATCH:
+            flush()
+    flush()
+    register(book.id, title, book.kind, src, done, book.npages)
+    log("%s done: %s" % (label, title))
+    return True
+
+
+def open_book(path, book_id, dpi):
+    return EpubBook(path, book_id) if path.lower().endswith(".epub") else PdfBook(path, book_id, dpi)
+
+
+# ---------------------------------------------------------------- lock
+def take_lock():
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    if os.path.exists(LOCK):
+        try:
+            pid = int(open(LOCK).read().strip() or 0)
+            os.kill(pid, 0)                      # still running?
+            sys.exit("another build is running (pid %d); stop it first or delete %s" % (pid, LOCK))
+        except (ValueError, ProcessLookupError, PermissionError):
+            pass                                 # stale lock from a crashed run
+    with open(LOCK, "w") as f:
+        f.write(str(os.getpid()))
+
+
+def release_lock():
+    try:
+        if open(LOCK).read().strip() == str(os.getpid()):
+            os.remove(LOCK)
+    except OSError:
+        pass
+
+
+def page_list(s):
+    out = []
+    for part in s.split(","):
+        a, _, b = part.partition("-")
+        out += list(range(int(a), int(b or a) + 1))
+    return out
+
+
+MLX_LOCK = __import__("threading").Lock()
+
+
+def mlx_alive():
+    """A tiny generation, not just /v1/models: after a Metal out-of-memory error the HTTP
+    server keeps answering but its generation thread is dead (every request -> 404)."""
+    try:
+        body = json.dumps({"prompt": "Hi", "max_tokens": 1}).encode()
+        req = urllib.request.Request(MLX + "/v1/completions", body, {"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=120).read()
+        return True
+    except Exception:
+        return False
+
+
+def restart_mlx_server_if_dead():
+    with MLX_LOCK:
+        if mlx_alive():
+            return
+        log("MLX server not generating (out of memory?): restarting it")
+        subprocess.run(["pkill", "-f", "mlx_lm.server .*--port 8090"])
+        time.sleep(3)
+        ensure_mlx_server()
+
+
+def ensure_mlx_server():
+    """Start mlx_server.sh in the background unless the server already answers."""
+    def up():
+        try:
+            urllib.request.urlopen(MLX + "/v1/models", timeout=3).read()
+            return True
+        except Exception:
+            return False
+    if up():
+        return
+    log("starting MLX server (mlx_server.sh)")
+    with open(os.path.join(CACHE_DIR, "mlx-server.log"), "ab") as out:
+        subprocess.Popen(["/bin/bash", os.path.join(ROOT, "mlx_server.sh")], stdout=out, stderr=out,
+                         stdin=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(1800):                          # up to an hour: the first start downloads the model
+        if up():
+            return
+        time.sleep(2)
+    sys.exit("MLX server did not come up; see cache/mlx-server.log")
+
+
+def retranslate(tr, engine="google"):
+    """Translate again every sentence used on a built page whose cached translation came
+    from `engine`, then patch the page JSONs in place (no re-extraction needed)."""
+    pages = sorted(glob.glob(os.path.join(WEB, "data", "*", "p[0-9][0-9][0-9].json")))
+    todo, seen = [], set()
+    for f in pages:
+        for para in read_json(f, {}).get("paras", []):
+            for st in para:
+                en = st["en"]
+                if en not in seen and tr.origin.get(tr.key(en)) == engine and tr.wanted(en):
+                    seen.add(en); todo.append(en)
+    log("retranslate: %d sentences on %d pages came from %s" % (len(todo), len(pages), engine))
+    status(state="running", book="(retranslating %s sentences)" % engine, done=0, todo=len(todo))
+    def patch():
+        n = 0
+        for f in pages:
+            d = read_json(f, {})
+            changed = False
+            for para in d.get("paras", []):
+                for st in para:
+                    z = tr.get(st["en"])
+                    if z and z != st.get("zh"):
+                        st["zh"] = z; changed = True
+            if changed:
+                write_json_atomic(f, d); n += 1
+        return n
+    for i in range(0, len(todo), 200):                     # chunks: progress + pages patched as we go
+        tr._translate_local(todo[i:i + 200])
+        log("retranslate: %d/%d, %d pages updated" % (min(i + 200, len(todo)), len(todo), patch()))
+        status(done=min(i + 200, len(todo)))
+    log("retranslate: done")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("kind", choices=["library", "pdf", "epub", "retranslate"],
+                    help="retranslate: redo every sentence on built pages that Google translated")
+    ap.add_argument("path", nargs="?", help="folder (library) or book file")
+    ap.add_argument("--recursive", action="store_true", help="library: include sub-folders")
+    ap.add_argument("--id")
+    ap.add_argument("--title")
+    ap.add_argument("--pages", type=page_list, help="e.g. 18-39 or 5,7,9-12 (default: all)")
+    ap.add_argument("--lang", default="zh-CN")
+    ap.add_argument("--dpi", type=int, default=130)
+    ap.add_argument("--pace", type=float, default=1.5, help="seconds between requests (google)")
+    ap.add_argument("--engine", default="mlx",
+                    help='"mlx" (TranslateGemma 12B on mlx_lm.server, default), "google", '
+                         'or an Ollama model name such as translategemma:12b')
+    ap.add_argument("--workers", type=int, help="parallel requests to the local model "
+                    "(default 4 for mlx = its batch size, 1 for Ollama)")
+    args = ap.parse_args()
+    if args.workers is None:
+        args.workers = 4 if args.engine == "mlx" else 1
+    if args.engine == "mlx":
+        ensure_mlx_server()
+
+    take_lock()
+    try:
+        tr = Translator(args.lang, pace=args.pace, engine=args.engine, workers=args.workers)
+        if args.kind == "retranslate":
+            retranslate(tr)
+        elif args.kind == "library":
+            root = os.path.abspath(os.path.expanduser(args.path))
+            files = []
+            for d, sub, names in os.walk(root):
+                sub[:] = [s for s in sub if args.recursive and not s.startswith(".")
+                          and os.path.join(d, s) != ROOT]
+                files += [os.path.join(d, n) for n in names if n.lower().endswith((".epub", ".pdf"))]
+            files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))   # EPUBs, then top-level books first
+            log("library %s: %d books (%d epub, %d pdf)" % (root, len(files),
+                sum(f.lower().endswith(".epub") for f in files), sum(f.lower().endswith(".pdf") for f in files)))
+            for i, f in enumerate(files, 1):
+                bid, title = book_id_for(f)
+                try:
+                    book = open_book(f, bid, args.dpi)
+                except Exception as e:
+                    log("[%d/%d] cannot open %s: %s" % (i, len(files), f, e))
+                    continue
+                process_book(book, tr, list(range(1, book.npages + 1)),
+                             title or nice_title(f, book.meta_title, book.kind), "[%d/%d]" % (i, len(files)))
+        else:
+            bid, title = (args.id, args.title or next((b.get("title") for b in read_json(BOOKS, [])
+                                                      if b["id"] == args.id), None)) \
+                if args.id else book_id_for(args.path)
+            book = open_book(args.path, bid, args.dpi)
+            process_book(book, tr, args.pages or list(range(1, book.npages + 1)),
+                         args.title or title or nice_title(args.path, book.meta_title, book.kind))
+        status(state="finished", retry_at=None, error=None)
+        log("all done; %d sentences translated in this run" % tr.new)
+    except KeyboardInterrupt:
+        status(state="interrupted")
+        log("interrupted; everything finished so far is saved — run the same command to resume")
+    finally:
+        release_lock()
+
+
+if __name__ == "__main__":
+    main()
