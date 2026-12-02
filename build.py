@@ -60,7 +60,7 @@ STATUS = os.path.join(CACHE_DIR, "status.json")
 LOG = os.path.join(CACHE_DIR, "build.log")
 LOCK = os.path.join(CACHE_DIR, "run.lock")
 BOOKS = os.path.join(WEB, "data", "books.json")
-SCHEMA = 11         # bump when page JSON changes; older pages are rebuilt
+SCHEMA = 12         # bump when page JSON changes; older pages are rebuilt
 OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
 MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
 
@@ -218,6 +218,25 @@ def continues(text, nxt):
     if not text or ends_sentence(text):
         return False
     return dangling(text) or nxt[:1].islower()
+
+
+def is_caps(t):
+    letters = re.sub(r"[^A-Za-z]", "", t)
+    return len(letters) > 3 and letters.isupper()
+
+
+def badness(src, out, tl):
+    """0 = fine. Counts characters of other scripts (Cyrillic, Greek, Arabic...) in a Chinese
+    translation, or flags an untranslated echo of an English sentence."""
+    if not tl.startswith("zh"):
+        return 0
+    foreign = len(re.findall(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f]", out))
+    untranslated = len(re.findall(r"[A-Za-z]", src)) > 3 and not re.search(r"[\u4e00-\u9fff]", out)
+    return foreign + (100 if untranslated else 0)
+
+
+def bad_output(src, out, tl):
+    return badness(src, out, tl) > 0
 
 
 LIST_NUM = re.compile(r"^(\d{1,2})\s+([A-Za-zÀ-ÿ(].*)$")   # "4 roots", "12 Garden line, ..."
@@ -461,9 +480,16 @@ class Translator:
                 m = LIST_NUM.match(t) if seq else None
                 nums.append(m.group(1) if m else None)
                 plain.append(m.group(2) if m else t)
+            # ALL-CAPS headings come back untranslated ("THE HOME ACRE"): send them in sentence case
+            plain = [t[:1] + t[1:].lower() if is_caps(t) else t for t in plain]
             res = self._request_patiently(("para", ctx, plain))
             if res is None:                                        # line count mismatch
                 res = [self._request_patiently([t])[0] for t in plain]
+            for k, (t, z) in enumerate(zip(plain, res)):          # wrong script / not translated: once more alone
+                if bad_output(t, z, self.tl):
+                    z2 = self._request_patiently([t])[0]
+                    if badness(t, z2, self.tl) < badness(t, z, self.tl):
+                        res[k] = z2
             res = [("%s. %s" % (n, re.sub(r"^\s*\d{1,2}\s*[.、:：)]?\s*", "", z)) if n else z) for n, z in zip(nums, res)]
             return chunk, res
         with ThreadPoolExecutor(max(1, self.workers)) as ex:
@@ -557,7 +583,8 @@ class Para:
         """A short differently styled run that starts a paragraph, or starts a line
         after a finished sentence ("... like this: / 1 One-Year Ley A ley was ..."),
         becomes its own sentence. Styled words inside a sentence are left alone."""
-        if st == self.cur_style:
+        if st == self.cur_style or getattr(self, "table", False):   # a bold "1" in a table is no heading
+            self.cur_style = st
             return
         if self.run is not None and self.nwords - self.run <= 8 and not ends_sentence(self.text) \
                 and not dangling(self.text):
@@ -924,13 +951,22 @@ def epub_reading_order(lines, css_sizes):
         """x of pieces that start a new cell: far right of the row start, with words, in the same
         face as the row start (inline italics like 'Fabaceae' are another face), and not right
         after a hyphen piece (a word broken across spans)."""
-        start, size, f0 = row[0][2], row[0][3], face(row[0])
+        start, size = row[0][2], row[0][3]
+        num = lambda pc: re.fullmatch(r"\s*\d{1,2}\.?\s*", pc[4]) is not None
+        texty = [pc for pc in row if not num(pc)]
+        f0 = face(texty[0]) if texty else face(row[0])           # the text face (numbers may be bold)
         out = []
+        if len(row[0][4].strip()) > 40:                  # cells are short; this is a prose line
+            return []
         for k in range(1, len(row)):
-            pc = row[k]
-            if (pc[2] - start > 4 * size and len(re.findall(r"\w", pc[4])) >= 2 and face(pc) == f0
-                    and face(row[k - 1]) == f0                    # not text resuming after an italic word
-                    and not re.fullmatch(r"\s*[-‐‑–—⁄]\s*", row[k - 1][4])):
+            pc, before = row[k], row[k - 1]
+            if pc[2] - start <= 4 * size or len(pc[4].strip()) > 40 or re.match(r"\s*[-‐‑–—]", pc[4]):
+                continue
+            if num(pc) and face(before) == f0:                   # "5" of "5 peas and beans", any face
+                out.append(pc[2])
+            elif (len(re.findall(r"\w", pc[4])) >= 2 and face(pc) == f0 and not num(before)
+                  and face(before) == f0                         # not text resuming after an italic word
+                  and not re.fullmatch(r"\s*[-‐‑–—⁄]\s*", before[4])):
                 out.append(pc[2])
         return out
 
@@ -945,13 +981,27 @@ def epub_reading_order(lines, css_sizes):
             if not (near and common):
                 break
             xs, j = common, j + 1
+        if xs and j - i >= 2:
+            # rows right after it that fit its columns (a lone first column "4 potatoes", or a
+            # wrapped cell under the second column) belong to the table too
+            col0 = rows[i][0][2]
+            while j < len(rows):
+                row, size = rows[j], rows[j][0][3]
+                near = 0 < rows[j - 1][0][1] - row[0][1] < 3 * size
+                short = all(len(pc[4].strip()) <= 40 for pc in row)
+                starts_in_column = abs(row[0][2] - col0) < size or any(
+                    -0.5 * size <= row[0][2] - x < 3 * size for x in xs)
+                if not (near and short and starts_in_column):
+                    break
+                j += 1
         if xs and j - i >= 2:                             # a table: rows i..j-1, columns split at xs
             bounds = [float("-inf")] + sorted(xs) + [float("inf")]
             for a, z in zip(bounds, bounds[1:]):
                 for row in rows[i:j]:
                     cell = [pc for pc in row if a - 0.5 * pc[3] <= pc[2] < z - 0.5 * pc[3]]
                     if cell:
-                        cells.add(cell[0][0])
+                        if not re.match(r"\s*[a-z]", cell[0][4]):  # lowercase = a wrapped cell going on
+                            cells.add(cell[0][0])
                         order += [pc[0] for pc in cell]
             i = j
         else:
@@ -1063,8 +1113,9 @@ class EpubBook:
                 cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue="" if t[:1].islower() else " ")
                 prev["len"] += len(t)
                 continue
+            after_num = prev is not None and re.fullmatch(r"\d{1,2}\.?", prev.get("text", ""))
             same_line = not rotated and not (prev or {}).get("rotated") and (
-                frac or (prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size
+                frac or (prev is not None and abs(prev["bottom"] - bottom) < (0.6 if after_num else 0.3) * size
                          and left > prev["left"] and idx not in cells))
             if same_line and cur is not None:
                 # another piece of the same printed line (hyphen, italic word ...)
@@ -1123,6 +1174,7 @@ class EpubBook:
             if prev["size"] <= 1:
                 prev["size"] = size
             prev["rotated"] = rotated
+            prev["text"] = t
         return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa)]}
 
     def assets(self, p, ex):
