@@ -29,6 +29,22 @@ A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The lef
   - 识别段首缩进和段首粗体小标题。
   - EPUB 两端对齐行里用边距代替的空格会补回来。
 
+## 做成应用：开机自启、后台常驻
+
+```bash
+app/install.sh ~/Books        # 参数是你的书库文件夹
+open ~/Applications/双语阅读器.app
+```
+
+- 安装后会生成 `~/Applications/双语阅读器.app`，它是一个**菜单栏应用**（不占 Dock）。
+- 开机后它会自动启动，并在后台做三件事：
+  1. 提供阅读器网页（`http://127.0.0.1:8765`）；
+  2. 继续翻译书库，进度显示在菜单里；
+  3. 提供按需加载的 TranslateGemma 服务（端口 8090）。
+- **按需加载**：模型在第一次需要翻译时才加载，空闲 15 分钟后自动卸载，释放约 7 GB 内存。其他本机程序（比如 [粤提示](https://github.com/Ziyang-Xu/cantonese-helper)）也可以共用这个服务。
+- 菜单里有：打开阅读器、暂停或继续翻译、选择书库文件夹、查看翻译日志、立即释放模型内存、开机启动开关。
+- 在 Finder 或启动台里再次点开这个应用，会直接打开阅读器。
+
 ## 安装
 
 需要 macOS（Apple Silicon）、poppler 和 Python 3。
@@ -36,7 +52,7 @@ A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The lef
 ```bash
 brew install poppler                       # pdftotext / pdftoppm / pdftohtml
 python3 -m pip install --user Pillow
-uv venv --python 3.12 .venv-mlx && VIRTUAL_ENV=.venv-mlx uv pip install mlx-lm
+uv venv --python 3.12 .venv-mlx && VIRTUAL_ENV=.venv-mlx uv pip install mlx-lm pyobjc-framework-Cocoa
 ```
 
 第一次翻译时会自动下载 TranslateGemma 12B（4-bit，约 6.7 GB），模型保存在 `~/.cache/huggingface`。
@@ -83,7 +99,8 @@ python3 serve.py        # http://127.0.0.1:8765/
 ```
 build.py        提取、分段、分句、翻译，生成 web/data/<book>/pNNN.json
 serve.py        静态文件 + 接口（搜索、笔记、目录、书签与进度）
-mlx_server.sh   TranslateGemma 的 MLX 服务
+mlx_server.sh   TranslateGemma 的 MLX 服务（命令行单独使用时）
+app/            菜单栏应用（reader_app.py）、按需加载的模型服务（model_service.py）、安装脚本
 glossary.tsv    术语表
 web/            阅读器（index.html、app.js 排版与高亮、features.js 搜索/笔记/目录/书签、style.css）
 ```
