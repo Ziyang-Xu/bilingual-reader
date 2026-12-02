@@ -14,6 +14,7 @@ const S = {
   books: [], book: null, units: [], ui: 0, hover: null, pinned: null,
   sel: [],            // selected sentence fids (click = one, shift-click = range); S.pinned = sel[0]
   sent: new Map(),    // fid -> sentence {id, en, zh, ...} of the pages on screen
+  rot: new Map(),     // fid -> {cx, cy, w, h, deg}: sentence on a rotated line (diagram labels)
   order: [],          // fids in reading order (for shift-click ranges)
   rects: new Map(),   // fid -> [rect elements on original pages]
   zh: new Map(),      // fid -> [translation spans]
@@ -245,7 +246,7 @@ async function openUnit(i, sid, keepScroll) {
   S.ui = i; $('page').value = i;
   S.hover = S.pinned = null; S.sel = [];
   S.rects = new Map(); S.zh = new Map(); S.boxes = new Map(); S.sheets = new Map(); S.placed = [];
-  S.sent = new Map(); S.order = [];
+  S.sent = new Map(); S.order = []; S.rot = new Map();
   const unit = S.units[i], avail = new Set(S.book.pages);
   const datas = await Promise.all(unit.map((p) => (avail.has(p) ? fetchPage(p) : null)));
   if (token !== S.token) return;
@@ -402,11 +403,28 @@ async function renderEpub(sh, d, p, token) {
     const x1 = Math.max(...rs.map((x) => x.right)), y1 = Math.max(...rs.map((x) => x.bottom));
     addRect(layer, fid(p, s.id), `${x0 - pad}px`, `${y0 - pad}px`, `${x1 - x0 + 2 * pad}px`, `${y1 - y0 + 2 * pad}px`);
     addBox(fid(p, s.id), x0, y0, x1 - x0, y1 - y0);
+    const rot = rotationOf(doc, el, cont);
+    if (rot) S.rot.set(fid(p, s.id), { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, ...rot });
   }
   markBold(doc, lines, d);
 }
 
 // Range over characters [start, end) of el.textContent.
+// A line drawn at an angle (diagram labels like "Trench One"): its angle and its own (unrotated)
+// width / height in page units, so the translation can be drawn the same way.
+function rotationOf(doc, el, cont) {
+  const m = (node) => {
+    const t = doc.defaultView.getComputedStyle(node).transform;
+    if (!t || t === 'none') return [1, 0, 0, 1];
+    return t.slice(t.indexOf('(') + 1, -1).split(',').map(Number);
+  };
+  const [a, b] = m(el);
+  const deg = Math.atan2(b, a) * 180 / Math.PI;
+  if (Math.abs(deg) < 2) return null;
+  const s = Math.hypot(a, b) * (cont ? Math.hypot(...m(cont).slice(0, 2)) : 1);
+  return { deg, w: el.offsetWidth * s, h: el.offsetHeight * s };
+}
+
 function rangeFor(doc, el, start, end) {
   const w = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const r = doc.createRange();
@@ -580,7 +598,10 @@ async function renderLayout(sh, d, p, token) {
     if (token !== S.token) return;
   }
   const layer = pageLayer(sh, d);
-  for (const F of flowsOf(d.paras, p)) {
+  const own = (s) => s.cell || S.rot.has(fid(p, s.id));      // placed one by one, not flowed
+  for (const para of d.paras) for (const s of para) if (own(s)) placeOwn(layer, s, p);
+  const flowParas = d.paras.map((para) => para.filter((s) => !own(s))).filter((para) => para.length);
+  for (const F of flowsOf(flowParas, p)) {
     const el = document.createElement('div');
     el.className = 'tbox' + (F.head ? ' head' : '');
     const padX = F.lh * 0.15;
@@ -638,6 +659,31 @@ function contour(el, F, padX) {
     Object.assign(f.style, { float: side, width: `${max + padX}px`, height: `${H}px`, shapeOutside: `polygon(${poly})` });
     el.append(f);
   }
+}
+
+// A table cell or a rotated label: one box exactly where the original sits.
+function placeOwn(layer, s, p) {
+  const f = fid(p, s.id), boxes = S.boxes.get(f);
+  if (!boxes || !boxes.length) return;
+  const el = document.createElement('div');
+  el.className = 'tbox own' + (s.h ? ' head' : '');
+  const r = S.rot.get(f);
+  let lh;
+  if (r) {                                                   // same size, same angle, same centre
+    lh = r.h;
+    Object.assign(el.style, { left: `${r.cx - r.w / 2}px`, top: `${r.cy - r.h * 0.6}px`, width: `${r.w}px`,
+      height: `${r.h * 1.2}px`, transform: `rotate(${r.deg}deg)`, transformOrigin: '50% 50%', textAlign: 'center' });
+  } else {
+    const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    lh = median(boxes.map((b) => b.h));
+    const padX = lh * 0.1;
+    Object.assign(el.style, { left: `${x0 - padX}px`, top: `${y0}px`, width: `${x1 - x0 + 2 * padX}px`,
+      height: `${y1 - y0 + lh * 0.25}px`, textAlign: 'left' });
+  }
+  el.append(sentSpan(s, p));
+  layer.append(el);
+  S.placed.push({ el, lh, own: true });
 }
 
 // Fill each box from the paragraph's first to its last line: the largest font that

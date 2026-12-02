@@ -105,6 +105,7 @@ body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
 .tbox .tp.indent { text-indent: 2em; }
 .tbox.head { font-weight: var(--head-weight, 900); -webkit-text-stroke: var(--head-stroke, 0) currentColor; white-space: nowrap; }
 /* an enlarged heading grows upward (into the blank space above it), not over the text below */
+.tbox.own { text-align-last: auto; }
 .tbox.head.overflow { display: flex; flex-direction: column; justify-content: flex-end; }
 .tbox .sent.b { font-weight: var(--head-weight, 900); -webkit-text-stroke: var(--head-stroke, 0) currentColor; }
 .popwrap { position: relative; }

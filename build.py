@@ -59,7 +59,7 @@ STATUS = os.path.join(CACHE_DIR, "status.json")
 LOG = os.path.join(CACHE_DIR, "build.log")
 LOCK = os.path.join(CACHE_DIR, "run.lock")
 BOOKS = os.path.join(WEB, "data", "books.json")
-SCHEMA = 8          # bump when page JSON changes; older pages are rebuilt
+SCHEMA = 10         # bump when page JSON changes; older pages are rebuilt
 OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
 MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
 
@@ -256,6 +256,7 @@ def norm(s):
     s = unicodedata.normalize("NFKC", s).replace("­", "")
     s = re.sub(r"([a-z][,;:])(?=[A-Za-z])", r"\1 ", s)        # "land,you" -> "land, you"
     s = re.sub(r"([a-z]{2}[.!?])(?=[A-Z])", r"\1 ", s)        # "sell.Of"  -> "sell. Of"
+    s = re.sub(r"(\d)\s*⁄\s*(\d)", r"\1/\2", s)              # 1⁄4 -> 1/4 (NFKC keeps the fraction slash)
     s = re.sub(r"\s+", " ", s).strip()
     toks = s.split(" ")
     if len(toks) >= 3 and all(len(t) == 1 for t in toks):    # letter-spaced "O c e a n s"
@@ -534,6 +535,7 @@ class Para:
         self.run = None     # word index where a candidate run-in heading started
         self.lines = []     # text offsets where a printed line starts
         self.hard = set()   # offsets of hard line breaks (list items): own sentence + line break
+        self.cell_starts = set()   # table cells: offsets where a cell starts (a cell may wrap)
 
     def style(self, st, line_start):
         """A short differently styled run that starts a paragraph, or starts a line
@@ -576,8 +578,8 @@ class Para:
         without a dangling word while the next starts with a capital or a digit.
         Wrapped prose always has some break that fails this test."""
         starts = [p for p in self.lines if 0 < p < len(self.text)]
-        if getattr(self, "table", False) and starts:      # a table column: one item per cell
-            self.hard = set(starts)
+        if getattr(self, "table", False):                 # a table column: one item per cell
+            self.hard = {p for p in (self.cell_starts or starts) if 0 < p < len(self.text)}
             self.breaks |= self.hard
             return
         bounds = [0] + starts + [len(self.text)]
@@ -590,12 +592,14 @@ class Para:
         if len(starts) < 2:
             return
         bounds = [0] + starts + [len(self.text)]
-        if max(b - a for a, b in zip(bounds, bounds[1:])) > 45:
+        longest = max(b - a for a, b in zip(bounds, bounds[1:]))
+        if longest > (60 if len(bounds) >= 6 else 45):
             return                                       # items are short; prose lines are not
+        many = len(starts) >= 4                           # 5+ lines that all start a new item
         for p in starts:
             before, after = self.text[:p].rstrip(), self.text[p:p + 1]
-            if ends_sentence(before) or dangling(before) or not (after.isupper() or after.isdigit()) \
-                    or not re.search(r"[\w)\]]$", before):
+            if (ends_sentence(before) and not many) or dangling(before) or not (after.isupper() or after.isdigit()) \
+                    or not re.search(r"[\w)\]]$" if not many else r"[\w)\]!?.]$", before):
                 return
         self.hard = set(starts)
         self.breaks |= self.hard
@@ -833,6 +837,51 @@ class LineParser(HTMLParser):
             self.cur["text"] += d
 
 
+def grid_cells(pieces, lines):
+    """Cells of tables stored column by column (header, then the column's values, then the next
+    column): 3+ rows of short texts that share a baseline across 2+ aligned columns. Rows are
+    found over the whole page, not in storage order. Prose never qualifies (its lines are long)."""
+    face = lambda pc: (re.search(r"\bf\d+\b", lines[pc[0]]["cls"]) or [None])[0]
+    short = [pc for pc in pieces if len(pc[4].strip()) <= 32 and re.search(r"\w", pc[4])]   # no marks like "∆"
+    rows = []
+    for pc in sorted(short, key=lambda pc: -pc[1]):
+        if rows and abs(rows[-1][0][1] - pc[1]) < 0.3 * pc[3]:
+            rows[-1].append(pc)
+        else:
+            rows.append([pc])
+    cand = []                                            # rows with 2+ clearly separated short pieces
+    for r in rows:
+        r.sort(key=lambda pc: pc[2])
+        if len(r) >= 2 and all(b[2] - a[2] > 3 * a[3] for a, b in zip(r, r[1:])) \
+                and len({face(pc) for pc in r}) <= 2:
+            cand.append(r)
+    cells, run = set(), []
+    def flush():
+        if len(run) < 3:
+            return
+        texts = [pc[4].strip() for r in run for pc in r]
+        words = sorted(len(t.split()) for t in texts)
+        lower = sum(bool(re.match(r"[a-z]", t)) for t in texts) / len(texts)
+        # table cells are short and self-contained; narrow prose columns continue sentences
+        # across lines (lowercase starts, more words per line)
+        if words[len(words) // 2] <= 4 and lower <= 0.2:
+            for r in run:
+                cells.update(pc[0] for pc in r)
+    for r in cand:
+        if run:
+            prev = run[-1]
+            size = r[0][3]
+            xs_prev = [pc[2] for pc in prev]
+            shared = sum(any(abs(pc[2] - x) < 0.6 * size for x in xs_prev) for pc in r)
+            if shared >= 2 and prev[0][1] - r[0][1] < 3 * size:
+                run.append(r)
+                continue
+            flush()
+        run = [r]
+    flush()
+    return cells
+
+
 def epub_reading_order(lines, css_sizes):
     """Line indices in reading order. Tables are stored row by row ("1 grass … | 4 roots", then
     "2 potatoes | 5 pea-and-bean family"), which would glue the columns together. A table here =
@@ -869,7 +918,7 @@ def epub_reading_order(lines, css_sizes):
                 out.append(pc[2])
         return out
 
-    order, cells, i = [], set(), 0
+    order, cells, i = [], set(grid_cells(pieces, lines)), 0
     while i < len(rows):
         xs = splits(rows[i])
         j = i + 1
@@ -983,14 +1032,22 @@ class EpubBook:
             bottom, left = (float(bm.group(1)) if bm else 0), (float(lm.group(1)) if lm else 0)
             fm = re.search(r"\bf\d+\b", ln["cls"])
             fam = fm.group(0) if fm else ""                       # font face class
-            same_line = prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size and left > prev["left"] \
-                and idx not in cells
+            # fraction pieces ("1" raised, "⁄", "4" small) belong to the line they sit in
+            frac = prev is not None and cur is not None and re.fullmatch(r"\s*[\d⁄]{1,3}\s*", raw) \
+                and abs(prev["bottom"] - bottom) < 0.8 * prev["size"] and left > prev["left"] and idx not in cells
+            same_line = frac or (prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size
+                                 and left > prev["left"] and idx not in cells)
             if same_line and cur is not None:
                 # another piece of the same printed line (hyphen, italic word ...)
                 hy = re.fullmatch(r"[-‐‑]", t) or re.search(r"[-‐‑]$", cur.text)
-                if not hy:
+                if frac:                           # "1" + "1⁄2" -> "1 1⁄2", "add" + "1⁄4" -> "add 1⁄4"
+                    glue = "" if (t.startswith("⁄") or cur.text.endswith("⁄")) else " "
+                elif not hy:
                     cur.style(fam, False)
-                cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue="" if hy else " ")
+                    glue = " "
+                else:
+                    glue = ""
+                cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue=glue)
                 prev["len"] += len(t)
                 continue
             heading = is_heading(t)
@@ -1012,17 +1069,28 @@ class EpubBook:
                     and 0 < prev["bottom"] - bottom < 2.6 * max(size, prev["size"]) \
                     and abs(left - prev["left"]) < 25 * size:
                 new = False                        # "The Complete Book of / SELF-SUFFICIENCY"
-            if idx in cells and cur is not None and not getattr(cur, "table", False):
-                new = True                         # a table column starts: not glued to the prose before
+            in_table = cur is not None and getattr(cur, "table", False)
+            if idx in cells:
+                # cells of one column stay together (one item each); anything else starts a new block
+                same_column = in_table and abs(left - cur.col_left) < size and 0 < prev["bottom"] - bottom < 3 * size
+                new = not same_column
+            elif in_table:
+                # a wrapped cell ("Average farmyard / manure") continues its cell; prose does not
+                new = not (abs(left - cur.col_left) < size and t[:1].islower() and 0 < prev["bottom"] - bottom < 2 * size)
             if new:
                 cur = Para(); paras.append(cur); cur_max = 0
                 cur.table = idx in cells
+                cur.col_left = left
             elif prev is not None:
                 cur_max = max(cur_max, prev["len"])
             cur.style(fam, True)
             cur.add(t, {"line": idx, "start": lead, "ins": ins}, True)
+            if idx in cells:
+                cur.cell_starts.add(cur.units[-1][0])
             prev = {"font": font, "bottom": bottom, "left": left, "heading": heading, "len": len(t), "fam": fam,
                     "size": size}
+            if prev["size"] <= 1:
+                prev["size"] = size
         return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa)]}
 
     def assets(self, p, ex):
@@ -1045,6 +1113,8 @@ class EpubBook:
                     sents[-1]["nl"] = 1
                 if single and heading_like(en):
                     sents[-1]["h"] = 1
+                if getattr(pa, "table", False):
+                    sents[-1]["cell"] = 1          # table cell: own box at its own place
                 n += 1
             if sents:
                 out.append(sents)
