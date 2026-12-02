@@ -227,7 +227,12 @@ function goNote(n) {
   go(n.book, n.page, null);
 }
 
-function go(book, page, sid) {
+async function go(book, page, sid) {
+  if (!S.books.find((b) => b.id === book)) {          // translated since the page was loaded
+    S.books = await (await fetch('data/books.json', { cache: 'no-store' })).json();
+    $('book').innerHTML = '';
+    for (const b of S.books) $('book').add(new Option(b.title, b.id));
+  }
   if (book !== S.book.id) { $('book').value = book; openBook(book, page, sid); }
   else openUnit(unitIndexOf(page), sid);
 }
@@ -251,6 +256,7 @@ function openDrawer(tab) {
   if (tab === 'notes') renderNotes();
   if (tab === 'toc') renderToc();
   if (tab === 'marks') renderMarks();
+  if (tab === 'library') renderLibrary();
 }
 
 function toggleDrawer(tab) {
@@ -480,6 +486,12 @@ document.addEventListener('DOMContentLoaded', function wire() {
   $('nq').addEventListener('input', () => renderNotes());
   $('nq').addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanels(); });
   $('nExport').onclick = exportNotes;
+  for (const b of $('libFilter').querySelectorAll('button')) b.onclick = () => {
+    F.libFilter = b.dataset.v;
+    for (const x of $('libFilter').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    renderLibrary();
+  };
+  $('progress').onclick = () => openDrawer('library');
   $('npAdd').onclick = () => openEditor('new');
   $('npCopy').onclick = copySelection;
   $('npClose').onclick = () => { if (F.editing) closeEditor(); pin(null); };
@@ -490,3 +502,108 @@ document.addEventListener('DOMContentLoaded', function wire() {
     if (e.key === 'Escape') { e.stopPropagation(); closeEditor(); }
   });
 });
+
+// ---------------------------------------------------------------- library: folders, books, progress
+F.libFilter = 'all';
+F.libOpen = new Set(JSON.parse(localStorage.getItem('libOpen') || '[]'));
+
+const libPct = (a, b) => (b ? Math.floor((100 * a) / b) : 0);
+const bookName = (b) => (b.title || (b.meta && b.meta.length > 3 && !/^(untitled|microsoft)/i.test(b.meta) ? b.meta : '')
+  || b.path.split('/').pop()).replace(/\s*\((PDF|EPUB)\)$/, '');
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+async function renderLibrary() {
+  clearTimeout(F.libT);
+  let d;
+  try { d = await api('library'); } catch (e) {
+    $('libSummary').innerHTML = '<span class="muted">书库信息暂时读不到（服务器忙），稍后自动重试</span>';
+    F.libT = setTimeout(() => !$('drawer').hidden && F.tab === 'library' && renderLibrary(), 10000);
+    return;
+  }
+  const t = d.totals, j = d.job, m = d.model;
+  const now = j.running
+    ? `<span class="dot on"></span>正在翻译：${esc((j.book || '').replace(/\s*\((PDF|EPUB)\)$/, ''))} · 第 ${j.page}/${j.pages} 页`
+      + (j.state === 'blocked' || j.state === 'waiting' ? '（等待翻译服务…）' : '')
+    : `<span class="dot"></span>${j.state === 'finished' ? '书库已全部翻译完' : '翻译已暂停（在菜单栏「双语阅读器」里继续）'}`;
+  const model = !m ? '本机模型：由其他程序提供' : m.loading ? '本机模型：加载中…'
+    : m.loaded ? (m.active ? `本机模型：工作中（${m.active} 句并发）` : `本机模型：空闲，约 ${Math.max(0, m.idle_unload_min - Math.floor(m.idle_s / 60))} 分钟后释放内存`)
+    : '本机模型：未加载（需要时自动加载）';
+  $('libSummary').innerHTML = `
+    <div><span class="big">${libPct(t.pages_done, t.pages)}%</span>
+      <span class="muted">已译 ${t.pages_done.toLocaleString()} / ${t.pages.toLocaleString()} 页 · 完成 ${t.books_done} / ${t.books} 本${t.skipped ? ` · 跳过 ${t.skipped} 本` : ''}</span></div>
+    <div class="bar"><i style="width:${libPct(t.pages_done, t.pages)}%"></i></div>
+    <div class="now">${now}<br>${model}<br><span title="${esc(d.root || '')}">书库：${esc(d.root || '未设置')}</span></div>`;
+
+  const keep = (b) => F.libFilter === 'all' || (F.libFilter === 'active' && (b.state === 'current' || b.state === 'partial'))
+    || (F.libFilter === 'done' && b.state === 'done') || (F.libFilter === 'todo' && (b.state === 'queued' || b.state === 'skipped'));
+  // folder tree
+  const root = { dirs: new Map(), books: [] };
+  for (const b of d.books) {
+    const parts = b.path.split('/');
+    let node = root;
+    for (const p of parts.slice(0, -1)) {
+      if (!node.dirs.has(p)) node.dirs.set(p, { dirs: new Map(), books: [] });
+      node = node.dirs.get(p);
+    }
+    node.books.push(b);
+  }
+  const all = (node) => [...node.books, ...[...node.dirs.values()].flatMap(all)];
+  const box = $('libTree');
+  const scroll = box.scrollTop;
+  box.innerHTML = '';
+  const draw = (node, parent, prefix) => {
+    // books of this folder first (your own books sit at the top of the library), then sub-folders
+    for (const b of node.books.filter(keep).sort((x, y) => natural(x.path, y.path))) parent.append(libBook(b));
+    for (const [name, sub] of [...node.dirs].sort((a, b) => natural(a[0], b[0]))) {
+      const books = all(sub), shown = books.filter(keep);
+      if (!shown.length) continue;
+      const key = prefix + name + '/';
+      const done = books.reduce((a, b) => a + b.done, 0), total = books.reduce((a, b) => a + (b.total || 0), 0);
+      const det = document.createElement('details');
+      det.className = 'dir';
+      det.open = F.libOpen.has(key) || books.some((b) => b.state === 'current') || F.libFilter !== 'all';
+      det.innerHTML = `<summary><span>📁 ${esc(name)}</span><span class="cnt">${books.filter((b) => b.state === 'done').length}/${books.length} 本 · ${libPct(done, total)}%</span></summary>`;
+      det.addEventListener('toggle', () => {
+        det.open ? F.libOpen.add(key) : F.libOpen.delete(key);
+        localStorage.setItem('libOpen', JSON.stringify([...F.libOpen]));
+      });
+      const kids = document.createElement('div');
+      kids.className = 'kids';
+      det.append(kids);
+      parent.append(det);
+      draw(sub, kids, key);
+    }
+  };
+  draw(root, box, '');
+  if (d.elsewhere.length && F.libFilter !== 'todo') {
+    const h = document.createElement('h5');
+    h.textContent = '不在书库文件夹里的书（文件已移走或删除，译文仍可阅读）';
+    box.append(h);
+    for (const b of d.elsewhere) box.append(libBook({ ...b, path: b.source || b.id, state: 'done', kind: '' }));
+  }
+  if (!box.children.length) box.innerHTML = '<p class="empty">这里没有书</p>';
+  box.scrollTop = scroll;
+  F.libT = setTimeout(() => !$('drawer').hidden && F.tab === 'library' && renderLibrary(), 10000);
+}
+
+function libBook(b) {
+  const el = document.createElement('div');
+  const open = b.id && b.done > 0;
+  el.className = `lbook ${b.state}` + (open ? ' open' : '');
+  const st = {
+    current: `翻译中 ${b.done}/${b.total || '?'} 页`,
+    partial: `${b.done}/${b.total || '?'} 页`,
+    done: `已完成 · ${b.total || b.done} 页`,
+    queued: `排队中${b.total ? ` · ${b.total} 页` : ''}`,
+    skipped: '跳过',
+  }[b.state];
+  const file = b.path.split('/').pop();
+  el.innerHTML = `
+    <div class="row1"><span class="name" title="${esc(b.path)}">${esc(bookName(b))}</span>
+      ${b.kind ? `<span class="tag-kind">${b.kind.toUpperCase()}</span>` : ''}<span class="st">${st}</span></div>
+    ${bookName(b) !== file.replace(/\.(pdf|epub)$/i, '') && bookName(b) !== file ? `<div class="file">${esc(file)}</div>` : ''}
+    ${b.state === 'skipped' ? `<div class="file">${esc(b.reason || '')}</div>` : ''}
+    ${b.done ? `<div class="bar small"><i style="width:${libPct(b.done, b.total || b.done)}%"></i></div>` : ''}`;
+  if (open) el.onclick = async () => go(b.id, (await savedPage(b.id)) || null, null);
+  return el;
+}

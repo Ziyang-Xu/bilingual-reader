@@ -1019,10 +1019,33 @@ def book_id_for(path):
     return "%s-%s" % (slug, fp[:6]), None
 
 
+def cover_title(path):
+    """For PDFs: the largest text on the first two pages (the cover title), e.g. Agrodok PDFs whose
+    metadata says "Microsoft Word - 01-e-2004.doc". None if nothing useful."""
+    if not path.lower().endswith(".pdf"):
+        return None
+    try:
+        x = subprocess.run(["pdftotext", "-f", "1", "-l", "2", "-bbox-layout", path, "-"],
+                           capture_output=True, text=True, errors="replace", timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = []
+    for m in re.finditer(r'<line xMin="[\d.]+" yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)">(.*?)</line>', x, re.S):
+        text = html.unescape(" ".join(re.findall(r">([^<]+)</word>", m.group(3)))).strip()
+        if len(re.findall(r"[A-Za-zÀ-ÿ]", text)) >= 4 and not re.match(r"(?i)^(s[ée]rie )?agrodok", text):
+            lines.append((float(m.group(2)) - float(m.group(1)), text))
+    if not lines:
+        return None
+    top = max(h for h, _ in lines)
+    return " ".join(t for h, t in lines if h >= top * 0.85)[:90] or None
+
+
 def nice_title(path, meta, kind):
     stem = os.path.splitext(os.path.basename(path))[0]
     stem = re.sub(r"(\s*\([^()]*\.[a-z]{2,}[^()]*\))+\s*$", "", stem)   # "(site.xx, other.yy)" suffixes
-    t = meta if meta and len(meta) > 3 and not meta.lower().startswith(("untitled", "microsoft")) else stem
+    good_meta = meta if meta and len(meta) > 3 and not meta.lower().startswith(("untitled", "microsoft")) else None
+    t = (cover_title(path) if not good_meta or re.search(r"(?i)agrodok|\.(docx?|pdf)$", good_meta) else None) \
+        or good_meta or stem
     return "%s (%s)" % (t.strip(), kind.upper())
 
 
@@ -1041,12 +1064,24 @@ def page_done(path):
 
 
 # ---------------------------------------------------------------- one book
+SKIPPED = os.path.join(CACHE_DIR, "skipped.json")
+
+
+def note_skipped(path, reason):
+    """Books the library run cannot translate, with the reason (shown in the reader's library)."""
+    d = read_json(SKIPPED, {})
+    d[os.path.abspath(path)] = reason
+    write_json_atomic(SKIPPED, d, indent=1)
+
+
 def process_book(book, tr, pages, title, label=""):
     if book.kind == "epub" and not book.fixed:
         log("%s skipped %s: reflowable EPUB (only fixed-layout EPUBs are supported so far)" % (label, title))
+        note_skipped(book.path, "可重排 EPUB，暂不支持")
         return False
     if not book.has_text():
         log("%s skipped %s: no text layer (scanned PDF, needs OCR first)" % (label, title))
+        note_skipped(book.path, "扫描版 PDF，没有文字层（需要先 OCR）")
         return False
     pages = [p for p in pages if 1 <= p <= book.npages]
     done = []

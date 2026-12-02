@@ -11,6 +11,8 @@ API (all JSON):
   PUT    /api/notes/<id>                     update  {text, tags}
   DELETE /api/notes/<id>
   GET    /api/state, PUT /api/state          reading progress + bookmarks {progress:{book:page}, bookmarks:[...]}
+  GET    /api/library                        the library folder as a tree of books with translation progress,
+                                             the running translation and the model service state
 
 Notes and state live in notes/ (plain JSON, written atomically, previous version kept as .bak)."""
 import functools
@@ -112,6 +114,130 @@ class Index:
 
 
 INDEX = Index()
+
+
+# ---------------------------------------------------------------- library
+CONFIG = os.path.expanduser("~/Library/Application Support/BilingualReader/config.json")
+LIB_CACHE = os.path.join(HERE, "cache", "library-cache.json")   # path -> [mtime, size, fingerprint, pages]
+_lib_cache = None
+_build = None
+
+
+def build_module():
+    """build.py, for its fingerprint and page counting (same rules as the translator)."""
+    global _build
+    if _build is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("build", os.path.join(HERE, "build.py"))
+        _build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_build)
+    return _build
+
+
+def library_root():
+    lib = read_json(CONFIG, {}).get("library")
+    if lib:
+        return os.path.abspath(os.path.expanduser(lib))
+    srcs = [b.get("source") for b in books() if b.get("source")]
+    return os.path.commonpath(srcs) if srcs else None
+
+
+def lock_alive():
+    try:
+        pid = int(open(os.path.join(HERE, "cache", "run.lock")).read().split()[0])
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def library():
+    global _lib_cache
+    if _lib_cache is None:
+        _lib_cache = read_json(LIB_CACHE, {})
+    root = library_root()
+    registered = books()
+    by_src = {b.get("source"): b for b in registered}
+    by_fp = {b.get("fingerprint"): b for b in registered if b.get("fingerprint")}
+    skipped = read_json(os.path.join(HERE, "cache", "skipped.json"), {})
+    st = read_json(os.path.join(HERE, "cache", "status.json"), {})
+    running = lock_alive()
+    files = []
+    if root and os.path.isdir(root):
+        for d, sub, names in os.walk(root):
+            sub[:] = sorted(x for x in sub if not x.startswith(".") and os.path.join(d, x) != HERE)
+            files += [os.path.join(d, n) for n in names if n.lower().endswith((".pdf", ".epub")) and not n.startswith(".")]
+    # same order as the translator: EPUBs, then top-level books first, then by path
+    files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))
+    out, dirty, seen_ids = [], False, set()
+    for order, f in enumerate(files):
+        try:
+            fs = os.stat(f)
+        except OSError:
+            continue
+        c = _lib_cache.get(f)
+        if not c or len(c) < 6 or c[0] != fs.st_mtime or c[1] != fs.st_size:
+            c = [fs.st_mtime, fs.st_size, None, None, None, 2]  # mtime, size, fingerprint, pages, title, version
+            _lib_cache[f], dirty = c, True
+        b = by_src.get(f)
+        if b is None:
+            if c[2] is None:
+                try:
+                    c[2], dirty = build_module().fingerprint(f), True
+                except OSError:
+                    pass
+            b = by_fp.get(c[2])
+        total = (b or {}).get("total") or c[3]
+        if c[3] is None or c[4] is None:
+            try:
+                bk = build_module().open_book(f, "x", 130)
+                c[3], dirty = bk.npages, True
+                c[4] = build_module().nice_title(f, bk.meta_title, bk.kind).rsplit(" (", 1)[0]
+                total = total or bk.npages
+            except Exception:
+                c[4] = c[4] or ""
+        done = len((b or {}).get("pages", []))
+        if b is not None:
+            seen_ids.add(b["id"])
+        if b is not None and running and st.get("book_id") == b["id"]:
+            state = "current"
+        elif f in skipped:
+            state = "skipped"
+        elif b is not None and total and done >= total:
+            state = "done"
+        elif done:
+            state = "partial"
+        else:
+            state = "queued"
+        out.append({"path": os.path.relpath(f, root), "kind": "epub" if f.lower().endswith(".epub") else "pdf",
+                    "size": fs.st_size, "order": order, "id": (b or {}).get("id"),
+                    "title": (b or {}).get("title"), "meta": c[4] or None, "done": done, "total": total, "state": state,
+                    "reason": skipped.get(f)})
+    if dirty:
+        try:
+            os.makedirs(os.path.dirname(LIB_CACHE), exist_ok=True)
+            tmp = LIB_CACHE + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump(_lib_cache, fh)
+            os.replace(tmp, LIB_CACHE)
+        except OSError:
+            pass
+    elsewhere = [{"id": b["id"], "title": b.get("title"), "done": len(b.get("pages", [])), "total": b.get("total"),
+                  "source": b.get("source")} for b in registered if b["id"] not in seen_ids]
+    try:
+        import urllib.request
+        model = json.loads(urllib.request.urlopen("http://127.0.0.1:8090/service/status", timeout=0.5).read())
+    except Exception:
+        model = None
+    todo = [x for x in out if x["state"] != "skipped"]
+    return {
+        "root": root, "books": out, "elsewhere": elsewhere, "model": model,
+        "job": {"running": running, "state": st.get("state") if running else ("finished" if st.get("state") == "finished" else "stopped"),
+                "book": st.get("book"), "book_id": st.get("book_id"), "page": st.get("page"), "pages": st.get("pages")},
+        "totals": {"books": len(todo), "books_done": sum(x["state"] == "done" for x in todo),
+                   "pages": sum(x["total"] or 0 for x in todo), "pages_done": sum(x["done"] for x in todo),
+                   "skipped": len(out) - len(todo)},
+    }
 
 
 # ---------------------------------------------------------------- table of contents
@@ -222,6 +348,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(read_json(NOTES, []))
         if u.path == "/api/state":
             return self.send_json(read_json(STATE, {"progress": {}, "bookmarks": []}))
+        if u.path == "/api/library":
+            with LOCK:
+                return self.send_json(library())
         self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>双语对照阅读</title>
-<link rel="stylesheet" href="style.css?v=1796221881">
+<link rel="stylesheet" href="style.css?v=1796228793">
 </head>
 <body class="theme-light">
 <svg width="0" height="0" style="position:absolute">
@@ -30,7 +30,7 @@
 <header class="toolbar" id="bar">
   <div class="group">
     <select id="book" class="wide" title="书"></select>
-    <span id="progress" class="pill" title="已经翻译完成的页数（后台翻译进行中会自动更新）"></span>
+    <span id="progress" class="pill clickable" title="本书已译页数 · 点击查看书库和翻译进度"></span>
   </div>
 
   <div class="group nav">
@@ -107,10 +107,15 @@
 <aside id="drawer" hidden>
   <div class="dhead">
     <div class="seg" id="dtabs">
-      <button data-v="search">搜索</button><button data-v="notes">笔记</button><button data-v="toc">目录</button><button data-v="marks">书签</button>
+      <button data-v="library">书库</button><button data-v="search">搜索</button><button data-v="notes">笔记</button><button data-v="toc">目录</button><button data-v="marks">书签</button>
     </div>
     <button id="dClose" class="icon" title="关闭（Esc）">×</button>
   </div>
+  <section data-pane="library" hidden>
+    <div id="libSummary"></div>
+    <div class="drow"><div class="seg small" id="libFilter"><button data-v="all" class="on">全部</button><button data-v="active">进行中</button><button data-v="done">已完成</button><button data-v="todo">未开始</button></div></div>
+    <div id="libTree" class="dlist"></div>
+  </section>
   <section data-pane="search">
     <input id="q" type="search" placeholder="搜索原文、译文和笔记…" autocomplete="off">
     <div class="drow"><div class="seg small" id="qScope"><button data-v="all" class="on">全部书</button><button data-v="book">本书</button></div><span id="qInfo" class="muted"></span></div>
@@ -142,7 +147,7 @@
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="features.js?v=1796219876"></script>
+<script src="features.js?v=1796228862"></script>
 <script src="app.js?v=1796222956"></script>
 </body>
 </html>
