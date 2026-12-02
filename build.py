@@ -34,6 +34,7 @@ EPUB: fixed-layout pages (one absolutely positioned element per line) are
 """
 import argparse
 import datetime
+import math
 import glob
 import hashlib
 import html
@@ -59,7 +60,7 @@ STATUS = os.path.join(CACHE_DIR, "status.json")
 LOG = os.path.join(CACHE_DIR, "build.log")
 LOCK = os.path.join(CACHE_DIR, "run.lock")
 BOOKS = os.path.join(WEB, "data", "books.json")
-SCHEMA = 10         # bump when page JSON changes; older pages are rebuilt
+SCHEMA = 11         # bump when page JSON changes; older pages are rebuilt
 OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
 MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
 
@@ -986,9 +987,14 @@ class EpubBook:
         t = opf.find(".//{http://purl.org/dc/elements/1.1/}title")
         self.meta_title = (t.text or "").strip() if t is not None else ""
         self.fixed = b"pre-paginated" in self.z.read(opf_path)
-        self.css_sizes = {}
+        self.css_sizes, self.css_rotated = {}, set()
         for n in self.z.namelist():
             if n.endswith(".css"):
+                css = self.z.read(n).decode("utf-8", "replace")
+                # classes that draw a line at an angle (diagram labels): never glued to other text
+                for cls, a, b in re.findall(r"\.(t\d+)\s*\{[^}]*?[^-]transform:\s*matrix\(\s*([-\d.e]+)\s*,\s*([-\d.e]+)", css):
+                    if abs(math.degrees(math.atan2(float(b), float(a)))) > 2:
+                        self.css_rotated.add(cls)
                 for cls, px in re.findall(r"\.(fs\d+)\s*\{\s*font-size:\s*([\d.]+)px",
                                           self.z.read(n).decode("utf-8", "replace")):
                     self.css_sizes[cls] = float(px)
@@ -1032,11 +1038,19 @@ class EpubBook:
             bottom, left = (float(bm.group(1)) if bm else 0), (float(lm.group(1)) if lm else 0)
             fm = re.search(r"\bf\d+\b", ln["cls"])
             fam = fm.group(0) if fm else ""                       # font face class
+            rotated = any(c in self.css_rotated for c in ln["cls"].split())
             # fraction pieces ("1" raised, "⁄", "4" small) belong to the line they sit in
             frac = prev is not None and cur is not None and re.fullmatch(r"\s*[\d⁄]{1,3}\s*", raw) \
                 and abs(prev["bottom"] - bottom) < 0.8 * prev["size"] and left > prev["left"] and idx not in cells
-            same_line = frac or (prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size
-                                 and left > prev["left"] and idx not in cells)
+            if rotated and (prev or {}).get("rotated") and cur is not None and (
+                    t[:1].islower() or (len(cur.text.split()) == 1 and len(t.split()) == 1)):
+                # a slanted label stored in pieces: "T" + "rench Thr" + "ee", "Trench" + "Four"
+                cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue="" if t[:1].islower() else " ")
+                prev["len"] += len(t)
+                continue
+            same_line = not rotated and not (prev or {}).get("rotated") and (
+                frac or (prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size
+                         and left > prev["left"] and idx not in cells))
             if same_line and cur is not None:
                 # another piece of the same printed line (hyphen, italic word ...)
                 hy = re.fullmatch(r"[-‐‑]", t) or re.search(r"[-‐‑]$", cur.text)
@@ -1077,6 +1091,8 @@ class EpubBook:
             elif in_table:
                 # a wrapped cell ("Average farmyard / manure") continues its cell; prose does not
                 new = not (abs(left - cur.col_left) < size and t[:1].islower() and 0 < prev["bottom"] - bottom < 2 * size)
+            if rotated or (prev or {}).get("rotated"):
+                new = True                         # a slanted label is a paragraph of its own
             if new:
                 cur = Para(); paras.append(cur); cur_max = 0
                 cur.table = idx in cells
@@ -1091,6 +1107,7 @@ class EpubBook:
                     "size": size}
             if prev["size"] <= 1:
                 prev["size"] = size
+            prev["rotated"] = rotated
         return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa)]}
 
     def assets(self, p, ex):
