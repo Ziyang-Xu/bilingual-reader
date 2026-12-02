@@ -219,6 +219,9 @@ def continues(text, nxt):
     return dangling(text) or nxt[:1].islower()
 
 
+LIST_NUM = re.compile(r"^(\d{1,2})\s+([A-Za-zÀ-ÿ(].*)$")   # "4 roots", "12 Garden line, ..."
+
+
 def heading_like(t):
     """A short line without final punctuation: section heading, label, run-in title."""
     return len(t.split()) <= 10 and bool(re.search(r"[A-Za-z]", t)) \
@@ -415,12 +418,17 @@ class Translator:
         for para in paras:
             sents = [t for t in para if self.wanted(t)]
             heading = len(para) == 1 and heading_like(para[0])
+            # numbered list = the paragraph's items start 1 2 3 / 4 5 6 ... (quantities like
+            # "2 oz ... 1 lb" are not consecutive and keep their numbers in the text)
+            nums = [LIST_NUM.match(t) for t in sents]
+            seq = len(sents) >= 2 and all(nums) and all(int(b.group(1)) == int(a.group(1)) + 1
+                                                       for a, b in zip(nums, nums[1:]))
             for i in range(0, len(sents), 12):                     # long paragraphs: chunks
                 chunk = sents[i:i + 12]
                 prev = sents[i - 1] if i else self.ctx_prev
                 ctx = [c for c in ((self.ctx_head if not heading else None), prev) if c]
                 if any(self.get(t) is None for t in chunk):
-                    jobs.append((ctx, chunk))
+                    jobs.append((ctx, chunk, seq))
                     todo += sum(self.get(t) is None for t in chunk)
             if heading:
                 self.ctx_head = para[0]
@@ -428,10 +436,18 @@ class Translator:
                 self.ctx_prev = sents[-1]
         from concurrent.futures import ThreadPoolExecutor
         def run(job):
-            ctx, chunk = job
-            res = self._request_patiently(("para", ctx, chunk))
+            ctx, chunk, seq = job
+            # list numbers ("4 roots") are kept out of the model's hands: it reads them as counts
+            # ("根类植物（4种）") or drops them. Translate the text, put the number back.
+            nums, plain = [], []
+            for t in chunk:
+                m = LIST_NUM.match(t) if seq else None
+                nums.append(m.group(1) if m else None)
+                plain.append(m.group(2) if m else t)
+            res = self._request_patiently(("para", ctx, plain))
             if res is None:                                        # line count mismatch
-                res = [self._request_patiently([t])[0] for t in chunk]
+                res = [self._request_patiently([t])[0] for t in plain]
+            res = [("%s. %s" % (n, re.sub(r"^\s*\d{1,2}\s*[.、:：)]?\s*", "", z)) if n else z) for n, z in zip(nums, res)]
             return chunk, res
         with ThreadPoolExecutor(max(1, self.workers)) as ex:
             for chunk, res in ex.map(run, jobs):
