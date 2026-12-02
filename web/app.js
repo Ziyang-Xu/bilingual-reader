@@ -8,7 +8,7 @@
 // top/bottom (original spread above the translated one). Sentence ids are "page:sN".
 
 const PREFS = Object.assign({ layout: 'single', fit: 'width', mode: 'layout', theme: 'light', shift: false, barPin: false,
-  headScale: 1.3, headWeight: 4 },
+  headScale: 1.3, headWeight: 4, hant: false },
   JSON.parse(localStorage.getItem('readerPrefs') || '{}'));
 const S = {
   books: [], book: null, units: [], ui: 0, hover: null, pinned: null,
@@ -43,12 +43,16 @@ async function init() {
   if (h.get('layout')) PREFS.layout = h.get('layout');
   if (h.get('theme')) PREFS.theme = h.get('theme');
   if (h.get('fit')) PREFS.fit = h.get('fit');
+  if (h.get('hant')) PREFS.hant = h.get('hant') === '1';
+  if (PREFS.hant) await loadHant().catch(() => { PREFS.hant = false; });
+  document.documentElement.lang = PREFS.hant ? 'zh-HK' : 'zh-CN';
   applyChrome();
 
   seg('layoutSeg', 'layout', () => rebuild());
   seg('fitSeg', 'fit', () => rerender());
   seg('modeSeg', 'mode', () => rerender());
   seg('themeSeg', 'theme', () => {});
+  $('hant').onclick = () => setHant(!PREFS.hant);
   $('shift').onclick = () => { PREFS.shift = !PREFS.shift; savePrefs(); applyChrome(); rebuild(); };
   // heading look: live preview while dragging
   $('headBtn').onclick = (e) => { e.stopPropagation(); $('headPop').hidden = !$('headPop').hidden; };
@@ -102,6 +106,7 @@ function applyChrome() {
   for (const [id, key] of [['layoutSeg', 'layout'], ['fitSeg', 'fit'], ['modeSeg', 'mode'], ['themeSeg', 'theme']])
     for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === PREFS[key]);
   $('shift').classList.toggle('on', PREFS.shift);
+  $('hant').classList.toggle('on', PREFS.hant);
   $('barPin').classList.toggle('on', PREFS.barPin);
   const c = document.body.classList;
   c.toggle('bar-pinned', PREFS.barPin);
@@ -207,7 +212,7 @@ function fillPageSelect() {
     const real = u.filter((p) => p >= 1 && p <= n);
     sel.add(new Option(real.length > 1 ? `${real[0]}–${real[1]} / ${n}` : `${real[0]} / ${n}`, i));
   });
-  $('progress').textContent = `已译 ${S.book.pages.length}/${n} 页`;
+  $('progressN').textContent = `${S.book.pages.length}/${n}`;
 }
 
 async function openBook(id, page, sid) {
@@ -230,7 +235,45 @@ function rerender() { openUnit(S.ui, S.pinned, true); }
 
 function step(d) {
   const i = S.ui + d;
-  if (i >= 0 && i < S.units.length) openUnit(i);
+  if (i >= 0 && i < S.units.length) { S.turnDir = Math.sign(d); openUnit(i); }
+}
+
+// ---------------------------------------------------------------- page turn
+// The old pages are not cloned (EPUB pages are iframes: a copy or a move would reload them):
+// their rows stay where they are, taken out of the flow and laid over the new ones. When the new
+// pages are ready, the old sheets turn over around the spine (left edge forwards, right edge
+// backwards), darkening as they rise, showing the blank back of the leaf past 90°.
+function freezeForTurn(dir, newScroll) {
+  for (const el of document.querySelectorAll('.row.turning')) el.remove();
+  if (!dir || matchMedia('(prefers-reduced-motion: reduce)').matches) return [];
+  const out = [];
+  for (const box of [$('pagebox'), $('trans')]) {
+    const pane = box.parentElement, br = box.getBoundingClientRect();
+    for (const r of [...box.children]) {
+      if (!r.classList.contains('row') || !r.querySelector('.sheet:not(.blank)')) continue;
+      const rr = r.getBoundingClientRect();
+      Object.assign(r.style, { position: 'absolute', margin: '0', width: `${rr.width}px`,
+        left: `${rr.left - br.left}px`, top: `${rr.top - br.top - pane.scrollTop + newScroll}px` });
+      r.classList.add('turning');            // (.turning: its own GPU layers, see style.css)
+      out.push(r);
+    }
+  }
+  return out;
+}
+function playTurn(rows, dir) {
+  if (!rows.length) return;
+  // start after the new pages' first paint, so the turn never shares a frame with their raster work
+  requestAnimationFrame(() => requestAnimationFrame(() => startTurn(rows, dir)));
+}
+function startTurn(rows, dir) {
+  for (const r of rows) {
+    // a spread turns its outer leaf over the spine; a single page curls off the same way (pagecurl.js)
+    const sheets = [...r.querySelectorAll('.sheet:not(.blank)')];
+    const leaf = sheets.length > 1 ? sheets[dir > 0 ? sheets.length - 1 : 0] : sheets[0];
+    if (!leaf) { r.remove(); continue; }
+    PageCurl.turn(r, leaf, dir, () => r.remove());
+    setTimeout(() => r.remove(), 3000);
+  }
 }
 
 // ---------------------------------------------------------------- render a unit
@@ -266,7 +309,9 @@ async function openUnit(i, sid, keepScroll) {
   S.k = k;
 
   const pagebox = $('pagebox'), trans = $('trans');
-  pagebox.innerHTML = ''; trans.innerHTML = '';
+  const turning = freezeForTurn(S.turnDir, scroll), dir = S.turnDir;
+  S.turnDir = 0;
+  for (const b of [pagebox, trans]) for (const c of [...b.children]) if (!c.classList.contains('turning')) c.remove();
   const origRow = row(pagebox);
   const transRow = PREFS.mode === 'layout' ? row(tb ? pagebox : trans) : null;
 
@@ -276,6 +321,9 @@ async function openUnit(i, sid, keepScroll) {
     const so = sheet(origRow, ref, d ? null : p);
     const st = transRow ? sheet(transRow, ref, d ? null : p) : null;
     if (!d) return;
+    // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet
+    Parchment.apply(so, Parchment.seedOf(d, p, 0), ref.height / ref.width);
+    if (st) Parchment.apply(st, Parchment.seedOf(d, p, 1), ref.height / ref.width);
     S.sheets.set(p, so);
     origJobs.push(d.kind === 'pdf' ? renderPdf(so, d, p) : renderEpub(so, d, p, token));
     if (st) transSheets.push([st, d, p]);
@@ -293,6 +341,7 @@ async function openUnit(i, sid, keepScroll) {
   if (sid && S.zh.has(sid)) pin(sid, 'both');
   setHash();
   afterRender(unit);                                 // note marks, progress, action bar (features.js)
+  playTurn(turning, dir);
 }
 
 function setHash() {
@@ -404,7 +453,15 @@ async function renderEpub(sh, d, p, token) {
     addRect(layer, fid(p, s.id), `${x0 - pad}px`, `${y0 - pad}px`, `${x1 - x0 + 2 * pad}px`, `${y1 - y0 + 2 * pad}px`);
     addBox(fid(p, s.id), x0, y0, x1 - x0, y1 - y0);
     const rot = rotationOf(doc, el, cont);
-    if (rot) S.rot.set(fid(p, s.id), { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, ...rot });
+    if (rot) {
+      // a slanted label stored in pieces ("Trench " + "Four", "T" + "rench Thr" + "ee"): one label
+      // over all of them, centred on their union, as long as the pieces together
+      const f = fid(p, s.id), q = S.rot.get(f);
+      const u = q ? { x0: Math.min(q.x0, x0), y0: Math.min(q.y0, y0), x1: Math.max(q.x1, x1), y1: Math.max(q.y1, y1) }
+        : { x0, y0, x1, y1 };
+      S.rot.set(f, { ...rot, ...u, cx: (u.x0 + u.x1) / 2, cy: (u.y0 + u.y1) / 2,
+        w: (q ? q.w : 0) + rot.w, h: Math.max(q ? q.h : 0, rot.h) });
+    }
   }
   markBold(doc, lines, d);
 }
@@ -459,7 +516,9 @@ function markBold(doc, lines, d) {
   const stem = new Map([...fams].map(([f, g]) => [f, stemWidth(doc, f, g.text.trim())]));
   const base = stem.get(body);
   if (!base) return;
-  const bold = new Set([...stem].filter(([, w]) => w && w > base * 1.3).map(([f]) => f));
+  // ... and heavy in itself: next to a very light body face (stem 0.047 of the size) a regular
+  // caption face (0.078) is 1.6x heavier but not bold; bold faces measure 0.17 and more
+  const bold = new Set([...stem].filter(([, w]) => w && w > base * 1.3 && w > 0.12).map(([f]) => f));
   for (const para of d.paras) for (const s of para) {
     let tot = 0, b = 0;
     for (const [li, a, e] of s.segs) { tot += e - a; if (bold.has(famOf[li])) b += e - a; }
@@ -496,7 +555,7 @@ function sentSpan(s, p) {
   const span = document.createElement('span');
   span.className = 'sent' + (s.b ? ' b' : '') + (s.i ? ' i' : '');
   span.dataset.sid = f;
-  const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = s.zh || s.en;
+  const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = zhOut(s.zh || s.en);
   const en = document.createElement('span'); en.className = 'en'; en.textContent = s.en;
   span.append(zh, en);
   span.addEventListener('mouseenter', () => hover(f, 'trans'));
@@ -577,15 +636,32 @@ function flowsOf(paras, p) {
   for (const para of paras) for (const R of regionsOf(para, p)) {
     const F = flows[flows.length - 1];
     R.head = R.sents.every((s) => s.h);                     // headings get their own box
-    const same = F && !R.head && !F.head && Math.abs(R.lh - F.lh) < 0.15 * F.lh
-      && Math.abs(R.x0 - F.x0) < 1.5 * F.lh && Math.abs(R.x1 - F.x1) < 3 * F.lh
+    // a list (one item per line, "8 磅 盐 / 2 磅 糖") gets its own box too: its short lines are
+    // ragged, not text wrapped around a picture, and it is not indented like a paragraph
+    R.list = R.sents.length > 1 && R.sents.slice(1).every((s) => s.nl);
+    // centred text (a quotation): lines of different lengths around one centre line; the next
+    // paragraph is part of it if it is centred on the same line
+    const centredWith = F && centred(F.parts.flatMap((P) => P.lines), F.lh)
+      && Math.abs((R.x0 + R.x1) / 2 - (F.x0 + F.x1) / 2) < 0.6 * F.lh;
+    const same = F && !R.head && !F.head && !R.list && !F.list && Math.abs(R.lh - F.lh) < 0.15 * F.lh
+      && (centredWith || (Math.abs(R.x0 - F.x0) < 1.5 * F.lh && Math.abs(R.x1 - F.x1) < 3 * F.lh))
       && R.y0 >= F.y1 - 0.6 * F.lh && R.y0 - F.y1 < 1.6 * F.lh;
     if (same) {
       F.x0 = Math.min(F.x0, R.x0); F.x1 = Math.max(F.x1, R.x1); F.y1 = Math.max(F.y1, R.y1);
       F.parts.push(R);
-    } else flows.push({ x0: R.x0, y0: R.y0, x1: R.x1, y1: R.y1, lh: R.lh, parts: [R], head: R.head });
+    } else flows.push({ x0: R.x0, y0: R.y0, x1: R.x1, y1: R.y1, lh: R.lh, parts: [R], head: R.head, list: R.list });
   }
+  for (const F of flows) F.centred = !F.head && !F.list && centred(F.parts.flatMap((P) => P.lines), F.lh);
   return flows;
+}
+// 3+ lines whose left edges differ (by more than a first-line indent) but whose centres agree
+function centred(lines, lh) {
+  if (lines.length < 5) return false;
+  // (both edges ragged: text set beside a big step number has its left edge shifted but a
+  // straight right edge)
+  const xs = lines.map((l) => l.x), xe = lines.map((l) => l.x + l.w), cs = lines.map((l) => l.x + l.w / 2);
+  const range = (a) => Math.max(...a) - Math.min(...a);
+  return range(xs) > 1.5 * lh && range(xe) > 1.5 * lh && range(cs) < 0.8 * lh;
 }
 const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)] || 10;
 
@@ -599,8 +675,12 @@ async function renderLayout(sh, d, p, token) {
   }
   const layer = pageLayer(sh, d);
   const own = (s) => s.cell || S.rot.has(fid(p, s.id));      // placed one by one, not flowed
-  for (const para of d.paras) for (const s of para) if (own(s)) placeOwn(layer, s, p);
+  const cols = tableColumns(d.paras, p);
+  for (const para of d.paras) for (const s of para) if (own(s)) placeOwn(layer, s, p, cols.get(s));
   const flowParas = d.paras.map((para) => para.filter((s) => !own(s))).filter((para) => para.length);
+  // big step numbers ("1" two lines tall): the text beside them wraps around, as in the book
+  const drops = flowParas.filter((para) => para.length === 1 && /^\d{1,2}$/.test(para[0].en))
+    .flatMap((para) => S.boxes.get(fid(p, para[0].id)) || []);
   for (const F of flowsOf(flowParas, p)) {
     const el = document.createElement('div');
     el.className = 'tbox' + (F.head ? ' head' : '');
@@ -609,12 +689,26 @@ async function renderLayout(sh, d, p, token) {
       left: `${F.x0 - padX}px`, top: `${F.y0}px`,
       width: `${F.x1 - F.x0 + 2 * padX}px`, height: `${F.y1 - F.y0 + F.lh * 0.25}px`,
     });
-    if (!F.head) contour(el, F, padX);
+    let dropped = false;
+    for (const b of drops) {
+      // a number at the flow's top-left corner, taller than one of its lines
+      if (b.h > 1.5 * F.lh && b.x <= F.x0 + F.lh && b.x + b.w > F.x0 && b.y < F.y0 + F.lh && b.y + b.h > F.y0) {
+        const f = document.createElement('div');
+        f.className = 'shape';
+        Object.assign(f.style, { float: 'left', width: `${b.x + b.w - F.x0 + padX + 0.2 * F.lh}px`,
+          height: `${b.y + b.h - F.y0}px` });
+        el.append(f);
+        dropped = true;
+      }
+    }
+    if (dropped) F.centred = false;                       // a step's text beside its number
+    if (F.centred) el.style.textAlign = 'center';
+    else if (!F.head && !F.list) contour(el, F, padX, dropped);
     F.parts.forEach((R, i) => {
       const tp = document.createElement('div');
       // indent a paragraph's first line, except a lone block (heading, caption) and the
       // first paragraph of a column (books don't indent those either)
-      tp.className = 'tp' + (R.first && i > 0 ? ' indent' : '');
+      tp.className = 'tp' + (R.first && i > 0 && !F.centred ? ' indent' : '');
       for (const s of R.sents) {
         if (s.nl && tp.childNodes.length) tp.append(document.createElement('br'));   // list item
         tp.append(sentSpan(s, p));
@@ -622,7 +716,8 @@ async function renderLayout(sh, d, p, token) {
       el.append(tp);
     });
     layer.append(el);
-    S.placed.push({ el, lh: F.lh, head: F.head, x0: F.x0, y0: F.y0, x1: F.x1, y1: F.y1, p });
+    S.placed.push({ el, lh: F.lh, head: F.head, x0: F.x0, y0: F.y0, x1: F.x1, y1: F.y1, p,
+      nlines: F.parts.reduce((n, R) => n + R.lines.length, 0) });
   }
 }
 
@@ -632,7 +727,7 @@ async function renderLayout(sh, d, p, token) {
 // Normal ragged lines are ignored: each line's margin is the smallest of itself and its
 // neighbours (so a first-line indent or a short last line doesn't carve a notch), and
 // insets under ~1 line height count as none.
-function contour(el, F, padX) {
+function contour(el, F, padX, skipLeft = false) {
   const lines = F.parts.flatMap((R) => R.lines).sort((a, b) => a.y - b.y);
   if (lines.length < 3) return;
   const W = F.x1 - F.x0, H = F.y1 - F.y0 + F.lh * 0.25, min = F.lh * 1.1;
@@ -640,6 +735,7 @@ function contour(el, F, padX) {
   const L = lines.map((_, i) => band(i, (l) => l.x - F.x0));
   const R = lines.map((_, i) => band(i, (l) => F.x1 - (l.x + l.w)));
   for (const [side, inset] of [['left', L], ['right', R]]) {
+    if (side === 'left' && skipLeft) continue;             // a big step number already shapes it
     const ins = inset.map((v) => (v > min ? v : 0));
     const max = Math.max(...ins);
     if (max <= 0) continue;
@@ -661,12 +757,42 @@ function contour(el, F, padX) {
   }
 }
 
+// Table cells: each paragraph of cells is one column, consecutive ones one table. A cell's box
+// is as wide as its column (up to the next column), not just its own English text: "5 roots" is
+// narrow, "5. 根类作物" would shrink to fit it. Returns sentence -> { table, x0, x1 }.
+function tableColumns(paras, p) {
+  const out = new Map();
+  let table = 0, prevCell = false;
+  const cols = [];
+  for (const para of paras) {
+    const cells = para.filter((s) => s.cell);
+    if (!cells.length) { if (prevCell) table++; prevCell = false; continue; }
+    prevCell = true;
+    const bs = cells.flatMap((s) => S.boxes.get(fid(p, s.id)) || []);
+    if (!bs.length) continue;
+    const c = { table: `${p}:${table}`, x0: Math.min(...bs.map((b) => b.x)), x1: Math.max(...bs.map((b) => b.x + b.w)),
+      lh: median(bs.map((b) => b.h)), cells };
+    cols.push(c);
+  }
+  // the last column may reach the right edge of the text column it sits in (the median right
+  // end of prose lines that span it)
+  const prose = paras.flat().filter((s) => !s.cell).flatMap((s) => S.boxes.get(fid(p, s.id)) || []);
+  for (const c of cols) {
+    const right = cols.filter((o) => o.table === c.table && o.x0 > c.x0 + c.lh).map((o) => o.x0 - 1.0 * c.lh);
+    const spans = prose.filter((b) => b.x <= c.x0 + c.lh && b.x + b.w >= c.x1 && b.x + b.w - c.x1 < 20 * c.lh);
+    const edge = spans.length ? median(spans.map((b) => b.x + b.w)) : c.x1;
+    const col = { table: c.table, x0: c.x0, x1: right.length ? Math.max(c.x1, Math.min(...right)) : Math.max(c.x1, edge) };
+    for (const s of c.cells) out.set(s, col);
+  }
+  return out;
+}
+
 // A table cell or a rotated label: one box exactly where the original sits.
-function placeOwn(layer, s, p) {
+function placeOwn(layer, s, p, col) {
   const f = fid(p, s.id), boxes = S.boxes.get(f);
   if (!boxes || !boxes.length) return;
   const el = document.createElement('div');
-  el.className = 'tbox own' + (s.h ? ' head' : '');
+  el.className = 'tbox own' + (s.h ? ' head' : '') + (col ? ' cell' : '');
   const r = S.rot.get(f);
   let lh;
   if (r) {                                                   // same size, same angle, same centre
@@ -674,27 +800,63 @@ function placeOwn(layer, s, p) {
     Object.assign(el.style, { left: `${r.cx - r.w / 2}px`, top: `${r.cy - r.h * 0.6}px`, width: `${r.w}px`,
       height: `${r.h * 1.2}px`, transform: `rotate(${r.deg}deg)`, transformOrigin: '50% 50%', textAlign: 'center' });
   } else {
-    const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
-    const x1 = Math.max(...boxes.map((b) => b.x + b.w)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
-    lh = median(boxes.map((b) => b.h));
+    let x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w));
+    // height from the text itself: the raised, smaller numerator of "1⁄2" would reach into the row above
+    const hmax = Math.max(...boxes.map((b) => b.h)), main = boxes.filter((b) => b.h >= 0.8 * hmax);
+    const y0 = Math.min(...main.map((b) => b.y)), y1 = Math.max(...main.map((b) => b.y + b.h));
+    if (col) { x0 = Math.min(x0, col.x0); x1 = Math.max(x1, col.x1); }
+    lh = median(main.map((b) => b.h));
     const padX = lh * 0.1;
     Object.assign(el.style, { left: `${x0 - padX}px`, top: `${y0}px`, width: `${x1 - x0 + 2 * padX}px`,
       height: `${y1 - y0 + lh * 0.25}px`, textAlign: 'left' });
   }
   el.append(sentSpan(s, p));
   layer.append(el);
-  S.placed.push({ el, lh, own: true });
+  S.placed.push({ el, lh, own: true, table: col && col.table });
 }
 
 // Fill each box from the paragraph's first to its last line: the largest font that
 // fits, then spread the remaining height over the line spacing.
 function fitAll() {
-  for (const q of S.placed) fitBox(q.el, q.lh);
+  // captions and labels (a few lines) are never set larger than the original type: Chinese is
+  // shorter, and a 4-line English label would come out as 2 lines of huge characters. Columns
+  // of body text fill their column; headings fill their box (and are enlarged below).
+  // A heading is not set larger than its own line either: "HARVESTING FROM / COMPOST" is two
+  // lines in English and one in Chinese, and would come out twice the size of the headings
+  // beside it (real headings are brought up to the body size below)
+  for (const q of S.placed) fitBox(q.el, q.lh, q.head ? 1.1 : q.nlines && q.nlines <= 6 ? 0.95 : 2.5);
   // headings: bold and at least 15% larger than the page's body text (their own line box is
   // often smaller than the body's, e.g. small caps), allowed to spill out of their box
   const bodies = S.placed.filter((q) => !q.head && q.el.textContent.length > 40);
   const body = median(bodies.map((q) => parseFloat(q.el.style.fontSize)));
   const bodyLh = median(bodies.map((q) => q.lh));
+  // a paragraph set in the body type in the original stays at the body size in Chinese, even if
+  // its box would take larger characters (Chinese is shorter: a 7-line paragraph would otherwise
+  // come out in big type next to the normal-sized columns)
+  // ... and a short paragraph in the body type (capped above as a caption) comes up to the body
+  // size when it fits, so the paragraphs of one column don't differ in size
+  if (bodies.length) for (const q of S.placed) {
+    const f = parseFloat(q.el.style.fontSize);
+    if (q.head || q.table || q.own || Math.abs(q.lh - bodyLh) >= 0.15 * bodyLh) continue;
+    if (f > 1.12 * body) {
+      q.el.style.fontSize = `${body}px`;
+      spread(q.el, body);                  // fill the box with line spacing, not empty space below
+    } else if (f < 0.97 * body) {
+      q.el.style.fontSize = `${body}px`;
+      q.el.style.lineHeight = '1.3';
+      if (q.el.scrollHeight <= q.el.clientHeight + 1.5 && q.el.scrollWidth <= q.el.clientWidth + 1.5) spread(q.el, body);
+      else { q.el.style.fontSize = `${f}px`; spread(q.el, f); }
+    }
+  }
+  // a table is set in one size: its smallest fitted cell, and no larger than the body text
+  // (a short cell such as "2. 土豆" would otherwise grow to fill its line box)
+  const tables = new Map();
+  for (const q of S.placed) if (q.table) (tables.get(q.table) || tables.set(q.table, []).get(q.table)).push(q);
+  for (const qs of tables.values()) {
+    let f = Math.min(...qs.map((q) => parseFloat(q.el.style.fontSize)));
+    if (bodies.length) f = Math.min(f, body);          // (median() of nothing is a 10px default)
+    for (const q of qs) { q.el.style.fontSize = `${f}px`; q.el.style.lineHeight = '1.3'; }
+  }
   // a real heading heads a text column: body text starts right below it, same left edge
   // (diagram labels and captions don't, and stay as they are)
   const heads = (q) => bodies.some((b) => b.p === q.p && Math.abs(b.x0 - q.x0) < 1.5 * b.lh
@@ -709,12 +871,15 @@ function fitAll() {
   }
 }
 
-function fitBox(el, lh) {
+function fitBox(el, lh, maxScale = 2.5) {
   el.classList.remove('overflow');
   el.style.lineHeight = '1.3';
   const H = el.clientHeight, W = el.clientWidth;
-  const fits = () => el.scrollHeight <= H + 0.5 && el.scrollWidth <= W + 0.5;
-  let lo = lh * 0.2, hi = lh * 2.5;
+  // clientWidth/Height are rounded to whole pixels (302.5 -> 302) while scrollWidth may round
+  // up (303): a 0.5 px tolerance made the fit flicker between sizes and the binary search land
+  // on a far too small one
+  const fits = () => el.scrollHeight <= H + 1.5 && el.scrollWidth <= W + 1.5;
+  let lo = lh * 0.2, hi = lh * maxScale;
   for (let i = 0; i < 16; i++) {
     const mid = (lo + hi) / 2;
     el.style.fontSize = `${mid}px`;
@@ -722,15 +887,59 @@ function fitBox(el, lh) {
   }
   el.style.fontSize = `${lo}px`;
   if (!fits()) { el.classList.add('overflow'); return; }
-  const lines = Math.round(el.scrollHeight / (lo * 1.3));
+  spread(el, lo);
+}
+
+// Spread the lines of a fitted box over its height (up to double spacing).
+function spread(el, f) {
+  el.style.lineHeight = '1.3';
+  const H = el.clientHeight, W = el.clientWidth;
+  // the text's own height: the shape floats (contour, drop numbers) are as tall as the box
+  const tps = el.querySelectorAll(':scope > .tp');
+  const last = tps[tps.length - 1];
+  const textH = last ? last.offsetTop + last.offsetHeight : el.scrollHeight;
+  const lines = Math.round(textH / (f * 1.3));
   if (lines > 1) {
-    el.style.lineHeight = `${Math.min(H / lines, lo * 2.0)}px`;
-    if (!fits()) el.style.lineHeight = '1.3';
+    el.style.lineHeight = `${Math.min(H / lines, f * 2.0)}px`;
+    if (el.scrollHeight > H + 1.5 || el.scrollWidth > W + 1.5) el.style.lineHeight = '1.3';
   }
+}
+
+// ---------------------------------------------------------------- 简 / 繁
+// The model translates into Simplified Chinese (it was trained on far more of it); the reader
+// can show Traditional Chinese in Hong Kong forms instead (OpenCC cn -> hk: 裏, 着, 麪 ...).
+// The converter (1 MB) is loaded the first time it is needed. It keeps every character in
+// place (one character for one), so highlights and selections still line up.
+let toHant = null;
+function loadHant() {
+  if (toHant) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const sc = document.createElement('script');
+    sc.src = 'vendor/opencc-cn2t.js';
+    sc.onload = () => { toHant = OpenCC.Converter({ from: 'cn', to: 'hk' }); ok(); };
+    sc.onerror = fail;
+    document.head.append(sc);
+  });
+}
+function zhOut(t) {
+  if (!PREFS.hant || !toHant || !t) return t;
+  const h = toHant(t);
+  return h.length === t.length ? h : t;      // never shift the text under its highlights
+}
+async function setHant(on) {
+  if (on) {
+    $('hant').disabled = true;
+    try { await loadHant(); } catch (e) { $('hant').disabled = false; return; }
+    $('hant').disabled = false;
+  }
+  PREFS.hant = on; savePrefs(); applyChrome();
+  document.documentElement.lang = on ? 'zh-HK' : 'zh-CN';
+  if (S.book) rerender();
 }
 
 // ---------------------------------------------------------------- Chinese font
 const FONTS = [
+  ['京华老宋体', '"KingHwaOldSong", "京華老宋体", "Songti SC", serif', true],   // regular only
   ['宋体', '"Songti SC", "STSong", serif'],
   ['楷体', '"Kaiti SC", "STKaiti", serif'],
   ['仿宋', '"STFangsong", "FangSong", serif'],
@@ -755,10 +964,19 @@ function installed(stack) {          // is the first family installed?
 function setupFonts() {
   const sel = $('font');
   for (const [name, stack] of FONTS) if (installed(stack)) sel.add(new Option(name, stack));
+  // 京华老宋体 became the default: a choice saved before that is set aside once
+  if (localStorage.getItem('zhFontDefault') !== 'kinghwa') {
+    localStorage.removeItem('zhFont');
+    localStorage.setItem('zhFontDefault', 'kinghwa');
+  }
   const saved = localStorage.getItem('zhFont');
   if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved;
   const apply = () => {
     document.documentElement.style.setProperty('--zh-font', sel.value);
+    // a font with one weight only: headings and bold text get a stroke instead (no bold face
+    // to switch to, and the browser does not always make one up)
+    const single = FONTS.some(([, stack, one]) => one && stack === sel.value);
+    document.documentElement.style.setProperty('--bold-stroke', single ? '0.03em' : '0em');
     localStorage.setItem('zhFont', sel.value);
     fitAll();
   };

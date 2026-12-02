@@ -148,7 +148,8 @@ function selectionChanged() {
   if (!S.sel.length && !F.editing) { pop.hidden = true; return; }
   pop.hidden = false;
   const notes = [...new Set(S.sel.flatMap((f) => F.noteByFid.get(f) || []))];
-  $('npInfo').textContent = S.sel.length ? `已选 ${S.sel.length} 句` + (S.sel.length === 1 ? '（Shift+点击另一句可选一段）' : '') : '';
+  $('npInfo').textContent = S.sel.length ? `${S.sel.length} 句` : '';
+  $('npInfo').title = S.sel.length === 1 ? 'Shift+点击另一句可选一段' : '';
   $('npAdd').hidden = !S.sel.length || !!F.editing;
   $('npCopy').hidden = !S.sel.length;
   $('npNotes').innerHTML = '';
@@ -165,7 +166,7 @@ function openEditor(note) {
   F.editing = note;
   const sents = note === 'new' ? selectionQuote() : (note.anchors || []);
   $('neQuote').innerHTML = `<div class="q-en">${esc(sents.map((s) => s.en).join(' '))}</div>`
-    + `<div class="q-zh">${esc(sents.map((s) => s.zh).join(''))}</div>`;
+    + `<div class="q-zh">${esc(zhOut(sents.map((s) => s.zh).join('')))}</div>`;
   $('neText').value = note === 'new' ? '' : note.text;
   selectionChanged();
   $('neText').focus();
@@ -208,8 +209,8 @@ function noteCard(n, { compact = false, query = '' } = {}) {
   el.className = 'ncard' + (compact ? ' compact' : '');
   const en = (n.anchors || []).map((a) => a.en).join(' '), zh = (n.anchors || []).map((a) => a.zh).join('');
   el.innerHTML = `
-    <div class="nmeta">${compact ? '' : `<span class="nbook">${esc(bookTitle(n.book))}</span> · `}第 ${n.page} 页 · ${esc((n.updated || n.created || '').slice(0, 10))}
-      <span class="nact"><button data-a="go" title="跳到原文">跳转</button><button data-a="edit">编辑</button><button data-a="del">删除</button></span></div>
+    <div class="nmeta">${compact ? '' : `<span class="nbook">${esc(bookTitle(n.book))}</span> · `}p.${n.page} · ${esc((n.updated || n.created || '').slice(0, 10))}
+      <span class="nact"><button data-a="go" class="icon" title="跳到原文"><svg class="ic"><use href="#i-go"/></svg></button><button data-a="edit" class="icon" title="编辑"><svg class="ic"><use href="#i-edit"/></svg></button><button data-a="del" class="icon" title="删除"><svg class="ic"><use href="#i-del"/></svg></button></span></div>
     ${compact ? '' : `<div class="q-zh">${mark(zh, query)}</div><div class="q-en">${mark(en, query)}</div>`}
     ${n.text ? `<div class="ntext">${linkTags(mark(n.text, query))}</div>` : ''}`;
   el.querySelector('[data-a=go]').onclick = () => goNote(n);
@@ -239,11 +240,12 @@ async function go(book, page, sid) {
 
 function copySelection() {
   const s = selectionQuote();
-  const text = s.map((x) => x.en).join(' ') + '\n' + s.map((x) => x.zh).join('')
+  const text = s.map((x) => x.en).join(' ') + '\n' + zhOut(s.map((x) => x.zh).join(''))
     + `\n— ${bookTitle(S.book.id)}，第 ${parseInt(S.sel[0], 10)} 页`;
   navigator.clipboard?.writeText(text);
-  $('npCopy').textContent = '已复制';
-  setTimeout(() => { $('npCopy').textContent = '复制'; }, 1200);
+  const use = $('npCopy').querySelector('use');
+  use.setAttribute('href', '#i-done'); $('npCopy').classList.add('on');
+  setTimeout(() => { use.setAttribute('href', '#i-copy'); $('npCopy').classList.remove('on'); }, 1200);
 }
 
 // ---------------------------------------------------------------- drawer
@@ -251,6 +253,7 @@ function openDrawer(tab) {
   F.tab = tab;
   setDrawer(true);
   for (const b of $('dtabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === tab);
+  $('dTitle').textContent = $('dtabs').querySelector(`[data-v=${tab}]`)?.title || '';
   for (const sec of $('drawer').querySelectorAll('[data-pane]')) sec.hidden = sec.dataset.pane !== tab;
   if (tab === 'search') { $('q').focus(); $('q').select(); }
   if (tab === 'notes') renderNotes();
@@ -300,7 +303,7 @@ async function runSearch() {
     }
     const el = document.createElement('div');
     el.className = 'hit';
-    el.innerHTML = `<span class="pg">${hit.page}</span><div><div class="q-zh">${mark(hit.zh, q)}</div><div class="q-en">${mark(hit.en, q)}</div></div>`;
+    el.innerHTML = `<span class="pg">${hit.page}</span><div><div class="q-zh">${mark(zhOut(hit.zh), q)}</div><div class="q-en">${mark(hit.en, q)}</div></div>`;
     el.onclick = () => go(hit.book, hit.page, fid(hit.page, hit.sid));
     box.append(el);
   }
@@ -516,23 +519,28 @@ async function renderLibrary() {
   clearTimeout(F.libT);
   let d;
   try { d = await api('library'); } catch (e) {
-    $('libSummary').innerHTML = '<span class="muted">书库信息暂时读不到（服务器忙），稍后自动重试</span>';
+    $('libSummary').innerHTML = '<span class="muted" title="书库信息暂时读不到（服务器忙），稍后自动重试">…</span>';
     F.libT = setTimeout(() => !$('drawer').hidden && F.tab === 'library' && renderLibrary(), 10000);
     return;
   }
   const t = d.totals, j = d.job, m = d.model;
+  // few words: icons + numbers; the long forms are in the tooltips
+  const name = esc((j.book || '').replace(/\s*\((PDF|EPUB)\)$/, ''));
   const now = j.running
-    ? `<span class="dot on"></span>正在翻译：${esc((j.book || '').replace(/\s*\((PDF|EPUB)\)$/, ''))} · 第 ${j.page}/${j.pages} 页`
-      + (j.state === 'blocked' || j.state === 'waiting' ? '（等待翻译服务…）' : '')
-    : `<span class="dot"></span>${j.state === 'finished' ? '书库已全部翻译完' : '翻译已暂停（在菜单栏「双语阅读器」里继续）'}`;
-  const model = !m ? '本机模型：由其他程序提供' : m.loading ? '本机模型：加载中…'
-    : m.loaded ? (m.active ? `本机模型：工作中（${m.active} 句并发）` : `本机模型：空闲，约 ${Math.max(0, m.idle_unload_min - Math.floor(m.idle_s / 60))} 分钟后释放内存`)
-    : '本机模型：未加载（需要时自动加载）';
+    ? `<span class="dot on"></span><span title="正在翻译">${name} · ${j.page}/${j.pages}</span>`
+      + (j.state === 'blocked' || j.state === 'waiting' ? ` <span title="等待翻译服务"><svg class="ic"><use href="#i-run"/></svg></span>` : '')
+    : j.state === 'finished' ? `<svg class="ic"><use href="#i-done"/></svg><span title="书库已全部翻译完">全部完成</span>`
+    : `<span class="dot"></span><span title="翻译已暂停（在菜单栏「双语阅读器」里继续）">已暂停</span>`;
+  const model = !m ? `<span title="本机模型由其他程序提供">外部模型</span>`
+    : m.loading ? `<span title="本机模型加载中"><svg class="ic"><use href="#i-run"/></svg>加载中</span>`
+    : m.loaded ? (m.active ? `<span title="本机模型工作中，并发句数">模型 ×${m.active}</span>`
+      : `<span title="本机模型空闲，到时释放内存">模型空闲 · ${Math.max(0, m.idle_unload_min - Math.floor(m.idle_s / 60))}′</span>`)
+    : `<span title="本机模型未加载（需要时自动加载）">模型未加载</span>`;
   $('libSummary').innerHTML = `
     <div><span class="big">${libPct(t.pages_done, t.pages)}%</span>
-      <span class="muted">已译 ${t.pages_done.toLocaleString()} / ${t.pages.toLocaleString()} 页 · 完成 ${t.books_done} / ${t.books} 本${t.skipped ? ` · 跳过 ${t.skipped} 本` : ''}</span></div>
+      <span class="muted" title="已译页数 · 已完成的书">${t.pages_done.toLocaleString()} / ${t.pages.toLocaleString()} · <svg class="ic"><use href="#i-done"/></svg>${t.books_done} / ${t.books}${t.skipped ? ` · <svg class="ic"><use href="#i-x"/></svg>${t.skipped}` : ''}</span></div>
     <div class="bar"><i style="width:${libPct(t.pages_done, t.pages)}%"></i></div>
-    <div class="now">${now}<br>${model}<br><span title="${esc(d.root || '')}">书库：${esc(d.root || '未设置')}</span></div>`;
+    <div class="now">${now}<br>${model}<br><span title="书库文件夹"><svg class="ic"><use href="#i-lib"/></svg>${esc(d.root || '—')}</span></div>`;
 
   const keep = (b) => F.libFilter === 'all' || (F.libFilter === 'active' && (b.state === 'current' || b.state === 'partial'))
     || (F.libFilter === 'done' && b.state === 'done') || (F.libFilter === 'todo' && (b.state === 'queued' || b.state === 'skipped'));
@@ -562,7 +570,7 @@ async function renderLibrary() {
       const det = document.createElement('details');
       det.className = 'dir';
       det.open = F.libOpen.has(key) || books.some((b) => b.state === 'current') || F.libFilter !== 'all';
-      det.innerHTML = `<summary><span>📁 ${esc(name)}</span><span class="cnt">${books.filter((b) => b.state === 'done').length}/${books.length} 本 · ${libPct(done, total)}%</span></summary>`;
+      det.innerHTML = `<summary><span>${esc(name)}</span><span class="cnt"><svg class="ic"><use href="#i-done"/></svg>${books.filter((b) => b.state === 'done').length}/${books.length} · ${libPct(done, total)}%</span></summary>`;
       det.addEventListener('toggle', () => {
         det.open ? F.libOpen.add(key) : F.libOpen.delete(key);
         localStorage.setItem('libOpen', JSON.stringify([...F.libOpen]));
@@ -591,11 +599,11 @@ function libBook(b) {
   const open = b.id && b.done > 0;
   el.className = `lbook ${b.state}` + (open ? ' open' : '');
   const st = {
-    current: `翻译中 ${b.done}/${b.total || '?'} 页`,
-    partial: `${b.done}/${b.total || '?'} 页`,
-    done: `已完成 · ${b.total || b.done} 页`,
-    queued: `排队中${b.total ? ` · ${b.total} 页` : ''}`,
-    skipped: '跳过',
+    current: `<svg class="ic"><use href="#i-run"/></svg>${b.done}/${b.total || '?'}`,
+    partial: `${b.done}/${b.total || '?'}`,
+    done: `<svg class="ic"><use href="#i-done"/></svg>${b.total || b.done}`,
+    queued: `<svg class="ic"><use href="#i-todo"/></svg>${b.total || ''}`,
+    skipped: `<svg class="ic"><use href="#i-x"/></svg>`,
   }[b.state];
   const file = b.path.split('/').pop();
   el.innerHTML = `
