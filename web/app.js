@@ -588,6 +588,7 @@ async function renderLayout(sh, d, p, token) {
       left: `${F.x0 - padX}px`, top: `${F.y0}px`,
       width: `${F.x1 - F.x0 + 2 * padX}px`, height: `${F.y1 - F.y0 + F.lh * 0.25}px`,
     });
+    if (!F.head) contour(el, F, padX);
     F.parts.forEach((R, i) => {
       const tp = document.createElement('div');
       // indent a paragraph's first line, except a lone block (heading, caption) and the
@@ -601,6 +602,41 @@ async function renderLayout(sh, d, p, token) {
     });
     layer.append(el);
     S.placed.push({ el, lh: F.lh, head: F.head, x0: F.x0, y0: F.y0, x1: F.x1, y1: F.y1, p });
+  }
+}
+
+// Text set around a picture: the original lines start/end at different x on different
+// heights (a diagonal edge, an inset corner). Two invisible floats shaped like the original's
+// left and right margins (CSS shape-outside) make the Chinese follow the same outline.
+// Normal ragged lines are ignored: each line's margin is the smallest of itself and its
+// neighbours (so a first-line indent or a short last line doesn't carve a notch), and
+// insets under ~1 line height count as none.
+function contour(el, F, padX) {
+  const lines = F.parts.flatMap((R) => R.lines).sort((a, b) => a.y - b.y);
+  if (lines.length < 3) return;
+  const W = F.x1 - F.x0, H = F.y1 - F.y0 + F.lh * 0.25, min = F.lh * 1.1;
+  const band = (i, f) => Math.min(...[i - 1, i, i + 1].filter((j) => j >= 0 && j < lines.length).map((j) => f(lines[j])));
+  const L = lines.map((_, i) => band(i, (l) => l.x - F.x0));
+  const R = lines.map((_, i) => band(i, (l) => F.x1 - (l.x + l.w)));
+  for (const [side, inset] of [['left', L], ['right', R]]) {
+    const ins = inset.map((v) => (v > min ? v : 0));
+    const max = Math.max(...ins);
+    if (max <= 0) continue;
+    // staircase polygon in the float's own box (width = deepest inset); a band reaches from
+    // halfway to the previous line to halfway to the next one
+    const pts = [];
+    lines.forEach((l, i) => {
+      const top = i ? (lines[i - 1].y + lines[i - 1].h + l.y) / 2 - F.y0 : 0;
+      const bot = i < lines.length - 1 ? (l.y + l.h + lines[i + 1].y) / 2 - F.y0 : H;
+      const x = side === 'left' ? (ins[i] ? ins[i] + padX : 0) : max - ins[i];
+      pts.push([x, top], [x, bot]);
+    });
+    const edge = side === 'left' ? 0 : max;
+    const poly = [[edge, 0], ...pts, [edge, H]].map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',');
+    const f = document.createElement('div');
+    f.className = 'shape';
+    Object.assign(f.style, { float: side, width: `${max + padX}px`, height: `${H}px`, shapeOutside: `polygon(${poly})` });
+    el.append(f);
   }
 }
 
