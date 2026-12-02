@@ -59,7 +59,7 @@ STATUS = os.path.join(CACHE_DIR, "status.json")
 LOG = os.path.join(CACHE_DIR, "build.log")
 LOCK = os.path.join(CACHE_DIR, "run.lock")
 BOOKS = os.path.join(WEB, "data", "books.json")
-SCHEMA = 7          # bump when page JSON changes; older pages are rebuilt
+SCHEMA = 8          # bump when page JSON changes; older pages are rebuilt
 OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
 MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
 
@@ -560,6 +560,17 @@ class Para:
         without a dangling word while the next starts with a capital or a digit.
         Wrapped prose always has some break that fails this test."""
         starts = [p for p in self.lines if 0 < p < len(self.text)]
+        if getattr(self, "table", False) and starts:      # a table column: one item per cell
+            self.hard = set(starts)
+            self.breaks |= self.hard
+            return
+        bounds = [0] + starts + [len(self.text)]
+        items = [self.text[a:z].strip() for a, z in zip(bounds, bounds[1:])]
+        if len(items) >= 2 and all(re.match(r"\d{1,2}\s+\S", it) and len(it) <= 45 and not ends_sentence(it)
+                                   for it in items):
+            self.hard = set(starts)                       # numbered list: "1 grass (for four years) / 2 potatoes"
+            self.breaks |= self.hard
+            return
         if len(starts) < 2:
             return
         bounds = [0] + starts + [len(self.text)]
@@ -568,7 +579,7 @@ class Para:
         for p in starts:
             before, after = self.text[:p].rstrip(), self.text[p:p + 1]
             if ends_sentence(before) or dangling(before) or not (after.isupper() or after.isdigit()) \
-                    or not re.search(r"\w$", before):
+                    or not re.search(r"[\w)\]]$", before):
                 return
         self.hard = set(starts)
         self.breaks |= self.hard
@@ -806,6 +817,68 @@ class LineParser(HTMLParser):
             self.cur["text"] += d
 
 
+def epub_reading_order(lines, css_sizes):
+    """Line indices in reading order. Tables are stored row by row ("1 grass … | 4 roots", then
+    "2 potatoes | 5 pea-and-bean family"), which would glue the columns together. A table here =
+    2+ consecutive rows that each split at the same x (±0.5 em, more than 4 em right of the row
+    start) into cells with words. Its cells are returned column by column, and the set of line
+    indices that start a cell (each becomes its own list item)."""
+    pieces = []
+    for idx, ln in enumerate(lines):
+        if not ln["text"].strip():
+            continue
+        bm, lm = re.search(r"bottom:([-\d.]+)px", ln["style"]), re.search(r"left:([-\d.]+)px", ln["style"])
+        size = max([css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
+        pieces.append((idx, float(bm.group(1)) if bm else 0.0, float(lm.group(1)) if lm else 0.0, size, ln["text"]))
+    rows = []                                             # consecutive pieces on one baseline
+    for pc in pieces:
+        if rows and abs(rows[-1][0][1] - pc[1]) < 0.3 * pc[3] and pc[2] > rows[-1][-1][2]:
+            rows[-1].append(pc)
+        else:
+            rows.append([pc])
+
+    face = lambda pc: (re.search(r"\bf\d+\b", lines[pc[0]]["cls"]) or [None])[0]
+
+    def splits(row):
+        """x of pieces that start a new cell: far right of the row start, with words, in the same
+        face as the row start (inline italics like 'Fabaceae' are another face), and not right
+        after a hyphen piece (a word broken across spans)."""
+        start, size, f0 = row[0][2], row[0][3], face(row[0])
+        out = []
+        for k in range(1, len(row)):
+            pc = row[k]
+            if (pc[2] - start > 4 * size and len(re.findall(r"\w", pc[4])) >= 2 and face(pc) == f0
+                    and face(row[k - 1]) == f0                    # not text resuming after an italic word
+                    and not re.fullmatch(r"\s*[-‐‑–—⁄]\s*", row[k - 1][4])):
+                out.append(pc[2])
+        return out
+
+    order, cells, i = [], set(), 0
+    while i < len(rows):
+        xs = splits(rows[i])
+        j = i + 1
+        while xs and j < len(rows):                       # extend while rows share a split x
+            size = rows[j][0][3]
+            near = 0 < rows[j - 1][0][1] - rows[j][0][1] < 3 * size
+            common = [x for x in xs if any(abs(x - y) < 0.5 * size for y in splits(rows[j]))]
+            if not (near and common):
+                break
+            xs, j = common, j + 1
+        if xs and j - i >= 2:                             # a table: rows i..j-1, columns split at xs
+            bounds = [float("-inf")] + sorted(xs) + [float("inf")]
+            for a, z in zip(bounds, bounds[1:]):
+                for row in rows[i:j]:
+                    cell = [pc for pc in row if a - 0.5 * pc[3] <= pc[2] < z - 0.5 * pc[3]]
+                    if cell:
+                        cells.add(cell[0][0])
+                        order += [pc[0] for pc in cell]
+            i = j
+        else:
+            order += [pc[0] for pc in rows[i]]
+            i += 1
+    return order, cells
+
+
 def with_gap_spaces(raw, lead, t, gaps, size):
     """Insert a space where a margin wider than ~0.18 em separates two words ("intensive"
     + margin + "vegetable"). Small margins are kerning. Returns the text and the offsets
@@ -878,8 +951,10 @@ class EpubBook:
         vp = re.search(r'content="width=([\d.]+),\s*height=([\d.]+)"', xhtml)
         W, H = (float(vp.group(1)), float(vp.group(2))) if vp else (1000.0, 1300.0)
         lp = LineParser(); lp.feed(xhtml)
+        order, cells = epub_reading_order(lp.lines, self.css_sizes)
         paras, cur, prev, cur_max = [], None, None, 0
-        for idx, ln in enumerate(lp.lines):
+        for idx in order:
+            ln = lp.lines[idx]
             raw = ln["text"]
             t = raw.strip()
             if not t:
@@ -892,7 +967,8 @@ class EpubBook:
             bottom, left = (float(bm.group(1)) if bm else 0), (float(lm.group(1)) if lm else 0)
             fm = re.search(r"\bf\d+\b", ln["cls"])
             fam = fm.group(0) if fm else ""                       # font face class
-            same_line = prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size and left > prev["left"]
+            same_line = prev is not None and abs(prev["bottom"] - bottom) < 0.3 * size and left > prev["left"] \
+                and idx not in cells
             if same_line and cur is not None:
                 # another piece of the same printed line (hyphen, italic word ...)
                 hy = re.fullmatch(r"[-‐‑]", t) or re.search(r"[-‐‑]$", cur.text)
@@ -920,8 +996,11 @@ class EpubBook:
                     and 0 < prev["bottom"] - bottom < 2.6 * max(size, prev["size"]) \
                     and abs(left - prev["left"]) < 25 * size:
                 new = False                        # "The Complete Book of / SELF-SUFFICIENCY"
+            if idx in cells and cur is not None and not getattr(cur, "table", False):
+                new = True                         # a table column starts: not glued to the prose before
             if new:
                 cur = Para(); paras.append(cur); cur_max = 0
+                cur.table = idx in cells
             elif prev is not None:
                 cur_max = max(cur_max, prev["len"])
             cur.style(fam, True)
