@@ -13,6 +13,7 @@ Run standalone:  .venv-mlx/bin/python app/model_service.py      (or embedded: st
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -25,6 +26,22 @@ MODEL = "mlx-community/translategemma-12b-it-4bit"
 PORT, BACKEND_PORT = 8090, 8091
 IDLE_MIN = float(os.environ.get("TG_IDLE_MIN", "15"))
 LOG = os.path.expanduser("~/Library/Logs/BilingualReader-model.log")
+BACKEND_PROCS = "mlx_lm.server .*--port %d" % BACKEND_PORT     # pkill -f patterns
+BARE_PROCS = "mlx_lm.server .*--port %d" % PORT                  # mlx_server.sh, started by build.py
+SERVER = None
+
+
+def kill_matching(pattern, wait=10):
+    """SIGTERM the processes whose command line matches, then SIGKILL those still there after
+    `wait` s: a server stuck after a Metal out-of-memory error ignores SIGTERM."""
+    if subprocess.run(["pkill", "-f", pattern]).returncode:
+        return                                                      # none running
+    for _ in range(int(wait * 5)):
+        if subprocess.run(["pgrep", "-f", pattern], capture_output=True).returncode:
+            return
+        time.sleep(0.2)
+    subprocess.run(["pkill", "-9", "-f", pattern])
+    time.sleep(1)
 
 
 class Backend:
@@ -50,6 +67,9 @@ class Backend:
             if self.proc and self.proc.poll() is None and self.ready():
                 return
             self._stop()
+            # a backend left by an app that crashed or was killed still holds :8091 and ~7 GB:
+            # ours would fail to bind it, and two models do not fit in 16 GB
+            kill_matching(BACKEND_PROCS)
             env = dict(os.environ)
             if os.path.isdir(os.path.expanduser("~/.cache/huggingface/hub/models--" + MODEL.replace("/", "--"))):
                 env["HF_HUB_OFFLINE"] = "1"                     # cached: no network check at start
@@ -59,8 +79,10 @@ class Backend:
             self.loading = True
             self.proc = subprocess.Popen(
                 [exe, "--model", MODEL, "--host", "127.0.0.1", "--port", str(BACKEND_PORT),
-                 "--decode-concurrency", "4", "--prompt-concurrency", "4", "--temp", "0", "--max-tokens", "1024",
-                 "--prompt-cache-size", "4", "--prompt-cache-bytes", "512M"],
+                 # short GPU bursts (prefill 256 tokens at a time) and small caches keep the screen
+                 # responsive; Gate decides how many of the 4 slots are used (2 while you work)
+                 "--decode-concurrency", "4", "--prompt-concurrency", "1", "--prefill-step-size", "256",
+                 "--temp", "0", "--max-tokens", "1024", "--prompt-cache-size", "2", "--prompt-cache-bytes", "256M"],
                 stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
             try:
                 for _ in range(1800):                               # first run downloads the model
@@ -99,6 +121,45 @@ class Backend:
 BACKEND = Backend()
 
 
+class Gate:
+    """Admission control that keeps the Mac usable: 4 requests at a time (the batch build.py sends)
+    while nobody uses it, 2 at a time (with a short pause after each, so the screen gets the GPU)
+    while you do."""
+    BUSY, IDLE = 2, 4
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.running = 0
+        self.user_active = True
+        threading.Thread(target=self.watch_user, daemon=True).start()
+
+    def watch_user(self):
+        while True:
+            try:
+                out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True).stdout
+                m = re.search(r'"HIDIdleTime" = (\d+)', out)
+                self.user_active = not m or int(m.group(1)) / 1e9 < 120     # input in the last 2 minutes
+            except Exception:
+                self.user_active = True
+            with self.cv:
+                self.cv.notify_all()
+            time.sleep(5)
+
+    def __enter__(self):
+        with self.cv:
+            self.cv.wait_for(lambda: self.running < (self.BUSY if self.user_active else self.IDLE))
+            self.running += 1
+
+    def __exit__(self, *exc):
+        if self.user_active:
+            time.sleep(0.3)
+        with self.cv:
+            self.running -= 1
+            self.cv.notify_all()
+
+
+GATE = Gate()
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -115,7 +176,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/service/status"):
             st = {"loaded": BACKEND.loaded(), "loading": BACKEND.loading, "active": BACKEND.active,
-                  "idle_s": int(time.time() - BACKEND.last), "idle_unload_min": IDLE_MIN}
+                  "idle_s": int(time.time() - BACKEND.last), "idle_unload_min": IDLE_MIN,
+                  "user_active": GATE.user_active}
             return self.reply(200, json.dumps(st).encode())
         if self.path.startswith("/v1/models"):
             return self.reply(200, json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode())
@@ -123,7 +185,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        self.forward("POST", self.rfile.read(n))
+        body = self.rfile.read(n)
+        with GATE:
+            self.forward("POST", body)
 
     def forward(self, method, body):
         BACKEND.active += 1
@@ -159,14 +223,35 @@ def port_free(port):
         return s.connect_ex(("127.0.0.1", port)) != 0
 
 
+def is_service(port=PORT):
+    """True if this service (in another process) already answers on the port."""
+    try:
+        urllib.request.urlopen("http://127.0.0.1:%d/service/status" % port, timeout=2).read()
+        return True
+    except Exception:
+        return False
+
+
 def start():
-    """Start in background threads (returns the server, or None if the port is taken)."""
+    """Start in background threads. Returns the server, or None if another instance of this
+    service holds the port. Safe to call again (the app retries until it holds the port)."""
+    global SERVER
+    if SERVER:
+        return SERVER
     if not port_free(PORT):
-        return None
+        if is_service():
+            return None
+        # a bare mlx_lm.server that build.py started while the app was not serving: it would load a
+        # second copy of the model next to ours (out of memory, every request -> 404). Replace it.
+        kill_matching(BARE_PROCS)
+        if not port_free(PORT):
+            return None                                     # something else entirely: leave it
+    kill_matching(BACKEND_PROCS)                            # orphans of an earlier run
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     threading.Thread(target=BACKEND.watchdog, daemon=True).start()
+    SERVER = srv
     return srv
 
 

@@ -8,5 +8,5 @@ if [ -d "$HOME/.cache/huggingface/hub/models--mlx-community--translategemma-12b-
   export HF_HUB_OFFLINE=1
 fi
 exec .venv-mlx/bin/mlx_lm.server --model mlx-community/translategemma-12b-it-4bit \
-  --host 127.0.0.1 --port 8090 --decode-concurrency 4 --prompt-concurrency 4 --temp 0 --max-tokens 512 \
+  --host 127.0.0.1 --port 8090 --decode-concurrency 4 --prompt-concurrency 1 --prefill-step-size 256 --temp 0 --max-tokens 512 \
   --prompt-cache-size 4 --prompt-cache-bytes 512M

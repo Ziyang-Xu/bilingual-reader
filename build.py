@@ -60,7 +60,7 @@ STATUS = os.path.join(CACHE_DIR, "status.json")
 LOG = os.path.join(CACHE_DIR, "build.log")
 LOCK = os.path.join(CACHE_DIR, "run.lock")
 BOOKS = os.path.join(WEB, "data", "books.json")
-SCHEMA = 12         # bump when page JSON changes; older pages are rebuilt
+SCHEMA = 14         # bump when page JSON changes; older pages are rebuilt
 OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
 MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
 
@@ -220,6 +220,66 @@ def continues(text, nxt):
     return dangling(text) or nxt[:1].islower()
 
 
+_SHORT_WORDS = None
+_WORDS = None
+
+
+def english_words():
+    """Lower-case English words of 4+ letters (macOS /usr/share/dict/words)."""
+    global _WORDS
+    if _WORDS is None:
+        try:
+            with open("/usr/share/dict/words", encoding="utf-8", errors="replace") as f:
+                _WORDS = {w.strip() for w in f if len(w.strip()) >= 4 and w.strip().islower()}
+        except OSError:
+            _WORDS = set()
+    return _WORDS
+
+
+def short_words():
+    """Three-letter English words (macOS /usr/share/dict/words): tells "Hay" from "Oce"."""
+    global _SHORT_WORDS
+    if _SHORT_WORDS is None:
+        try:
+            with open("/usr/share/dict/words", encoding="utf-8", errors="replace") as f:
+                _SHORT_WORDS = {w.strip().lower() for w in f if len(w.strip()) == 3}
+        except OSError:
+            _SHORT_WORDS = set()
+    return _SHORT_WORDS
+
+
+QTY_LINE = re.compile(          # "8 lb (3.5 kg) salt", "1⁄2 cwt ...", "3 or 4 carrots", "2 parts barley"
+    r"\s*(\d{1,4}(\.\d+)?|[¼½¾⅓⅔⅛])(\s*\d?\s*⁄\s*\d{1,2})?\s*(or\s+\d+\s*)?"
+    r"(lb|lbs|oz|ounces?|pounds?|cwt|g|kg|grams?|pints?|quarts?|gallons?|litres?|liters?|ml|"
+    r"teaspoons?|tablespoons?|tsp|tbsp|cups?|parts?|measures?|handfuls?|pinch(es)?|bushels?|tons?|"
+    r"dozen|eggs?|cloves?|heads?|large|small|medium|big|sprigs?|slices?)\b", re.I)
+
+
+REPAIR_VERSION = 2      # bump when _repair learns a new trick: bad entries repaired before are redone
+
+UNITS_ZH = {"lb": "磅", "lbs": "磅", "pound": "磅", "pounds": "磅", "oz": "盎司", "ounce": "盎司", "ounces": "盎司",
+            "cwt": "英担", "kg": "公斤", "g": "克", "gram": "克", "grams": "克", "pint": "品脱", "pints": "品脱",
+            "quart": "夸脱", "quarts": "夸脱", "gallon": "加仑", "gallons": "加仑", "litre": "升", "litres": "升",
+            "liter": "升", "liters": "升", "ml": "毫升", "teaspoon": "茶匙", "teaspoons": "茶匙", "tsp": "茶匙",
+            "tablespoon": "汤匙", "tablespoons": "汤匙", "tbsp": "汤匙", "cup": "杯", "cups": "杯",
+            "part": "份", "parts": "份", "measure": "量", "measures": "量", "bushel": "蒲式耳", "bushels": "蒲式耳"}
+_NUM = r"(?:\d+\s+\d+\s*/\s*\d+|\d+\s*/\s*\d+|\d+(?:\.\d+)?)"
+_UNIT = r"(?:%s)" % "|".join(sorted(UNITS_ZH, key=len, reverse=True))
+QTY_PREFIX = re.compile(r"(%s)(?:\s+(or|to)\s+(%s))?\s+(%s)\b\.?(?:\s*\((%s)\s+(%s)\))?\s+(?=\S)"
+                        % (_NUM, _NUM, _UNIT, _NUM, _UNIT), re.I)
+
+
+def qty_zh(m):
+    """"8 lb (3.5 kg) " -> "8 磅（3.5 公斤）": quantities are written out, never left to the model
+    (it turned "3 cwt (150 kg)" into "3000 公斤" and "30 lb (13 kg)" into "净重 13 公斤（约 30 磅）")."""
+    n = lambda x: re.sub(r"\s*/\s*", "/", x.strip())
+    out = n(m.group(1)) + (" %s %s" % ({"or": "或", "to": "至"}[m.group(2).lower()], n(m.group(3))) if m.group(2) else "")
+    out += " " + UNITS_ZH[m.group(4).lower()]
+    if m.group(5):
+        out += "（%s %s）" % (n(m.group(5)), UNITS_ZH[m.group(6).lower()])
+    return out
+
+
 def is_caps(t):
     letters = re.sub(r"[^A-Za-z]", "", t)
     return len(letters) > 3 and letters.isupper()
@@ -232,7 +292,13 @@ def badness(src, out, tl):
         return 0
     foreign = len(re.findall(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f]", out))
     untranslated = len(re.findall(r"[A-Za-z]", src)) > 3 and not re.search(r"[\u4e00-\u9fff]", out)
-    return foreign + (100 if untranslated else 0)
+    # English words left in a Chinese sentence ("烤至一面变 brown", "火 blight"); a term given in
+    # brackets after its translation ("紫草（comfrey）") is fine
+    left = 0
+    if not untranslated:
+        bare = re.sub(r"[（(][^）)]*[）)]", "", out)
+        left = sum(w in english_words() for w in re.findall(r"(?<![A-Za-z])[a-z]{4,}(?![A-Za-z])", bare))
+    return foreign + left + (100 if untranslated else 0)
 
 
 def bad_output(src, out, tl):
@@ -260,6 +326,12 @@ def new_para_in_column(text, indent, size, face_changed, prev_len, para_max):
     if face_changed:
         return True
     return para_max > 0 and prev_len < 0.6 * para_max
+
+
+def clean_heading_zh(z):
+    """A heading has no final punctuation in the original: drop the '..', '：' or '。' the
+    model sometimes adds ('使用土豆种植机时..', '生长过程中的注意事项：')."""
+    return re.sub(r"[.。:：…,，;；]+$", "", z.strip()) or z
 
 
 def is_heading(t):
@@ -324,11 +396,17 @@ class Translator:
                 for line in f:
                     try:
                         r = json.loads(line)
+                        # a bad translation stored before _repair existed: drop it, it is redone
+                        # (entries that went through _repair carry "fixed" and stay as they are)
+                        if "#" in r["k"] and r.get("fixed", 0) < REPAIR_VERSION and bad_output(r["k"].split("|", 1)[1], r["v"], tl):
+                            self.cache.pop(r["k"], None)
+                            continue
                         self.cache[r["k"]] = r["v"]
                         self.origin[r["k"]] = r.get("e", "google")
                     except (ValueError, KeyError):
                         pass                    # half-written last line after a crash
         self.new = 0
+        self.repaired = set()                            # texts whose translation went through _repair
 
     def key(self, t):
         # local model translations are made with paragraph context: own namespace, so the
@@ -336,15 +414,20 @@ class Translator:
         if self.engine == "google":
             return self.tl + "|" + t
         g = GLOSS.signature(t)                     # glossary edits -> new key -> translated again
-        return self.tl + "#ctx" + ("~" + g if g else "") + "|" + t
+        q = "#q" if QTY_PREFIX.match(t) else ""    # quantity written out by qty_zh
+        return self.tl + "#ctx" + q + ("~" + g if g else "") + "|" + t
 
     def get(self, t):
         return self.cache.get(self.key(t))
 
     @staticmethod
     def wanted(t):
-        # fragments of <= 3 letters ("W", "e a": letters of curved text) stay as they are
-        return len(re.findall(r"[^\W\d_]", t)) > 3
+        # fragments of <= 3 letters ("W", "e a", "Oce": letters of curved text) stay as they are,
+        # but a real three-letter word is a label to translate ("Hay", "Sow", "nil")
+        if len(re.findall(r"[^\W\d_]", t)) > 3:
+            return True
+        w = re.fullmatch(r"\s*([A-Za-z]{3})\W*", t)
+        return bool(w) and w.group(1).lower() in short_words()
 
     def _store(self, pairs):
         os.makedirs(CACHE_DIR, exist_ok=True)
@@ -352,7 +435,10 @@ class Translator:
             for t, z in pairs:
                 self.cache[self.key(t)] = z
                 self.origin[self.key(t)] = self.label
-                f.write(json.dumps({"k": self.key(t), "v": z, "e": self.label}, ensure_ascii=False) + "\n")
+                r = {"k": self.key(t), "v": z, "e": self.label}
+                if t in self.repaired:
+                    r["fixed"] = REPAIR_VERSION
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
 
@@ -374,7 +460,10 @@ class Translator:
         return "".join(seg[0] for seg in data[0] if seg and seg[0]).split("\n")
 
     # ------------------------------------------------ local model (Ollama, e.g. TranslateGemma)
-    LANGS = {"en": "English", "fr": "French", "zh-CN": "Chinese", "zh-Hans": "Chinese"}
+    LANGS = {"en": "English", "fr": "French", "zh-CN": "Chinese", "zh-Hans": "Chinese",
+             "ru": "Russian", "el": "Greek", "ar": "Arabic", "he": "Hebrew", "th": "Thai"}
+    SCRIPTS = [("ru", "\u0400-\u04ff"), ("el", "\u0370-\u03ff"), ("ar", "\u0600-\u06ff"),
+               ("he", "\u0590-\u05ff"), ("th", "\u0e00-\u0e7f")]
     FR = set("le la les des du une est et pour dans sur qui que au aux avec sont pas plus ou par ce cette il elle on être".split())
     EN = set("the and of to is in for with that are be on as it this by or from can at an not".split())
 
@@ -384,8 +473,8 @@ class Translator:
         en = sum(x in self.EN for x in w)
         return "fr" if fr > en else "en"
 
-    def _request_local(self, text):
-        out = self._complete(text)
+    def _request_local(self, text, temperature=0):
+        out = self._complete(text, temperature=temperature)
         if self.tl.startswith("zh"):                    # one sentence in, one line out
             out = re.sub(r"\s*\n\s*", "", out)
         if not out:
@@ -401,8 +490,8 @@ class Translator:
             return None
         return [clean_local(t, z) for t, z in zip(sents, out[len(ctx):])]
 
-    def _complete(self, text, max_tokens=512):
-        sl = self._src_lang(text)
+    def _complete(self, text, max_tokens=512, temperature=0, sl=None):
+        sl = sl or self._src_lang(text)
         src, dst = self.LANGS[sl], self.LANGS.get(self.tl, "Chinese")
         tcode = "zh-Hans" if self.tl.startswith("zh") else self.tl
         # prompt recommended on the TranslateGemma model card
@@ -415,14 +504,14 @@ class Translator:
             # mlx_lm.server batches concurrent requests (--decode-concurrency); raw Gemma turn
             # format = what the model's chat template renders (the tokenizer adds <bos>)
             body = json.dumps({"prompt": "<start_of_turn>user\n" + prompt + "<end_of_turn>\n<start_of_turn>model\n",
-                               "max_tokens": max_tokens, "temperature": 0, "stop": ["<end_of_turn>"]}).encode()
+                               "max_tokens": max_tokens, "temperature": temperature, "stop": ["<end_of_turn>"]}).encode()
             req = urllib.request.Request(MLX + "/v1/completions", body, {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as r:
                 out = json.loads(r.read())["choices"][0]["text"]
         else:
             body = json.dumps({"model": self.engine, "stream": False, "keep_alive": "30m",
                                "messages": [{"role": "user", "content": prompt}],
-                               "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": 4096}}).encode()
+                               "options": {"temperature": temperature, "num_predict": max_tokens, "num_ctx": 4096}}).encode()
             req = urllib.request.Request(OLLAMA + "/api/chat", body, {"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as r:
                 out = json.loads(r.read())["message"]["content"]
@@ -480,17 +569,24 @@ class Translator:
                 m = LIST_NUM.match(t) if seq else None
                 nums.append(m.group(1) if m else None)
                 plain.append(m.group(2) if m else t)
+            # "8 lb (3.5 kg) salt": the model gets "salt", the quantity is written out (qty_zh)
+            qtys = []
+            for k, t in enumerate(plain):
+                q = QTY_PREFIX.match(t) if not nums[k] else None
+                qtys.append(qty_zh(q) if q else None)
+                if q:
+                    plain[k] = t[q.end():]
             # ALL-CAPS headings come back untranslated ("THE HOME ACRE"): send them in sentence case
             plain = [t[:1] + t[1:].lower() if is_caps(t) else t for t in plain]
             res = self._request_patiently(("para", ctx, plain))
             if res is None:                                        # line count mismatch
                 res = [self._request_patiently([t])[0] for t in plain]
-            for k, (t, z) in enumerate(zip(plain, res)):          # wrong script / not translated: once more alone
+            for k, (t, z) in enumerate(zip(plain, res)):          # wrong script / not translated
                 if bad_output(t, z, self.tl):
-                    z2 = self._request_patiently([t])[0]
-                    if badness(t, z2, self.tl) < badness(t, z, self.tl):
-                        res[k] = z2
+                    res[k] = self._repair(t, z)
+                    self.repaired.add(chunk[k])
             res = [("%s. %s" % (n, re.sub(r"^\s*\d{1,2}\s*[.、:：)]?\s*", "", z)) if n else z) for n, z in zip(nums, res)]
+            res = [(q + re.sub(r"^[\s*•·]+", "", z)) if q else z for q, z in zip(qtys, res)]
             return chunk, res
         with ThreadPoolExecutor(max(1, self.workers)) as ex:
             for chunk, res in ex.map(run, jobs):
@@ -498,6 +594,39 @@ class Translator:
                 self._store(fresh)
                 self.new += len(fresh)
         return todo
+
+    def _repair(self, t, z):
+        """A translation in another script ("ирландец называют свинью ...") or left in English.
+        At temperature 0 the model gives the same answer every time, so: once alone, then a few
+        samples at a low temperature, then the sentence in clauses (split at : ; —), each
+        translated on its own. Stops at the first clean result, else keeps the least bad one."""
+        best = z
+        def tries():
+            yield lambda: self._request_patiently([t])[0]
+            for _ in range(3):
+                yield lambda: self._request_patiently(("temp", t, 0.4))[0]
+            parts = [x for x in re.split(r"(?<=[:;])\s+|\s+[—–]\s+", t) if x.strip()]
+            if len(parts) > 1:
+                yield lambda: "".join(self._request_patiently([x])[0] for x in parts)
+            yield lambda: self._patch_foreign(best)
+        for attempt in tries():
+            z2 = attempt()
+            if badness(t, z2, self.tl) < badness(t, best, self.tl):
+                best = z2
+            if not bad_output(t, best, self.tl):
+                break
+        return best
+
+    def _patch_foreign(self, z):
+        """The model keeps writing the same Russian word into the Chinese ("它无法 удерживать 发酵
+        ..."), whatever the temperature: translate each such word from its own language and put
+        the Chinese in its place."""
+        for lang, rng in self.SCRIPTS:
+            for run in sorted(set(re.findall(r"[%s]+(?:[\s-]+[%s]+)*" % (rng, rng), z)), key=len, reverse=True):
+                zh = self._request_patiently(("from", lang, run))[0].strip().rstrip("。.")
+                if zh and not re.search("[%s]" % rng, zh):
+                    z = re.sub(r"\s*" + re.escape(run) + r"\s*", zh, z)
+        return z
 
     def _translate_local(self, todo):
         from concurrent.futures import ThreadPoolExecutor
@@ -515,6 +644,10 @@ class Translator:
             try:
                 if self.engine == "google":
                     res = self._request(lines)
+                elif isinstance(lines, tuple) and lines[0] == "temp":   # ("temp", t, temperature)
+                    res = self._request_local(lines[1], lines[2])
+                elif isinstance(lines, tuple) and lines[0] == "from":   # ("from", lang, text)
+                    res = [re.sub(r"\s*\n\s*", "", self._complete(lines[2], max_tokens=64, sl=lines[1]))]
                 elif isinstance(lines, tuple):                 # ("para", ctx, sentences)
                     res = self._request_para(lines[1], lines[2])
                 else:
@@ -578,6 +711,7 @@ class Para:
         self.lines = []     # text offsets where a printed line starts
         self.hard = set()   # offsets of hard line breaks (list items): own sentence + line break
         self.cell_starts = set()   # table cells: offsets where a cell starts (a cell may wrap)
+        self.item_starts = set()   # ingredient-style lists: offsets where an item starts
 
     def style(self, st, line_start):
         """A short differently styled run that starts a paragraph, or starts a line
@@ -586,8 +720,10 @@ class Para:
         if st == self.cur_style or getattr(self, "table", False):   # a bold "1" in a table is no heading
             self.cur_style = st
             return
+        run_words = self.text.split()[self.run:] if self.run is not None else []
+        number = bool(run_words) and all(re.fullmatch(r"\d{1,2}\.?", w) for w in run_words)
         if self.run is not None and self.nwords - self.run <= 8 and not ends_sentence(self.text) \
-                and not dangling(self.text):
+                and not dangling(self.text) and not number:   # a bold "1" of "1 Dutch hoe ..." is no heading
             self.breaks.add(len(self.text))              # end of the run-in heading
         self.run = None
         if self.nwords == 0 or (line_start and ends_sentence(self.text)):
@@ -621,6 +757,11 @@ class Para:
         without a dangling word while the next starts with a capital or a digit.
         Wrapped prose always has some break that fails this test."""
         starts = [p for p in self.lines if 0 < p < len(self.text)]
+        items = {p for p in self.item_starts if 0 < p < len(self.text)}
+        if items:                                          # "8 lb (3.5 kg) salt / 2 lb (1 kg) sugar"
+            self.hard = items
+            self.breaks |= items
+            return
         if getattr(self, "table", False):                 # a table column: one item per cell
             self.hard = {p for p in (self.cell_starts or starts) if 0 < p < len(self.text)}
             self.breaks |= self.hard
@@ -939,11 +1080,21 @@ def epub_reading_order(lines, css_sizes):
         size = max([css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
         pieces.append((idx, float(bm.group(1)) if bm else 0.0, float(lm.group(1)) if lm else 0.0, size, ln["text"]))
     rows = []                                             # consecutive pieces on one baseline
-    for pc in pieces:
-        if rows and abs(rows[-1][0][1] - pc[1]) < 0.3 * pc[3] and pc[2] > rows[-1][-1][2]:
+    def frac_part(i):
+        """A piece of a fraction set as "1" (raised, smaller) + "⁄" + "4"."""
+        t = lambda j: pieces[j][4].strip() if 0 <= j < len(pieces) else ""
+        return t(i) == "⁄" or (re.fullmatch(r"\d{1,2}", t(i)) is not None and "⁄" in (t(i - 1), t(i + 1)))
+    first_frac = False                                    # the current row starts with a fraction
+    for i, pc in enumerate(pieces):
+        # (the size of the row's first piece too: a raised numerator "1" of "1⁄4" is set smaller)
+        tol = 0.6 if frac_part(i) else 0.3                 # a raised numerator sits higher
+        # a row that starts with a raised numerator: its baseline is that of its later pieces
+        ref = rows[-1][-1] if rows and first_frac and len(rows[-1]) > 1 else (rows[-1][0] if rows else None)
+        if rows and abs(ref[1] - pc[1]) < tol * max(pc[3], rows[-1][0][3]) and pc[2] > rows[-1][-1][2]:
             rows[-1].append(pc)
         else:
             rows.append([pc])
+            first_frac = frac_part(i)
 
     face = lambda pc: (re.search(r"\bf\d+\b", lines[pc[0]]["cls"]) or [None])[0]
 
@@ -953,14 +1104,19 @@ def epub_reading_order(lines, css_sizes):
         after a hyphen piece (a word broken across spans)."""
         start, size = row[0][2], row[0][3]
         num = lambda pc: re.fullmatch(r"\s*\d{1,2}\.?\s*", pc[4]) is not None
-        texty = [pc for pc in row if not num(pc)]
+        texty = [pc for pc in row if not num(pc) and pc[4].strip() != "⁄"]   # not the pieces of "1⁄2"
         f0 = face(texty[0]) if texty else face(row[0])           # the text face (numbers may be bold)
         out = []
         if len(row[0][4].strip()) > 40:                  # cells are short; this is a prose line
             return []
+        first = row[0][4].strip()
+        if re.match(r"[a-z]", first) and len(first.split()) >= 3:
+            # "iron for winding up line.  12 Garden line ...": the end of a wrapped sentence, then
+            # the next numbered item in the same paragraph, not two table cells
+            return []
         for k in range(1, len(row)):
             pc, before = row[k], row[k - 1]
-            if pc[2] - start <= 4 * size or len(pc[4].strip()) > 40 or re.match(r"\s*[-‐‑–—]", pc[4]):
+            if pc[2] - start <= 4 * size or len(pc[4].strip()) > 60 or re.match(r"\s*[-‐‑–—]", pc[4]):
                 continue
             if num(pc) and face(before) == f0:                   # "5" of "5 peas and beans", any face
                 out.append(pc[2])
@@ -996,9 +1152,17 @@ def epub_reading_order(lines, css_sizes):
                 j += 1
         if xs and j - i >= 2:                             # a table: rows i..j-1, columns split at xs
             bounds = [float("-inf")] + sorted(xs) + [float("inf")]
-            for a, z in zip(bounds, bounds[1:]):
-                for row in rows[i:j]:
-                    cell = [pc for pc in row if a - 0.5 * pc[3] <= pc[2] < z - 0.5 * pc[3]]
+            grid = [[[pc for pc in row if a - 0.5 * pc[3] <= pc[2] < z - 0.5 * pc[3]] for a, z in zip(bounds, bounds[1:])]
+                    for row in rows[i:j]]
+            for r in grid:
+                # "2 1⁄2 pints": the whole number may be set apart, at the end of the cell before
+                for c in range(1, len(r)):
+                    if r[c] and r[c - 1] and len(r[c]) > 1 and re.fullmatch(r"\s*\d{1,2}\s*", r[c][0][4]) \
+                            and r[c][1][4].strip() == "⁄" and re.fullmatch(r"\s*\d{1,2}\s*", r[c - 1][-1][4]):
+                        r[c].insert(0, r[c - 1].pop())
+            for col in range(len(bounds) - 1):
+                for r in grid:
+                    cell = r[col]
                     if cell:
                         if not re.match(r"\s*[a-z]", cell[0][4]):  # lowercase = a wrapped cell going on
                             cells.add(cell[0][0])
@@ -1089,6 +1253,35 @@ class EpubBook:
         lp = LineParser(); lp.feed(xhtml)
         order, cells = epub_reading_order(lp.lines, self.css_sizes)
         paras, cur, prev, cur_max = [], None, None, 0
+        pos = {idx: k for k, idx in enumerate(order)}
+
+        def geo(i):
+            ln = lp.lines[i]
+            bm = re.search(r"bottom:([-\d.]+)px", ln["style"])
+            fm = re.search(r"\bf\d+\b", ln["cls"])
+            size = max([self.css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
+            return (float(bm.group(1)) if bm else 0.0), (fm.group(0) if fm else ""), size
+
+        def numerator(k):
+            """A raised "1" of "1⁄2" (set smaller): the next piece is the fraction slash."""
+            return re.fullmatch(r"\s*\d{1,2}\s*", lp.lines[order[k]]["text"]) is not None and \
+                k + 1 < len(order) and lp.lines[order[k + 1]]["text"].strip().startswith("⁄")
+
+        def line_info(k):
+            """(face of the first piece with letters, text) of the printed line that starts at
+            order[k] (a list line may start with a fraction in another face)."""
+            b0, f0, s0 = geo(order[k])
+            face, text = None, ""
+            for j in range(k, min(k + 8, len(order))):
+                b, f, sz = geo(order[j])
+                if j > k and abs(b - b0) > 0.8 * max(sz, s0):
+                    break
+                piece = lp.lines[order[j]]["text"]
+                text += piece
+                if face is None and re.search(r"[^\W\d_]", piece):
+                    face = f
+            return face or f0, text
+
         for idx in order:
             ln = lp.lines[idx]
             raw = ln["text"]
@@ -1130,9 +1323,23 @@ class EpubBook:
                 cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue=glue)
                 prev["len"] += len(t)
                 continue
+            k = pos[idx]
+            if prev is not None and numerator(k):
+                font, size = prev["font"], prev["size"]   # "1⁄2 cwt ...": the small numerator is no new block
+            lface, ltext = line_info(k)
+            # ingredient-style list: lines that start with a quantity ("8 lb (3.5 kg) salt", "1⁄2 cwt
+            # ...") set in another face than the text before them; one item per line, and the
+            # paragraph after it (back in the text face) is a paragraph of its own
+            qty = QTY_LINE.match(ltext) is not None
+            item = qty and prev is not None and not rotated and (
+                lface != prev.get("lface") or prev.get("item")) and lface == (prev.get("lface") if prev.get("item") else lface)
             heading = is_heading(t)
             new = cur is None or heading or prev["heading"]
-            if not new and font != prev["font"]:
+            if new and heading and prev is not None and prev["heading"] and font == prev["font"] \
+                    and fam == prev["fam"] and abs(left - prev["left"]) < 3 * size \
+                    and 0 < prev["bottom"] - bottom < 1.5 * size and not rotated and idx not in cells:
+                new = False                        # a heading set on two lines: "COVERING EARLY / POTATOES"
+            elif not new and font != prev["font"]:
                 new = True
             elif not new:
                 gap = prev["bottom"] - bottom      # > 0: this line is below the previous one
@@ -1149,6 +1356,13 @@ class EpubBook:
                     and 0 < prev["bottom"] - bottom < 2.6 * max(size, prev["size"]) \
                     and abs(left - prev["left"]) < 25 * size:
                 new = False                        # "The Complete Book of / SELF-SUFFICIENCY"
+            if cur is not None and not new and prev.get("item") and not item and not (
+                    lface == prev.get("lface") and t[:1].islower()):
+                new = True                         # end of the list ("Prepare this mixture ...")
+            if item and not prev.get("item"):
+                new = True                         # start of the list
+            elif item and prev.get("item"):
+                new = False                        # next item of the list
             in_table = cur is not None and getattr(cur, "table", False)
             if idx in cells:
                 # cells of one column stay together (one item each); anything else starts a new block
@@ -1161,6 +1375,7 @@ class EpubBook:
                 new = True                         # a slanted label is a paragraph of its own
             if new:
                 cur = Para(); paras.append(cur); cur_max = 0
+                cur.size = size
                 cur.table = idx in cells
                 cur.col_left = left
             elif prev is not None:
@@ -1169,13 +1384,20 @@ class EpubBook:
             cur.add(t, {"line": idx, "start": lead, "ins": ins}, True)
             if idx in cells:
                 cur.cell_starts.add(cur.units[-1][0])
+            if item and idx not in cells:
+                cur.item_starts.add(cur.units[-1][0])
             prev = {"font": font, "bottom": bottom, "left": left, "heading": heading, "len": len(t), "fam": fam,
-                    "size": size}
+                    "size": size, "lface": lface, "item": item and idx not in cells}
             if prev["size"] <= 1:
                 prev["size"] = size
             prev["rotated"] = rotated
             prev["text"] = t
-        return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa)]}
+        # a bare number is a page number and dropped, unless it is set much larger than the text:
+        # the big step numbers of an instruction sequence ("1 First mark out ...")
+        sizes = sorted(getattr(pa, "size", 0) for pa in paras if re.search(r"[^\W\d_]", pa.text))
+        body = sizes[len(sizes) // 2] if sizes else 0
+        big_num = lambda pa: body and re.fullmatch(r"\d{1,2}", pa.text.strip()) and getattr(pa, "size", 0) >= 1.8 * body
+        return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa) or big_num(pa)]}
 
     def assets(self, p, ex):
         self.unpack()
@@ -1186,7 +1408,15 @@ class EpubBook:
             sents = []
             spans = list(sentences_of(pa))
             single = len(spans) == 1
-            for s, e, parts in spans:
+            # a heading on its own line in another face ("Propagation" / "I know of nobody ..."):
+            # its own paragraph, not a run-in title of the paragraph below
+            own_line = False
+            if len(spans) > 1 and not pa.hard and not getattr(pa, "table", False) \
+                    and heading_like(norm(pa.text[spans[0][0]:spans[0][1]])) and spans[0][1] in pa.breaks and spans[1][0] in pa.lines:
+                own_line = True
+            for k, (s, e, parts) in enumerate(spans):
+                if own_line and k == 1:
+                    out.append(sents); sents = []; single = len(spans) == 2
                 segs = []
                 for a, b, u in parts:
                     us = next(us for us, ue, uu in pa.units if uu is u)
@@ -1195,8 +1425,9 @@ class EpubBook:
                 sents.append({"id": "s%d" % n, "en": en, "zh": tr.get(en) or "", "segs": segs})
                 if s in pa.hard:
                     sents[-1]["nl"] = 1
-                if single and heading_like(en):
+                if (single or (own_line and k == 0)) and heading_like(en):
                     sents[-1]["h"] = 1
+                    sents[-1]["zh"] = clean_heading_zh(sents[-1]["zh"])
                 if getattr(pa, "table", False):
                     sents[-1]["cell"] = 1          # table cell: own box at its own place
                 n += 1
@@ -1429,13 +1660,37 @@ def mlx_alive():
         return False
 
 
+def mlx_is_service():
+    """True if :8090 is the menu-bar app's on-demand service (app/model_service.py), which
+    restarts its own backend on errors: then never kill or start servers from here."""
+    try:
+        urllib.request.urlopen(MLX + "/service/status", timeout=3).read()
+        return True
+    except Exception:
+        return False
+
+
+def kill_mlx_server(pattern="mlx_lm.server .*--port 8090"):
+    """SIGTERM, then SIGKILL after 10 s: a server stuck after a Metal error ignores SIGTERM."""
+    if subprocess.run(["pkill", "-f", pattern]).returncode:
+        return
+    for _ in range(50):
+        if subprocess.run(["pgrep", "-f", pattern], capture_output=True).returncode:
+            return
+        time.sleep(0.2)
+    subprocess.run(["pkill", "-9", "-f", pattern])
+    time.sleep(1)
+
+
 def restart_mlx_server_if_dead():
     with MLX_LOCK:
         if mlx_alive():
             return
+        if mlx_is_service():
+            log("model service not generating; it restarts its backend itself")
+            return
         log("MLX server not generating (out of memory?): restarting it")
-        subprocess.run(["pkill", "-f", "mlx_lm.server .*--port 8090"])
-        time.sleep(3)
+        kill_mlx_server()
         ensure_mlx_server()
 
 
@@ -1448,6 +1703,14 @@ def ensure_mlx_server():
         except Exception:
             return False
     if up():
+        return
+    if os.environ.get("BR_MODEL_SERVICE"):
+        # run by the menu-bar app: its model service takes :8090 within seconds. Starting a bare
+        # server here would take the port from it and load a second model (out of memory).
+        log("waiting for the app's model service on %s" % MLX)
+        status(state="waiting", error="model service not up", retry_at=None)
+        while not up():
+            time.sleep(3)
         return
     log("starting MLX server (mlx_server.sh)")
     with open(os.path.join(CACHE_DIR, "mlx-server.log"), "ab") as out:

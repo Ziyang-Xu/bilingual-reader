@@ -15,6 +15,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -100,12 +101,29 @@ class App(NSObject):
         self.job = None
         self.paused = not self.cfg["translate"]
         self.last_scan = time.time()
+        self.model_status = None                   # filled by the background thread (watch_model)
+        self.pending_start = False
         return self
+
+    # Everything that can wait on another process (stopping build.py, claiming :8090, asking the
+    # model service) runs off the main thread: a menu-bar app whose main thread is busy for even
+    # a fraction of a second stops answering Accessibility, and tools that list menu-bar items
+    # through it (NotchMenu, Bartender, Ice) drop its icon.
+    @objc.python_method
+    def watch_model(self):
+        while True:
+            try:
+                model_service.start()              # claim :8090 once it is free (no-op while we hold it)
+                self.model_status = json.loads(urllib.request.urlopen(
+                    "http://127.0.0.1:8090/service/status", timeout=2).read())
+            except Exception:
+                self.model_status = None
+            time.sleep(3)
 
     # ------------------------------------------------------------ lifecycle
     def applicationDidFinishLaunching_(self, _):
         os.makedirs(LOGDIR, exist_ok=True)
-        model_service.start()                      # no-op if something already serves :8090
+        threading.Thread(target=self.watch_model, daemon=True).start()
         self.ensure_serve()
         self.build_menu()
         if not self.paused and self.cfg["library"]:
@@ -118,7 +136,7 @@ class App(NSObject):
         return False
 
     def applicationWillTerminate_(self, _):
-        self.stop_job()
+        self.stop_job(wait=True)
         if self.serve and self.serve.poll() is None:
             self.serve.terminate()
         model_service.BACKEND.stop()
@@ -142,24 +160,43 @@ class App(NSObject):
 
     @objc.python_method
     def start_job(self):
-        if self.job_running() or not self.cfg["library"]:
+        if not self.cfg["library"]:
             return
+        if self.job_running():
+            # the previous run may still be shutting down (stop_job waits off the main thread):
+            # start once it is gone (tick)
+            self.pending_start = True
+            return
+        self.pending_start = False
         log = open(os.path.join(LOGDIR, "BilingualReader-translate.log"), "ab")
+        env = dict(os.environ, BR_MODEL_SERVICE="1")   # build.py waits for our :8090, never starts its own
         self.job = subprocess.Popen(
             [PY, "-E", os.path.join(ROOT, "build.py"), "library", os.path.expanduser(self.cfg["library"]), "--recursive"],
-            cwd=ROOT, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+            cwd=ROOT, stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
 
     @objc.python_method
-    def stop_job(self):
-        pid = self.job.pid if self.job and self.job.poll() is None else lock_pid()
-        if alive(pid):
-            os.kill(pid, signal.SIGINT)             # build.py saves and releases its lock on Ctrl-C
+    def stop_job(self, wait=False):
+        self.pending_start = False
+        """SIGINT build.py (it saves and releases its lock on Ctrl-C), SIGTERM if it is still there
+        after 10 s. The waiting happens in a thread unless wait=True (quitting the app)."""
+        job = self.job
+        pid = job.pid if job and job.poll() is None else lock_pid()
+        if not alive(pid):
+            return
+        os.kill(pid, signal.SIGINT)
+        def reap():
             for _ in range(50):
-                if not alive(pid):
-                    break
+                if (job.poll() is not None) if job and job.pid == pid else not alive(pid):
+                    return
                 time.sleep(0.2)
-            else:
+            try:
                 os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        if wait:
+            reap()
+        else:
+            threading.Thread(target=reap, daemon=True).start()
 
     # ------------------------------------------------------------ menu
     @objc.python_method
@@ -209,6 +246,9 @@ class App(NSObject):
     def tick_(self, _):
         self.ensure_serve()
         running = self.job_running()
+        if self.pending_start and not running and not self.paused:
+            self.start_job()
+            running = self.job_running()
         if running:
             self.last_scan = time.time()
         elif (not self.paused and self.cfg["library"] and os.path.isdir(os.path.expanduser(self.cfg["library"]))
@@ -242,7 +282,7 @@ class App(NSObject):
         else:
             self.i_lib.setTitle_("书库：" + lib)
         try:
-            ms = json.loads(urllib.request.urlopen("http://127.0.0.1:8090/service/status", timeout=1).read())
+            ms = self.model_status
             m = "加载中…" if ms["loading"] else ("已加载，%d 分钟后空闲释放" % max(0, ms["idle_unload_min"] - ms["idle_s"] // 60)
                                                  if ms["loaded"] and not ms["active"] else ("工作中" if ms["loaded"] else "未加载（需要时自动加载）"))
         except Exception:
