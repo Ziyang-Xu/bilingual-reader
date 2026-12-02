@@ -417,6 +417,21 @@ class Translator:
         if self.engine == "google":
             return self.translate([t for p in paras for t in p])
         jobs, todo = [], 0
+        # a run of short single-line labels (diagram labels such as "Trench One" ... "Trench Six")
+        # goes to the model as one list, so the series is translated the same way
+        merged, run = [], []
+        for para in paras:
+            if len(para) == 1 and len(para[0].split()) <= 4 and heading_like(para[0]):
+                run.append(para[0])
+                continue
+            if len(run) >= 3:
+                merged.append(run)
+            else:
+                merged += [[t] for t in run]
+            run = []
+            merged.append(para)
+        merged += [run] if len(run) >= 3 else [[t] for t in run]
+        paras = merged
         for para in paras:
             sents = [t for t in para if self.wanted(t)]
             heading = len(para) == 1 and heading_like(para[0])
