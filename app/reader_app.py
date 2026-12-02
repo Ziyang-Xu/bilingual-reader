@@ -30,7 +30,7 @@ from AppKit import (
     NSVariableStatusItemLength,
     NSWorkspace,
 )
-from Foundation import NSURL, NSObject, NSTimer
+from Foundation import NSURL, NSObject, NSTimer, NSUserDefaults
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -172,7 +172,14 @@ class App(NSObject):
 
     @objc.python_method
     def build_menu(self):
+        # MacBook menu bars are short (the notch): new icons go to the far left and are the first
+        # to be hidden. Start next to the system icons unless the user has ⌘-dragged it already.
+        defaults = NSUserDefaults.standardUserDefaults()
+        key = "NSStatusItem Preferred Position BilingualReader"
+        if defaults.objectForKey_(key) is None:
+            defaults.setDouble_forKey_(390.0, key)
         self.status = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
+        self.status.setAutosaveName_("BilingualReader")
         btn = self.status.button()
         img = symbol("book.pages", "译")
         if img is not None:
@@ -210,13 +217,13 @@ class App(NSObject):
             self.i_state.setTitle_("%s %s" % (state, pages))
             self.i_book.setTitle_("  " + (st.get("book") or "")[:46])
             self.i_toggle.setTitle_("暂停翻译")
-            self.status.button().setTitle_(" %d%%" % (100 * (st.get("page") or 0) / max(1, st.get("pages") or 1)))
+            pct = 100 * (st.get("page") or 0) / max(1, st.get("pages") or 1)
+            self.i_state.setTitle_("%s %s（%d%%）" % (state, pages, pct))   # no text on the icon: menu bars are short
         else:
             done = st.get("state") == "finished"
             self.i_state.setTitle_("书库已全部翻译完" if done else ("翻译已暂停" if self.paused else "翻译未运行"))
             self.i_book.setTitle_("")
             self.i_toggle.setTitle_("继续翻译" if not done else "重新检查书库")
-            self.status.button().setTitle_("")
         self.i_book.setHidden_(not running)
         self.i_lib.setTitle_("书库：" + (self.cfg["library"] or "未选择（点这里选择）"))
         try:
