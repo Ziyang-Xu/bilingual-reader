@@ -160,11 +160,12 @@ const PageCurl = (() => {
 attribute vec2 a;
 uniform vec2 size, origin, view, eye;
 uniform vec3 fold;
-uniform float side, dist, zmax;
+uniform float side, dist, zmax, lampOn;
+uniform vec3 lamp;
 varying vec2 vF, vB;
 varying float vSF, vSB, vT;
 const float PI = 3.14159265;
-const vec3 L = vec3(-0.30, -0.40, 0.866);
+const vec3 L0 = vec3(-0.30, -0.40, 0.866);
 void main() {
   vec2 p = a * size;
   vec2 n = vec2(cos(fold.y), sin(fold.y));
@@ -176,6 +177,11 @@ void main() {
     else { th = PI; q = vec3(p - u * n - (u - PI * R) * n, 2.0 * R); }
   }
   vec3 N = vec3(-sin(th) * n, cos(th));
+  // the light: the lamp where it stands (lamp.js), seen from this point of the leaf, in the leaf's
+  // own frame (mirrored with it); without a lamp, a light from above left as before
+  vec2 W = origin + vec2(side * q.x, q.y);
+  vec3 Lw = normalize(vec3(lamp.xy - W, lamp.z - q.z));
+  vec3 L = lampOn > 0.5 ? vec3(side * Lw.x, Lw.y, Lw.z) : L0;
   // a point lying flat is lit as flat from either side: a triangle across a roll thinner than the
   // mesh (the last frames) joins a flat point to a turned-over one, and lit from -1 to 1 it drew a
   // dark line by the spine that moved from frame to frame
@@ -217,7 +223,8 @@ void main() {
 attribute vec2 a;
 uniform vec2 size, origin, view;
 uniform vec3 fold;
-uniform float side, zmax, margin;
+uniform float side, zmax, margin, lampOn;
+uniform vec3 lamp;
 varying float vA;
 const float PI = 3.14159265;
 void main() {
@@ -233,7 +240,11 @@ void main() {
   float out_ = max(max(-p.x, p.x - size.x), max(-p.y, p.y - size.y));
   float soft = 2.0 + q.z * 0.55;
   vA = smoothstep(0.0, max(R * 0.7, 6.0), q.z) * (1.0 - smoothstep(-soft * 0.6, soft, out_));
-  vec2 s = q.xy + q.z * vec2(0.32, 0.42);
+  // cast away from the light: from the lamp, the further the higher the leaf (its height over
+  // the lamp's, along the line from the lamp's foot); without one, down right as before
+  vec2 W = origin + vec2(side * q.x, q.y);
+  vec2 away = (W - lamp.xy) / max(lamp.z - q.z, 1.0);
+  vec2 s = q.xy + q.z * (lampOn > 0.5 ? vec2(side * away.x, away.y) : vec2(0.32, 0.42));
   vec2 X = origin + vec2(side * s.x, s.y);
   gl_Position = vec4(X.x / view.x * 2.0 - 1.0, 1.0 - X.y / view.y * 2.0, -0.4 / zmax, 1.0);
 }`;
@@ -366,10 +377,16 @@ void main() {
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     Object.assign(c.style, { left: `${x0}px`, top: `${y0}px`, width: `${cw}px`, height: `${ch}px` });
     gl.viewport(0, 0, W, H);
-    return { w, h, cw, ch, origin: [spine - x0, lr.top - y0], eye: [spine - x0, lr.top - y0 + h / 2] };
+    return { w, h, cw, ch, x0, y0, origin: [spine - x0, lr.top - y0], eye: [spine - x0, lr.top - y0 + h / 2] };
   }
 
-  function render(g, { w, h, cw, ch, origin, eye }, m, tF, tB, t) {
+  // the lamp (lamp.js) in the canvas's coordinates, or null when it is off
+  function lampAt(x0, y0) {
+    const l = window.Lamp?.at();
+    return l ? [l.x - x0, l.y - y0, l.h] : null;
+  }
+
+  function render(g, { w, h, cw, ch, origin, eye, x0 = 0, y0 = 0 }, m, tF, tB, t) {
     const { gl } = g;
     const f = foldAt(t, w, h);
     gl.clearColor(0, 0, 0, 0); gl.clearDepth(1);
@@ -392,6 +409,8 @@ void main() {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib);
     gl.uniform2f(P.u.size, w, h); gl.uniform2f(P.u.origin, ...origin); gl.uniform2f(P.u.view, cw, ch);
     gl.uniform2f(P.u.eye, ...eye); gl.uniform3f(P.u.fold, ...f); gl.uniform1f(P.u.side, m);
+    const lp = lampAt(x0, y0);
+    gl.uniform1f(P.u.lampOn, lp ? 1 : 0); gl.uniform3f(P.u.lamp, ...(lp || [0, 0, 1]));
     gl.uniform1f(P.u.dist, h * 3); gl.uniform1f(P.u.zmax, w * 2);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tF); gl.uniform1i(P.u.tF, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tB); gl.uniform1i(P.u.tB, 1);
@@ -403,6 +422,7 @@ void main() {
     gl.vertexAttribPointer(C.a, 2, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(C.a);
     gl.uniform2f(C.u.size, w, h); gl.uniform2f(C.u.origin, ...origin); gl.uniform2f(C.u.view, cw, ch);
     gl.uniform3f(C.u.fold, ...f); gl.uniform1f(C.u.side, m); gl.uniform1f(C.u.zmax, w * 2);
+    gl.uniform1f(C.u.lampOn, lp ? 1 : 0); gl.uniform3f(C.u.lamp, ...(lp || [0, 0, 1]));
     // (as the leaf comes down its shadow goes: a leaf a pixel off the page cast a full shadow a
     // pixel off its edge, which shimmered by the spine in the last frames)
     const up = Math.min(1, Math.max(0, (f[2] - 1) / (w * .035)));

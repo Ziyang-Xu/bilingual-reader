@@ -36,7 +36,7 @@ body {
 
 /* ---------------------------------------------------------------- toolbar */
 .toolbar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
   padding: 7px 14px 8px;
   background: var(--slate-bg);
   border-bottom: 2px solid var(--gold-lo);
@@ -47,7 +47,12 @@ body {
 body.bar-shown .toolbar, body.bar-pinned .toolbar { transform: none; }
 body.bar-pinned main { padding-top: calc(var(--bar-h, 48px) + 3px); }
 #hot { position: fixed; left: 0; right: 0; top: 0; height: 8px; z-index: 29; }
-.group { display: flex; align-items: center; gap: 6px; }
+.group { display: flex; align-items: center; gap: 6px; flex: none; }
+/* one row, always: the book's title gives way first (it ends in …), then the gaps */
+.toolbar > .group:first-child { flex: 0 1 auto; min-width: 0; }
+.toolbar > .group:first-child > :not(select) { flex: none; }
+.toolbar > .group:first-child select.wide { flex: 0 1 auto; min-width: 96px; text-overflow: ellipsis; }
+@media (max-width: 1360px) { .toolbar { gap: 4px; padding: 7px 8px 8px; } .group { gap: 4px; } .toolbar > .group + .group::before { margin: 0 2px; } }
 .group.end { margin-left: auto; }
 .toolbar > .group + .group::before {
   content: ""; width: 6px; height: 6px; margin: 0 5px 0 3px; transform: rotate(45deg);
@@ -125,7 +130,7 @@ body:not(.spread) .spread-only { display: none; }
   content: ""; position: absolute; left: 50%; bottom: -10px; width: 160px; height: 18px; transform: translateX(-50%);
   background: url("img/flourish.svg") center / contain no-repeat; pointer-events: none;
 }
-.pop { position: fixed; right: 14px; top: 60px; z-index: 20; width: 380px; border-radius: 8px 8px 4px 4px; padding: 0 20px 16px; }
+.pop { position: fixed; right: 14px; top: 60px; z-index: 32; width: 380px; border-radius: 8px 8px 4px 4px; padding: 0 20px 16px; }
 .pop h3.phead { margin: 0 -20px 18px; padding: 12px 0 14px; font-size: 18px; border-radius: 7px 7px 0 0; }
 .pop ul { margin: 0; padding-left: 18px; }
 .pop li { margin: 6px 0; }
@@ -135,7 +140,7 @@ kbd { font: 11.5px ui-monospace, monospace; color: var(--ink); border: 1px solid
 
 /* ---------------------------------------------------------------- panes */
 main { flex: 1; display: flex; min-height: 0; height: 100vh; }
-.pane { flex: 1; overflow: auto; min-height: 0; position: relative; padding: 6px; scrollbar-width: thin; }
+.pane { flex: 1; overflow: auto; min-height: 0; min-width: 0; position: relative; padding: 6px; scrollbar-width: thin; }
 #pagebox, body:not(.mode-list) #trans { min-height: 100%; display: flex; flex-direction: column; justify-content: center; }
 body.fit-width #pagebox, body.fit-width:not(.mode-list) #trans { justify-content: flex-start; }
 #right { border-left: 1px solid var(--line); }
@@ -202,13 +207,44 @@ body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13
 .hlrect.noted { box-shadow: inset 0 -4px 0 #bfe6cb; }
 
 /* ---------------------------------------------------------------- side drawer */
-/* Open drawer = a column on the right: pages and toolbar make room for it (no overlap). */
+/* Open drawer = a column on the right, under the top bar: the pages make room for it (no overlap). */
 body { --drawer-w: min(400px, 40vw); }
+/* the window held as it was while the pages are laid out and drawn again, then passed to them
+   (app.js, steady: a view transition): the pages moved and scaled to where they are now, the rest
+   crossfaded; the drawer slides */
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .2s; animation-timing-function: linear; }
+html[data-vt^=drawer]::view-transition-group(*) { animation-duration: .7s; animation-timing-function: cubic-bezier(.45,.05,.25,1); }
+html[data-vt^=drawer]::view-transition-old(*), html[data-vt^=drawer]::view-transition-new(*) { animation-duration: .7s; }
+html[data-vt^=drawer]::view-transition-old(root), html[data-vt^=drawer]::view-transition-new(root) { animation-duration: .25s; }
+html[data-vt^=drawer] #drawer { view-transition-name: drawer; }
+/* (when the book is drawn smaller or larger with the drawer, it and the lamp's light are held
+   apart from the window's picture: the lamp's on its own over the book, else the book went by
+   unlit. Only the live picture of it is shown, as it is now: the two blended were not always both
+   there the first frame, the light grey a frame; the first picture alone was laid on with the
+   lamp itself the last frame, the page darker a frame. For any other change the window is one
+   picture, the lamp in both alike: nothing of it to change) */
+html[data-vt^=drawer] #lamp { view-transition-name: lamp; }
+/* (and what is over the lamp held apart too, over it as it always is: else the light lay over it
+   as well, the bar darkened while the drawer moved and lit again after; and the panel at the
+   bottom moves along whole, not one picture of it fading where it was and one where it goes) */
+html[data-vt^=drawer] #bar { view-transition-name: bar; }
+html[data-vt^=drawer] #notePop:not([hidden]) { view-transition-name: notepop; }
+::view-transition-old(lamp) { display: none; }
+::view-transition-new(lamp) { animation: none; mix-blend-mode: normal; opacity: 1; }
+::view-transition-image-pair(lamp) { isolation: auto; }
+html[data-vt=drawer-open]::view-transition-new(drawer) { animation: vt-in .7s cubic-bezier(.45,.05,.25,1) both; }
+html[data-vt=drawer-close]::view-transition-old(drawer) { animation: vt-out .7s cubic-bezier(.45,.05,.25,1) both; }
+@keyframes vt-in { from { transform: translateX(100%); opacity: .4; } }
+@keyframes vt-out { to { transform: translateX(100%); opacity: .4; } }
 #drawer[hidden] { display: none; }                /* author display:flex would beat [hidden] */
+#drawer { transition: transform .7s cubic-bezier(.45,.05,.25,1), opacity .7s; }
+#drawer.out { transform: translateX(100%); opacity: .4; pointer-events: none; }
 body.drawer-open main { margin-right: var(--drawer-w); }
-body.drawer-open .toolbar { right: var(--drawer-w); }
+/* ... under the top bar, which stays out while it is open: the bar keeps the window's width */
+body.drawer-open .toolbar { transform: none; }
+body.drawer-open main { padding-top: calc(var(--bar-h, 48px) + 3px); }
 #drawer {
-  position: fixed; right: 0; top: 0; bottom: 0; width: var(--drawer-w); z-index: 31;
+  position: fixed; right: 0; top: calc(var(--bar-h, 48px) + 2px); bottom: 0; width: var(--drawer-w); z-index: 29;
   background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow);
   display: flex; flex-direction: column; padding: 12px 14px 0;
 }
@@ -262,7 +298,7 @@ mark { background: rgba(255, 196, 0, .45); color: inherit; border-radius: 2px; p
 
 /* bottom panel: selection, its notes, editor */
 #notePop {
-  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 26;
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 32;
   width: min(560px, 94vw); max-height: 60vh; overflow-y: auto;
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
   box-shadow: var(--shadow), 0 10px 40px rgba(0,0,0,.18); padding: 9px 12px;
@@ -396,10 +432,6 @@ details.dir > .kids { border-left-color: rgba(200,168,98,.35); }
 .legend .li { display: inline-flex; gap: 2px; color: var(--gold-hi); }
 .legend .li svg { width: 17px; height: 17px; }
 .legend .k { display: inline-flex; gap: 3px; }
-/* keep the toolbar on one line when the drawer is open */
-body.drawer-open select.wide { max-width: 150px; }
-body.drawer-open .selwrap select { max-width: 112px; }
-body.drawer-open .toolbar > .group + .group::before { margin: 0 2px; }
 /* (the base rules for these come later in the file than the panel look: restate it) */
 #drawer, #notePop { background: var(--slate-bg); border-color: var(--gold-lo); }
 #drawer { box-shadow: -1px 0 0 #0b0e0e, var(--shadow); }
@@ -590,7 +622,9 @@ body.book .sheet:not(.blank) { box-shadow: none; }
 body.book main { isolation: isolate; }
 #bookShadow { position: absolute; z-index: 0; pointer-events: none; border-radius: 3px;
   box-shadow: 0 16px 36px rgba(0,0,0,.6), 0 4px 10px rgba(0,0,0,.45); }
-body:not(.book) #bookShadow { display: none; }
+body:not(.book) #bookShadow, body:not(.book) #bookRibbon { display: none; }
+/* the ribbon laid out behind the book (app.js, bookRibbon): its silk running from its head */
+#bookRibbon { position: absolute; z-index: 0; pointer-events: none; background-repeat: repeat-y; background-position: 0 100%; transform-origin: 50% 100%; }
 /* the stack of pages under each side (app.js, pageEdges): a bevel of paper edges below the page */
 .edges { flex: none; align-self: stretch; position: relative; filter: var(--sheet-filter);
   --edge-paper: #eadcb9; --edge-shade: #c9b289; --edge-line: #8f7650; }
@@ -604,7 +638,12 @@ body.book .row .sheet:not(.blank) { mask-size: 100% 100%; mask-repeat: no-repeat
 body:not(.theme-light):not(.theme-dim) .edges { --edge-paper: #ebe6dc; --edge-shade: #c8c0b2; --edge-line: #8d8577; }
 /* one scroller for both pages in the book, so a leaf can turn over the spine into the other side */
 body.book main { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
-body.book .pane { overflow: visible; }
+/* (each side its own stack of layers always, raised over the other while a leaf crosses the spine:
+   made one only as the turn began, the side was drawn again from nothing, a frame without its type) */
+body.book .pane { overflow: visible; z-index: 1; }
+/* (each spread's side a layer of its own from the first: made one only as a turn took it up, the
+   page was drawn again from nothing and showed a frame without its type) */
+body.book .row { will-change: transform; }
 .pane.lifted { z-index: 2; }
 /* the page above another during a turn is not quite opaque: the browser draws the one beneath ahead */
 .row.turning { opacity: .999; }
@@ -620,7 +659,29 @@ body.book .row.curling:not(.beneath) > .edges .under { display: none; }
 body.book .edges.wait > svg > :not(polygon.under) { opacity: 0; }
 
 /* the leaf in WebGL (pagecurl.js): over both pages while it turns */
-.leaf-gl { position: fixed; z-index: 30; pointer-events: none; }
+.leaf-gl { position: fixed; z-index: 27; pointer-events: none; }
+
+/* the lamp (lamp.js): one layer over the book and the turning leaf, under the bars and panels */
+#lamp { position: fixed; inset: 0; z-index: 28; pointer-events: none; will-change: transform;
+  background-repeat: repeat, no-repeat, no-repeat; }
+#lamp[hidden], body.face #lamp, body.face #lampKnob { display: none; }
+#lampKnob { position: fixed; z-index: 29; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+  display: none; cursor: grab; touch-action: none;
+  background: radial-gradient(circle, rgba(255, 236, 190, .95) 0 30%, rgba(255, 200, 120, .55) 45%, rgba(255, 190, 110, 0) 72%);
+  box-shadow: 0 0 0 1.5px rgba(255, 230, 180, .7), 0 0 18px 6px rgba(255, 200, 120, .35); }
+#lampKnob:active { cursor: grabbing; }
+body.lamp-adjust.book #lamp:not([hidden]) ~ #lampKnob { display: block; }
+.pop.mini .lamp-hint { font-size: 11.5px; line-height: 1.4; }
+.pop.mini label.chk2 input { justify-self: start; width: 16px; height: 16px; accent-color: var(--accent); }
 /* face mode (faces.py): only the sheets, on nothing */
 html:has(body.face), body.face, body.face main, body.face .pane, body.face #pagebox, body.face #trans { background: none !important; box-shadow: none !important; }
 body.face .toolbar, body.face .edges, body.face #bookShadow, body.face .leaf-under, body.face #drawer, body.face #notePop { display: none !important; }
+/* what lies under the pages (app.js, faceBases): the stacks and the pages beneath, the pages not */
+body.face.face-base .edges { display: block !important; }
+body.face.face-base .leaf-under { display: block !important; }
+body.face.face-base .row .sheet { visibility: hidden !important; }
+#lampPop { left: auto; right: 0; }      /* the lamp's button is near the bar's right end */
+
+/* the book as a thing on the table (book.js): taken up shut, opened at its ribbon */
+body.bk-hide #main { visibility: hidden; }
+.bk-scene { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 27; display: block; }

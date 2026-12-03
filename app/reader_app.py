@@ -57,7 +57,7 @@ def load_config():
     except (OSError, ValueError):
         cfg = {}
     cfg.setdefault("library", "")
-    cfg.setdefault("translate", True)
+    cfg.setdefault("translate", False)          # the background translation runs only once you turn it on (menu)
     return cfg
 
 

@@ -11,7 +11,12 @@ driven over --remote-debugging-pipe (fd 3 in, fd 4 out: JSON messages ending in 
 
     FACES.get(port, cfg, book, page, side, fit) -> PNG bytes or None
       cfg: {"pw":, "ph":, "dpr":, "prefs": {...}, "font": "..."}  (from the reader)
-      side: "verso" (the original) or "recto" (the translation)
+      side: "verso" (the original) or "recto" (the translation); "vbase" / "rbase": what lies under
+        either page (its stack of pages, the pages beneath it), for the book as a thing (web/book.js)
+    FACES.fit(port, cfg, book, page) -> {"ui":, "k":, "lens":, "fit": [...]} or None
+      the type sizes the translation of that page's unit was set in here (fitted as the reader
+      fits them: the same browser at the same pixel ratio): the reader takes them instead of
+      fitting the page itself as it turns to it (a tenth of a second and more, the turn waited)
       fit: the reader's own sizes for the blocks of the translation ([style, class] each), set as
         they are instead of fitted here: fitted by another browser (another version) or at
         another moment they came out a hair different, and the type changed as a turn began
@@ -143,6 +148,7 @@ class Faces:
             shutil.rmtree(d, ignore_errors=True)
         self.lock = threading.Lock()        # one render at a time
         self.cache = OrderedDict()          # key -> PNG
+        self.fits = OrderedDict()           # (cfg, book, page, mtime) -> the unit's type sizes
         self.pipe = None
         self.session = None
         self.loaded = None                  # the settings the tab was opened with
@@ -216,10 +222,8 @@ class Faces:
 
     def get(self, port, cfg, book, page, side, fit=None):
         sig = json.dumps(cfg, sort_keys=True)
-        try:
-            mtime = os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "data",
-                                                  book, "p%03d.json" % page))
-        except OSError:
+        mtime = self.mtime(book, page)
+        if mtime is None:
             return None
         key = (sig, book, page, mtime, json.dumps(fit) if fit else None)
         with self.lock:
@@ -235,6 +239,33 @@ class Faces:
                     if attempt == 2:
                         raise
 
+    def fit(self, port, cfg, book, page):
+        sig = json.dumps(cfg, sort_keys=True)
+        mtime = self.mtime(book, page)
+        if mtime is None:
+            return None
+        fkey = (sig, book, page, mtime)
+        with self.lock:
+            self.last = time.time()
+            if fkey not in self.fits:
+                for attempt in (1, 2):
+                    try:
+                        self.render(port, cfg, sig, (sig, book, page, mtime, None), book, page, "verso")
+                        break
+                    except Exception:
+                        self.stop()
+                        if attempt == 2:
+                            raise
+            return self.fits.get(fkey)
+
+    @staticmethod
+    def mtime(book, page):
+        try:
+            return os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "data",
+                                                 book, "p%03d.json" % page))
+        except OSError:
+            return None
+
     def render(self, port, cfg, sig, key, book, page, side, fit=None):
         dpr = float(cfg.get("dpr", 2))
         if self.pipe and self.dpr != dpr:
@@ -245,17 +276,35 @@ class Faces:
             self.open(port, cfg, book, page)
             self.loaded = sig
         rects = self.js("faceRender(%s, %d, %s)" % (json.dumps(book), page, json.dumps(fit)), 60) or {}
+        sizes = self.js("faceFits()") or {}
+        for q in sizes.get("pages") or []:
+            m = self.mtime(book, q)
+            if m is not None:
+                self.fits[(sig, book, q, m)] = sizes
+        while len(self.fits) > KEEP:
+            self.fits.popitem(last=False)
         out = None
-        for s, r in rects.items():
-            if not r:
-                continue
-            png = self.call("Page.captureScreenshot", {
-                "format": "png", "fromSurface": True, "captureBeyondViewport": False, "optimizeForSpeed": True,
-                "clip": {"x": r["x"], "y": r["y"], "width": r["w"], "height": r["h"], "scale": 1}})["data"]
-            data = base64.b64decode(png)
-            self.cache[(key, s)] = data
-            if s == side:
-                out = data
+
+        def shoot(rects):
+            nonlocal out
+            for s, r in rects.items():
+                if not r:
+                    continue
+                png = self.call("Page.captureScreenshot", {
+                    "format": "png", "fromSurface": True, "captureBeyondViewport": False, "optimizeForSpeed": True,
+                    "clip": {"x": r["x"], "y": r["y"], "width": r["w"], "height": r["h"], "scale": 1}})["data"]
+                data = base64.b64decode(png)
+                self.cache[(key, s)] = data
+                if s == side:
+                    out = data
+
+        shoot(rects)
+        # what lies under the two pages (their stacks, the pages beneath), for the book as a thing
+        # (web/book.js): taken in the same pass, the page laid out once
+        try:
+            shoot(self.js("faceBases()") or {})
+        finally:
+            self.js("faceBasesDone()")
         while len(self.cache) > KEEP:
             self.cache.popitem(last=False)
         self.last = time.time()

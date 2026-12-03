@@ -89,16 +89,29 @@ function featureKey(e) {
 
 function closePanels() {                             // Esc: editor, then drawer, then selection
   if (F.editing) { closeEditor(); return true; }
-  if (!$('drawer').hidden) { closeDrawer(); return true; }
+  if (drawerOpen()) { closeDrawer(); return true; }
   return false;
 }
 
 // The drawer takes a column on the right: re-layout the pages for the new width.
+// It slides in and out, and the pages go smaller or larger with it, slowly: the browser holds the
+// window as it was, lays the pages out again for the new width and draws them, and then moves
+// and scales the pages as they were into the pages as they are (app.js, steady).
+const drawerOpen = () => !!F.drawerWant;            // (as asked: the layout follows when it is drawn)
 function setDrawer(open) {
-  if ($('drawer').hidden === !open) return;
-  $('drawer').hidden = !open;
-  document.body.classList.toggle('drawer-open', open);
-  rerender();
+  if (drawerOpen() === open) return;
+  const d = $('drawer');
+  F.drawerWant = open;
+  // the drawer slides in (or out) and the pages, laid out again beside it, move and shrink (or
+  // grow) from where they were to where they are now (app.js, steady: a view transition)
+  if (!document.startViewTransition) {
+    d.hidden = !open; document.body.classList.toggle('drawer-open', open); rerender(); return;
+  }
+  steady(() => {
+    d.hidden = !open; d.classList.remove('out');
+    document.body.classList.toggle('drawer-open', open);
+    return openUnit(S.ui, S.pinned, true);
+  }, open ? 'drawer-open' : 'drawer-close');
 }
 function closeDrawer() { setDrawer(false); }
 
@@ -192,7 +205,7 @@ async function saveEditor() {
   F.editing = null;
   markNotes();
   selectionChanged();
-  if (F.tab === 'notes' && !$('drawer').hidden) renderNotes();
+  if (F.tab === 'notes' && drawerOpen()) renderNotes();
 }
 
 async function deleteNote(n) {
@@ -201,7 +214,7 @@ async function deleteNote(n) {
   F.notes = F.notes.filter((x) => x.id !== n.id);
   markNotes();
   selectionChanged();
-  if (!$('drawer').hidden && F.tab === 'notes') renderNotes();
+  if (drawerOpen() && F.tab === 'notes') renderNotes();
 }
 
 function noteCard(n, { compact = false, query = '' } = {}) {
@@ -235,7 +248,8 @@ async function go(book, page, sid) {
     for (const b of S.books) $('book').add(new Option(b.title, b.id));
   }
   if (book !== S.book.id) { $('book').value = book; openBook(book, page, sid); }
-  else openUnit(unitIndexOf(page), sid);
+  else if (!page || unitIndexOf(page) === S.ui) { if (sid) pin(sid, 'both'); }   // (here already: not set again)
+  else steady(() => openUnit(unitIndexOf(page), sid));   // (the window held till the pages are drawn)
 }
 
 function copySelection() {
@@ -263,7 +277,7 @@ function openDrawer(tab) {
 }
 
 function toggleDrawer(tab) {
-  if (!$('drawer').hidden && F.tab === tab) closePanels();
+  if (drawerOpen() && F.tab === tab) closePanels();
   else openDrawer(tab);
 }
 
@@ -376,7 +390,7 @@ async function loadToc() {
   F.tocBook = id; F.toc = [];
   try { F.toc = await api('toc?book=' + encodeURIComponent(id)); } catch (e) { F.toc = []; }
   if (F.tocBook !== id) return;
-  if (!$('drawer').hidden && F.tab === 'toc') renderToc();
+  if (drawerOpen() && F.tab === 'toc') renderToc();
   highlightToc();
 }
 
@@ -412,7 +426,7 @@ function highlightToc() {
   const p = currentPage();
   let cur = null;
   for (const el of $('tocList').querySelectorAll('.toc')) { el.classList.remove('cur'); if (+el.dataset.page <= p) cur = el; }
-  if (cur) { cur.classList.add('cur'); if (!$('drawer').hidden && F.tab === 'toc') cur.scrollIntoView({ block: 'nearest' }); }
+  if (cur) { cur.classList.add('cur'); if (drawerOpen() && F.tab === 'toc') cur.scrollIntoView({ block: 'nearest' }); }
 }
 
 // ---------------------------------------------------------------- bookmarks + progress
@@ -440,7 +454,7 @@ function toggleBookmark() {
   }
   saveState();
   updateMarkButton();
-  if (!$('drawer').hidden && F.tab === 'marks') renderMarks();
+  if (drawerOpen() && F.tab === 'marks') renderMarks();
 }
 
 function renderMarks() {
@@ -495,7 +509,7 @@ document.addEventListener('DOMContentLoaded', function wire() {
     for (const x of $('libFilter').querySelectorAll('button')) x.classList.toggle('on', x === b);
     renderLibrary();
   };
-  $('progress').onclick = () => openDrawer('library');
+  $('progress').onclick = () => toggleDrawer('library');
   $('npAdd').onclick = () => openEditor('new');
   $('npCopy').onclick = copySelection;
   $('npClose').onclick = () => { if (F.editing) closeEditor(); pin(null); };
@@ -521,7 +535,7 @@ async function renderLibrary() {
   let d;
   try { d = await api('library'); } catch (e) {
     $('libSummary').innerHTML = '<span class="muted" title="书库信息暂时读不到（服务器忙），稍后自动重试">…</span>';
-    F.libT = setTimeout(() => !$('drawer').hidden && F.tab === 'library' && renderLibrary(), 10000);
+    F.libT = setTimeout(() => drawerOpen() && F.tab === 'library' && renderLibrary(), 10000);
     return;
   }
   const t = d.totals, j = d.job, m = d.model;
@@ -592,13 +606,14 @@ async function renderLibrary() {
   }
   if (!box.children.length) box.innerHTML = '<p class="empty">这里没有书</p>';
   box.scrollTop = scroll;
-  F.libT = setTimeout(() => !$('drawer').hidden && F.tab === 'library' && renderLibrary(), 10000);
+  F.libT = setTimeout(() => drawerOpen() && F.tab === 'library' && renderLibrary(), 10000);
 }
 
 function libBook(b) {
   const el = document.createElement('div');
   const open = b.id && b.done > 0;
   el.className = `lbook ${b.state}` + (open ? ' open' : '');
+  if (b.id) el.dataset.id = b.id;
   const st = {
     current: `<svg class="ic"><use href="#i-run"/></svg>${b.done}/${b.total || '?'}`,
     partial: `${b.done}/${b.total || '?'}`,

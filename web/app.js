@@ -52,12 +52,13 @@ async function init() {
   document.documentElement.lang = PREFS.hant ? 'zh-HK' : 'zh-CN';
   applyChrome();
 
-  seg('layoutSeg', 'layout', () => rebuild());
-  seg('fitSeg', 'fit', () => rerender());
-  seg('modeSeg', 'mode', () => rerender());
-  seg('themeSeg', 'theme', () => {});
+  // (the look changed inside the transition: the window held as it was before it, steady)
+  seg('layoutSeg', 'layout', (pre) => rebuild(pre));
+  seg('fitSeg', 'fit', (pre) => rerender(pre));
+  seg('modeSeg', 'mode', (pre) => rerender(pre));
+  seg('themeSeg', 'theme', (pre) => pre());
   $('hant').onclick = () => setHant(!PREFS.hant);
-  $('shift').onclick = () => { PREFS.shift = !PREFS.shift; savePrefs(); applyChrome(); rebuild(); };
+  $('shift').onclick = () => { PREFS.shift = !PREFS.shift; savePrefs(); rebuild(applyChrome); };
   // heading look: live preview while dragging
   $('headBtn').onclick = (e) => { e.stopPropagation(); $('headPop').hidden = !$('headPop').hidden; };
   $('headPop').onclick = (e) => e.stopPropagation();
@@ -70,7 +71,7 @@ async function init() {
   $('headScale').oninput = (e) => { PREFS.headScale = +e.target.value; savePrefs(); showHead(); fitAll(); };
   $('headWeight').oninput = (e) => { PREFS.headWeight = +e.target.value; savePrefs(); showHead(); applyChrome(); };
   $('headReset').onclick = () => { PREFS.headScale = 1.3; PREFS.headWeight = 4; savePrefs(); showHead(); applyChrome(); fitAll(); };
-  $('barPin').onclick = () => { PREFS.barPin = !PREFS.barPin; savePrefs(); applyChrome(); rerender(); };
+  $('barPin').onclick = () => { PREFS.barPin = !PREFS.barPin; savePrefs(); rerender(applyChrome); };
   $('full').onclick = toggleFull;
   document.addEventListener('fullscreenchange', () => {
     $('full').querySelector('use').setAttribute('href', document.fullscreenElement ? '#i-exitfull' : '#i-full');
@@ -103,7 +104,7 @@ function seg(id, key, onChange) {
   for (const b of $(id).querySelectorAll('button')) {
     b.onclick = () => {
       if (PREFS[key] === b.dataset.v) return;
-      PREFS[key] = b.dataset.v; savePrefs(); applyChrome(); onChange();
+      PREFS[key] = b.dataset.v; savePrefs(); onChange(applyChrome);
     };
   }
 }
@@ -134,12 +135,30 @@ function bookShadow(l, r) {
   const main = $('main');
   let sh = $('bookShadow');
   if (!sh) { sh = document.createElement('div'); sh.id = 'bookShadow'; main.prepend(sh); }
-  if (!l || !r) { sh.hidden = true; return; }
+  if (!l || !r) { sh.hidden = true; bookRibbon(null); return; }
   const m = main.getBoundingClientRect(), a = l.getBoundingClientRect(), b = r.getBoundingClientRect();
   const page = l.querySelector('.sheet').getBoundingClientRect();
   Object.assign(sh.style, { left: `${a.left - m.left}px`, width: `${b.right - a.left}px`,
     top: `${page.top - m.top + main.scrollTop}px`, height: `${page.height}px` });
   sh.hidden = false;
+  bookRibbon(r);
+}
+// The ribbon, put aside: its head sewn in at the head of the spine, laid out straight behind the
+// book on the table, up past the top of the window (book.js lays it there as the book opens and
+// takes it up from there as it shuts). Under the pages, so it comes out from beneath the book.
+function bookRibbon(r) {
+  const main = $('main');
+  let el = $('bookRibbon');
+  if (!el) { el = document.createElement('div'); el.id = 'bookRibbon'; $('bookShadow').after(el); }
+  const recto = r?.querySelector('.sheet.recto:not(.blank)');
+  if (!recto || !window.BookAnim || !S.book) { el.hidden = true; return; }
+  const m = main.getBoundingClientRect(), p = recto.getBoundingClientRect();
+  const k = BookAnim.look(p.width, p.height, S.book.title);
+  const top = -400, bottom = p.top - m.top + main.scrollTop + k.y;
+  Object.assign(el.style, { left: `${p.left - m.left + k.x}px`, width: `${k.rw}px`, top: `${top}px`, height: `${bottom - top}px`,
+    backgroundImage: `url(${k.url})`, backgroundSize: `${k.rw}px 24px`, backgroundPosition: `0 calc(100% + ${(k.shift || 0).toFixed(2)}px)`,
+    transform: `rotate(${(-k.angle).toFixed(5)}rad)` });
+  el.hidden = false;
 }
 
 // The stack of pages under a side of the open book, seen from above: each page beneath sticks out a
@@ -272,7 +291,10 @@ function loadLeaves() {
 // right = flipped). Facing pages are two sheets. Out of the book, each page its own sheet.
 function leafSeed(k) {
   const H = (q) => S.leafHash?.[q - 1] ?? Parchment.hash(String(q));
-  return (Math.imul(H(k), 0x9e3779b1) ^ H(k + 1) ^ 0x5bd1e995) >>> 0;
+  const seed = (Math.imul(H(k), 0x9e3779b1) ^ H(k + 1) ^ 0x5bd1e995) >>> 0;
+  // its place in the book: the stains are the book's, through runs of leaves (parchment.js)
+  if (S.book) Parchment.leaf(seed, S.book.id, k);
+  return seed;
 }
 // variant 0 the original (verso: the back of leaf p-1), 1 the translation (recto: leaf p)
 const seedFor = (d, p, variant, book) => (book ? leafSeed(variant ? p : p - 1) : Parchment.seedOf(d, p, variant));
@@ -397,26 +419,95 @@ function fillPageSelect() {
 }
 
 async function openBook(id, page, sid) {
-  S.book = S.books.find((b) => b.id === id);
-  S.units = buildUnits();
-  fillPageSelect();
+  // the book as a thing (book.js): the one open put away, this one taken up and opened at its ribbon
+  await window.BookAnimReady;                       // (book.js, a module, comes after this script)
+  const anim = !!window.BookAnim && S.book?.id !== id;
+  if (window.BookAnim?.busy()) BookAnim.skip();
   if (!page) page = await savedPage(id);            // resume where reading stopped
-  await openUnit(page ? unitIndexOf(page) : 0, sid);
-  bookChanged();
-}
-
-function rebuild() {                     // layout / pairing changed: regroup pages
-  const first = S.units[S.ui].find((p) => S.book.pages.includes(p));
+  // the new book's pictures asked for now, while the one open is put away (the server's Chrome
+  // takes them up one after another; the translation's again once it is fitted here)
+  const nb = S.books.find((b) => b.id === id);
+  if (anim && isBook() && !FACE && nb && S.book && S.pane) {
+    const p0 = page && nb.pages.includes(page) ? page : nb.pages[0];
+    for (const sd of ['vbase', 'rbase', 'verso', 'recto']) Faces.want(p0, sd, id);
+  }
+  // (put away first: it is still the book in S while it goes, its pictures waited for if need be)
+  const away = anim && S.book && BookAnim.ok() ? await BookAnim.close() : false;
+  const prev = S.book;
+  S.book = nb;
   S.units = buildUnits();
   fillPageSelect();
-  openUnit(unitIndexOf(first), S.pinned);
+  if (anim && isBook() && !FACE) document.body.classList.add('bk-hide');   // (the new pages set while the table is empty)
+  // (not shown as a book: the new one's pages come in over the old ones, as a setting changes them)
+  const set = () => openUnit(page ? unitIndexOf(page) : 0, sid);
+  if (prev && !(anim && isBook() && !FACE)) await steady(set); else await set();
+  bookChanged();
+  if (anim) await BookAnim.open(away);
 }
 
-function rerender() { openUnit(S.ui, S.pinned, true); }
+// (pre: the setting's own change to the window, made once the window as it was is held)
+function rebuild(pre) {                  // layout / pairing changed: regroup pages
+  return steady(() => {
+    pre?.();
+    const first = S.units[S.ui].find((p) => S.book.pages.includes(p));
+    S.units = buildUnits();
+    fillPageSelect();
+    return openUnit(unitIndexOf(first), S.pinned);
+  });
+}
+
+function rerender(pre) { return steady(() => { pre?.(); return openUnit(S.ui, S.pinned, true); }); }
+// The same pages set again (a setting changed), or the drawer come or gone: the browser holds the
+// picture of the window as it was (a view transition) while the new pages are laid out and drawn
+// beneath, and then passes from it to them: the pages themselves moved and scaled from where they
+// were to where they are, the rest crossfaded. (Moved into a layer of their own to be held there,
+// the old pages had to be drawn again in it, and the window showed them a frame without their
+// picture or their type: a flash at every button. Taken away first, it showed the empty table.)
+// kind: 'steady', 'drawer-open', 'drawer-close' (style.css: its pace)
+let vtNow = null;
+// (only when the drawer draws the book smaller or larger: then the book is moved whole, its pages,
+// shadow and ribbon each a picture of its own. Any other change is one picture of the window
+// fading into the next: the book does not move, the lamp's light over it is the same in both)
+function nameBook(on) {
+  on = on && /^drawer/.test(document.documentElement.dataset.vt || '');
+  for (const [pane, n] of [['pagebox', 'vt-l'], ['trans', 'vt-r']]) {
+    const rows = [...$(pane).children].filter((r) => r.classList.contains('row') && !r.classList.contains('turning'));
+    for (const r of $(pane).children) r.style.viewTransitionName = '';
+    if (on && rows.length === 1) rows[0].style.viewTransitionName = n;
+  }
+  for (const [id, n] of [['bookShadow', 'vt-shadow'], ['bookRibbon', 'vt-ribbon']]) {
+    const el = $(id);
+    if (el) el.style.viewTransitionName = on && !el.hidden && isBook() ? n : '';
+  }
+}
+async function steady(render, kind = 'steady') {
+  const main = $('main');
+  const shown = async () => {
+    await render();
+    // (a new picture is decoded off the page's thread: shown before, it is blank a frame or more,
+    // one part of the page after another)
+    await Promise.all([...main.querySelectorAll('#pagebox img, #trans img')].map((i) => i.decode().catch(() => {})));
+  };
+  if (!document.startViewTransition || FACE || matchMedia('(prefers-reduced-motion: reduce)').matches
+    || document.querySelector('.row.turning')) return shown();
+  vtNow?.skipTransition();
+  document.documentElement.dataset.vt = kind;
+  nameBook(true);
+  const vt = vtNow = document.startViewTransition(async () => {
+    await Promise.race([shown(), new Promise((r) => setTimeout(r, 2500))]);
+    nameBook(true);
+  });
+  try { await vt.updateCallbackDone; } catch (e) { /* (skipped: a newer one) */ }
+  vt.finished.catch(() => {}).finally(() => {
+    if (vtNow !== vt) return;
+    vtNow = null; delete document.documentElement.dataset.vt; nameBook(false);
+  });
+}
 
 // the translator (serve.py -> model service) pauses while a page turns: the turn has the GPU
 function holdModel(s) { fetch('api/hold', { method: 'POST', body: JSON.stringify({ s }) }).catch(() => {}); }
 function step(d) {
+  if (window.BookAnim?.busy()) { BookAnim.skip(); return; }
   const i = S.ui + d;
   if (i >= 0 && i < S.units.length) {
     // the translator pauses a moment (serve.py -> model service): the turn has the GPU to itself
@@ -604,6 +695,19 @@ function prefetchNext(dir) {
           Parchment.prepare(seedFor(d, p, 0, bk), aspect, bk ? 'r' : null);
           if (PREFS.mode === 'layout') Parchment.prepare(seedFor(d, p, 1, bk), aspect, bk ? 'l' : null);
         });
+        // the book's worn outlines: this page's two sheets and the two pages under each (a PNG
+        // each, encoded: 30 ms and more, and the turn to it waited)
+        if (isBook() && S.units[i].length === 1 && S.leafHash) {
+          const aspect = d.height / d.width;
+          const outl = [[leafSeed(p - 1), 'r'], [leafSeed(p), 'l']];
+          for (const q of [p - 2, p - 1]) if (q >= 1) outl.push([leafSeed(q - 1), 'r', 1]);
+          for (const q of [p + 1, p + 2]) if (q <= total(S.book)) outl.push([leafSeed(q), 'l', 1]);
+          for (const [seed, spine, under] of outl) idle(() => {
+            if (S.book.id !== book) return;
+            Parchment.mask(seed, aspect, spine);
+            if (under) Parchment.prepare(seed, aspect, spine);
+          });
+        }
         if (d.kind === 'pdf') for (const bg of PREFS.mode === 'layout' ? [false, true] : [false]) {
           const im = new Image(); im.src = pageSrc(d, p, bg); im.decode?.().catch(() => {});
         }
@@ -621,7 +725,9 @@ function prefetchNext(dir) {
 const Faces = (() => {
   const ready = new Map(), asked = new Map();
   let line = Promise.resolve();                // one at a time: the server renders one at a time
-  const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont') });
+  // (v: this code's version: new code paints the pages anew, and the server's Chrome takes it up)
+  const ver = document.querySelector('script[src*="app.js"]')?.src.split('v=')[1] || '';
+  const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont'), v: ver });
   // the translation as this browser set it (fitAll): fitted again by the server's Chrome, another
   // version, it came out a hair different and the type moved as the turn began and as it ended
   const fit = (p, side) => {
@@ -629,24 +735,27 @@ const Faces = (() => {
     const j = f ? JSON.stringify(f) : '';
     return j.length < 40000 ? j : '';
   };
-  const key = (p, side) => `${cfg()}|${S.book.id}|${p}|${side}|${fit(p, side)}`;
-  function want(p, side) {
-    if (p == null || !S.book.pages.includes(p)) return;
-    const k = key(p, side);
+  // (book: another than the one open: its pictures asked for ahead of opening it, book.js)
+  const key = (p, side, book) => `${cfg()}|${book || S.book.id}|${p}|${side}|${book && book !== S.book.id ? '' : fit(p, side)}`;
+  function want(p, side, book) {
+    const bk = book ? S.books.find((b) => b.id === book) : S.book;
+    if (p == null || !bk?.pages.includes(p)) return;
+    const k = key(p, side, book);
     if (asked.has(k)) return;
-    const f = fit(p, side);
-    const url = `api/face?${new URLSearchParams({ book: S.book.id, p, side, cfg: cfg(), ...(f ? { fit: f } : {}) })}`;
+    const f = book && book !== S.book.id ? '' : fit(p, side);
+    const url = `api/face?${new URLSearchParams({ book: bk.id, p, side, cfg: cfg(), ...(f ? { fit: f } : {}) })}`;
     const job = line = line.then(() => fetch(url))
       .then((r) => (r.ok ? r.blob() : null))
       .then((b) => b && createImageBitmap(b, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }))
       .then((bm) => {
         if (!bm || asked.get(k) !== job) return;
         ready.set(k, bm);
-        afterTurn(() => idle(() => PageCurl.warm(bm, $('trans').querySelector(':scope > .row:not(.turning) .sheet.recto'))));   // on the GPU before the turn needs it
+        if (side === 'verso' || side === 'recto')   // on the GPU before the turn needs it
+          afterTurn(() => idle(() => PageCurl.warm(bm, $('trans').querySelector(':scope > .row:not(.turning) .sheet.recto'))));
       })
       .catch(() => {});
     asked.set(k, job);
-    while (asked.size > 8) {                    // the oldest go
+    while (asked.size > 24) {                   // the oldest go
       const [old] = asked.keys();
       asked.delete(old); ready.get(old)?.close(); ready.delete(old);
     }
@@ -659,14 +768,42 @@ const Faces = (() => {
     afterTurn(() => idle(() => {
       if (token !== S.token) return;
       const fw = S.lastDir !== -1;               // the way you are going first
+      // (and what lies under this spread's pages: the book as a thing is made of them, book.js; the
+      // server takes them in the same pass as this spread's pages)
       const jobs = [[p(i), 'recto'], [p(i + 1), 'verso'], [p(i), 'verso'], [p(i - 1), 'recto']];
+      want(p(i), 'vbase'); want(p(i), 'rbase');
       for (const [q, side] of fw ? jobs : [jobs[2], jobs[3], jobs[0], jobs[1]]) want(q, side);
+      for (const j of fw ? [i + 1, i - 1] : [i - 1, i + 1]) sizes(j);
     }));
+  }
+  // the type sizes of a unit's translation, as the server's Chrome set them for its pictures (the
+  // same browser at the same pixel ratio: what fitAll would come to), so that turning to it
+  // takes them instead of fitting the page (a tenth of a second and more, the turn waited)
+  function sizes(j) {
+    const p = S.units[j]?.[0];
+    if (p == null || !S.book.pages.includes(p) || PREFS.mode !== 'layout') return;
+    const book = S.book.id, c = cfg(), prefs = JSON.stringify(PREFS), font = localStorage.getItem('zhFont');
+    line = line.then(() => fetch(`api/fit?${new URLSearchParams({ book, p, cfg: c })}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((f) => {
+        if (!f || f.ui !== j || S.book.id !== book || cfg() !== c) return;
+        const key = [book, j, f.k.toFixed(4), prefs, font, f.lens].join('|');
+        if (!FITS.has(key)) FITS.set(key, f.fit);
+      })
+      .catch(() => {});
   }
   // (a page not read yet is asked for without its sizes, and has them by the time it turns: that
   // picture, set by the server's Chrome alike, is the one)
-  const get = (p, side) => ready.get(key(+p, side)) || ready.get(`${cfg()}|${S.book.id}|${+p}|${side}|`) || null;
-  return { ahead, get };
+  const get = (p, side, book) => ready.get(key(+p, side, book)) || ready.get(`${cfg()}|${book || S.book.id}|${+p}|${side}|`) || null;
+  // both faces of a spread, now, for the book being opened at it (book.js): null where not had in time
+  async function need(p, ms, sides = ['verso', 'recto'], book) {
+    for (const sd of sides) want(p, sd, book);
+    const end = performance.now() + ms, all = () => sides.every((sd) => get(p, sd, book));
+    // (asked again as it goes: the translation fitted meanwhile, its picture is another)
+    while (performance.now() < end && !all()) { await new Promise((r) => setTimeout(r, 50)); for (const sd of sides) want(p, sd, book); }
+    return Object.fromEntries(sides.map((sd) => [sd, get(p, sd, book)]));
+  }
+  return { ahead, get, need, want };
 })();
 
 async function openUnit(i, sid, keepScroll) {
@@ -677,7 +814,12 @@ async function openUnit(i, sid, keepScroll) {
   S.rects = new Map(); S.zh = new Map(); S.boxes = new Map(); S.sheets = new Map(); S.placed = [];
   S.sent = new Map(); S.order = []; S.rot = new Map();
   const unit = S.units[i], avail = new Set(S.book.pages);
-  const datas = await Promise.all(unit.map((p) => (avail.has(p) ? fetchPage(p) : null)));
+  // laid out again where it is (the drawer, a new size): the pages as they are, not asked for again
+  // (that took a moment, in which the old pages stood squeezed into their new room)
+  const dkey = `${S.book.id}|${unit.join(',')}`;
+  const datas = keepScroll && S.lastDatas?.key === dkey ? S.lastDatas.datas
+    : await Promise.all(unit.map((p) => (avail.has(p) ? fetchPage(p) : null)));
+  S.lastDatas = { key: dkey, datas };
   if (token !== S.token) return;
   if (isBook()) { await loadLeaves(); if (token !== S.token) return; }   // the leaves' seeds (leafSeed)
   const ref = datas.find(Boolean);
@@ -1508,9 +1650,9 @@ async function setHant(on) {
     try { await loadHant(); } catch (e) { $('hant').disabled = false; return; }
     $('hant').disabled = false;
   }
-  PREFS.hant = on; savePrefs(); applyChrome();
-  document.documentElement.lang = on ? 'zh-HK' : 'zh-CN';
-  if (S.book) rerender();
+  PREFS.hant = on; savePrefs();
+  const look = () => { applyChrome(); document.documentElement.lang = on ? 'zh-HK' : 'zh-CN'; };
+  if (S.book) rerender(look); else look();
 }
 
 // ---------------------------------------------------------------- Chinese font
@@ -1626,5 +1768,33 @@ window.faceRender = async (book, page, fit) => {
   };
   return { verso: at('#pagebox > .row .sheet.verso:not(.blank)'), recto: at('#trans > .row .sheet.recto:not(.blank)') };
 };
+
+// ... and what lies under each of the two pages: the stack of pages at its side (seen from above,
+// a bevel of paper edges) and the pages beneath it, showing where its worn edge is chipped, without
+// the page itself: the book as a thing (book.js) is made of these, the page laid over them
+window.faceBases = async () => {
+  document.body.classList.add('face-base');
+  await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+  return { vbase: baseRect('l'), rbase: baseRect('r') };
+};
+window.faceBasesDone = () => { document.body.classList.remove('face-base'); return 1; };
+// the box round a side's page and its stack, on whole device pixels (as the reader works it out too)
+function baseRect(side) {
+  const row = document.querySelector(side === 'l' ? '#pagebox > .row:not(.turning)' : '#trans > .row:not(.turning)');
+  const sh = row?.querySelector(side === 'l' ? '.sheet.verso:not(.blank)' : '.sheet.recto:not(.blank)');
+  if (!sh) return null;
+  const rs = [sh.getBoundingClientRect()];
+  const svg = row.querySelector(':scope > .edges > svg');
+  if (svg) rs.push(svg.getBoundingClientRect());
+  const dpr = devicePixelRatio, lo = (v) => Math.floor(v * dpr) / dpr, hi = (v) => Math.ceil(v * dpr) / dpr;
+  const x0 = lo(Math.min(...rs.map((r) => r.left))), y0 = lo(Math.min(...rs.map((r) => r.top)));
+  const x1 = hi(Math.max(...rs.map((r) => r.right))), y1 = hi(Math.max(...rs.map((r) => r.bottom)));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+window.baseRect = baseRect;
+
+// ... and the sizes its translation was set in, for the reader to take (faces.py, FACES.fit)
+window.faceFits = () => ({ pages: S.units[S.ui], ui: S.ui, k: S.k, lens: S.placed.map((q) => q.el.textContent.length).join(','),
+  fit: S.placed.map((q) => [q.el.style.cssText, q.el.className]) });
 
 init().then(() => { window.faceReady = true; });

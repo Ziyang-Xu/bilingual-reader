@@ -17,6 +17,8 @@ API (all JSON):
   GET    /data/<book>/book/<file>            an EPUB's files, read from the .epub itself (nothing unpacked)
   GET    /api/face?book=..&p=..&side=verso|recto&cfg=..[&fit=..]   a sheet as the reader draws it (PNG), for the page
                                              turn (faces.py); fit: the reader's own type sizes for the translation
+  GET    /api/fit?book=..&p=..&cfg=..        the type sizes of that page's translation, set as the reader sets
+                                             them (faces.py): taken instead of fitting the page as it turns
   GET    /api/library                        the library folder as a tree of books with translation progress,
                                              the running translation and the model service state
 
@@ -525,6 +527,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not data:
                 return self.send_json({"error": "no such page"}, 404)
             return self.send_bytes(data, "image/png")
+        if u.path == "/api/fit":
+            # the type sizes of a page's translation as set for its picture (faces.py)
+            try:
+                from faces import FACES
+                data = FACES.fit(PORT, json.loads(q.get("cfg", "{}")), q.get("book", ""), int(q.get("p", 0)))
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 503)
+            return self.send_json(data) if data else self.send_json({"error": "no such page"}, 404)
         if u.path == "/api/search":
             return self.send_json(INDEX.search(q.get("q", ""), q.get("book") or None, int(q.get("limit", 300))))
         if u.path == "/api/leaves":

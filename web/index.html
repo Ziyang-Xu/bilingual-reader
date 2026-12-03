@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>双语对照阅读</title>
-<link rel="stylesheet" href="style.css?v=1796313956">
+<link rel="stylesheet" href="style.css?v=1796331504">
 </head>
 <body class="theme-light">
 <svg width="0" height="0" style="position:absolute">
@@ -14,6 +14,11 @@
   <symbol id="i-lr" viewBox="0 0 24 24"><rect x="1.5" y="6" width="4.6" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="6.6" y="6" width="4.6" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="12.8" y="6" width="4.6" height="12" rx="1" fill="currentColor" opacity=".35"/><rect x="17.9" y="6" width="4.6" height="12" rx="1" fill="currentColor" opacity=".35"/></symbol>
   <symbol id="i-tb" viewBox="0 0 24 24"><rect x="4" y="2.5" width="7.6" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="12.4" y="2.5" width="7.6" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="12.7" width="7.6" height="9" rx="1" fill="currentColor" opacity=".35"/><rect x="12.4" y="12.7" width="7.6" height="9" rx="1" fill="currentColor" opacity=".35"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.3M12 19.2v2.3M2.5 12h2.3M19.2 12h2.3M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-lamp" viewBox="0 0 24 24"><path d="M8.5 3.5h7l3 7h-13zM12 10.5v8M8 20.5h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><path d="M7 13.5l-1.5 2.5M17 13.5l1.5 2.5M12 13.2v0" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".6"/></symbol>
+  <symbol id="i-dark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></symbol>
+  <symbol id="i-pool" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.5 2.5"/><ellipse cx="12" cy="12" rx="4" ry="2.7" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-oval" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-warm" viewBox="0 0 24 24"><path d="M12 3c3 4 5 6.5 5 10a5 5 0 0 1-10 0c0-3.5 2-6 5-10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   <symbol id="i-dim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -110,6 +115,23 @@
       <button data-v="dim" title="深色 · 页面调暗（插图颜色不变）"><svg><use href="#i-dim"/></svg></button>
       <button data-v="invert" title="深色 · 页面反色（白纸变黑纸）"><svg><use href="#i-moon"/></svg></button>
     </div>
+    <span class="popwrap">
+      <button id="lampBtn" class="icon toggle" title="台灯：画面外一盏灯照亮书页（翻开书时）"><svg><use href="#i-lamp"/></svg></button>
+      <div id="lampPop" class="pop mini" hidden>
+        <label class="chk2" title="开灯"><span class="lh"><svg><use href="#i-lamp"/></svg><span class="muted">开灯</span></span>
+          <input id="lampOn" type="checkbox"></label>
+        <label title="暗处的深浅"><span class="lh"><svg><use href="#i-dark"/></svg><span id="lampDarkV" class="muted"></span></span>
+          <input id="lampDark" type="range" min="0" max="0.8" step="0.02"></label>
+        <label title="光圈大小"><span class="lh"><svg><use href="#i-pool"/></svg><span id="lampSizeV" class="muted"></span></span>
+          <input id="lampSize" type="range" min="0.35" max="1.6" step="0.01"></label>
+        <label title="光圈扁圆：横向拉长"><span class="lh"><svg><use href="#i-oval"/></svg><span id="lampOvalV" class="muted"></span></span>
+          <input id="lampOval" type="range" min="1" max="2.2" step="0.02"></label>
+        <label title="暖光"><span class="lh"><svg><use href="#i-warm"/></svg><span id="lampWarmV" class="muted"></span></span>
+          <input id="lampWarm" type="range" min="0" max="1" step="0.02"></label>
+        <div class="muted lamp-hint">拖动书页上的光点移动灯光，双击复位</div>
+        <button id="lampReset" class="icon" title="恢复默认"><svg><use href="#i-reset"/></svg></button>
+      </div>
+    </span>
     <button id="barPin" class="icon toggle" title="固定顶部栏（不自动隐藏）"><svg><use href="#i-pin"/></svg></button>
     <button id="full" class="icon" title="全屏（F）"><svg><use href="#i-full"/></svg></button>
     <button id="help" class="icon" title="帮助"><svg><use href="#i-help"/></svg></button>
@@ -132,6 +154,7 @@
     <span class="li"><svg><use href="#i-toc"/></svg></span><span>目录</span><span class="k"><kbd>T</kbd></span>
     <span class="li"><svg><use href="#i-mark"/></svg></span><span>书签</span><span class="k"><kbd>B</kbd></span>
     <span class="li"><svg><use href="#i-sun"/></svg><svg><use href="#i-dim"/></svg><svg><use href="#i-moon"/></svg></span><span>浅色 · 调暗 · 反色</span><span class="k"><kbd>D</kbd></span>
+    <span class="li"><svg><use href="#i-lamp"/></svg></span><span>台灯：开关、暗处、光圈大小与扁圆、暖光 · 拖动光点移动灯光</span><span class="k"></span>
     <span class="li"><svg><use href="#i-pin"/></svg></span><span>固定顶部栏（否则移到屏幕顶端出现）</span><span class="k"></span>
     <span class="li"><svg><use href="#i-full"/></svg></span><span>全屏</span><span class="k"><kbd>F</kbd></span>
   </div>
@@ -181,9 +204,12 @@
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="parchment.js?v=1796313956"></script>
-<script src="pagecurl.js?v=1796313956"></script>
-<script src="features.js?v=1796313956"></script>
-<script src="app.js?v=1796313956"></script>
+<script src="parchment.js?v=1796331504"></script>
+<script src="lamp.js?v=1796331504"></script>
+<script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
+<script type="module" src="book.js?v=1796331504"></script>
+<script src="pagecurl.js?v=1796331504"></script>
+<script src="features.js?v=1796331504"></script>
+<script src="app.js?v=1796331504"></script>
 </body>
 </html>
