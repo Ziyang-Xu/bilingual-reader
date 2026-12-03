@@ -142,7 +142,7 @@ body.fit-width #pagebox, body.fit-width:not(.mode-list) #trans { justify-content
 body.layout-tb #right { display: none; }
 body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
 .row { display: flex; gap: 6px; justify-content: center; margin: 0 auto; }
-.row + .row { margin-top: 6px; }
+.row:not(.turning) + .row:not(.turning) { margin-top: 6px; }   /* (a leaf still turning away is out of the flow) */
 
 /* page-sized sheets: identical sizes on both sides */
 .sheet { position: relative; overflow: hidden; background: #fff; box-shadow: var(--shadow); border-radius: 2px;
@@ -521,7 +521,7 @@ select:hover { filter: brightness(1.06); box-shadow: 0 0 0 1px #060808, 0 0 5px 
    with a fine fibre tile on top */
 .parch { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; mix-blend-mode: multiply; display: none; }
 body:is(.theme-light, .theme-dim) .parch { display: block; }
-body:is(.theme-light, .theme-dim) .sheet:not(.blank)::before {
+body:is(.theme-light, .theme-dim) .sheet:not(.blank)::before, body:is(.theme-light, .theme-dim) .leaf-under::before {
   content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none; mix-blend-mode: multiply;
   background: url("img/paper.svg") 0 0 / 320px;
   box-shadow: inset 0 0 3px rgba(80,48,12,.5);
@@ -545,11 +545,82 @@ body.theme-light.mode-list #right {
 /* ================================================================ page turn
    The old pages stay on top (absolutely placed, see freezeForTurn) while the new ones render below;
    the outer leaf curls over the spine (pagecurl.js draws the fold, its back and shadows). */
-#pagebox, #trans { position: relative; }
+#pagebox, #trans { position: relative; isolation: isolate; }
 .row.turning { z-index: 20; pointer-events: none; transition: opacity .16s; }
+.row.turning.curling { z-index: 21; }
+.row.turning.beneath { z-index: -1; }        /* turning back: the old page under the one laid on it */
 .row.turning .sheet { transition: none; }
-.curl { position: absolute; z-index: 10; pointer-events: none; transition: opacity .16s; }
-.curl > div { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform, clip-path; }
-.curl-back { filter: var(--sheet-filter); }
+/* every page is a GPU layer of its own from the moment it is shown, rastered while it is read:
+   freezing it for a turn and curling it then only moves that layer. Made at the turn instead, the
+   layer had to be rastered then, and while the GPU was busy translating it showed one blank frame. */
+.row .sheet:not(.blank) { will-change: transform; }
+.curl { position: absolute; z-index: 10; pointer-events: none; }
+.curl > div, .curl-refl > div, .curl-wrap > div, .curl-clip > div { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.curl-clip { inset: 0; overflow: hidden; will-change: auto !important; }
+/* the leaf is card, not tissue: it casts a shadow where it lies over the page, and its cut edges show */
+.curl-refl { width: 0; height: 0; }
+.curl-wrap { overflow: hidden; }
+.curl-under { display: none; background: linear-gradient(180deg, rgba(0,0,0,.42), rgba(0,0,0,.14) 30%, rgba(0,0,0,0)); }
+.curl-back { background: var(--leaf-back, #ecdcb6); filter: var(--sheet-filter);
+  box-shadow: inset 0 0 0 1px rgba(110,75,35,.55), inset 0 0 0 2px rgba(255,246,225,.35), inset 0 0 14px rgba(110,75,35,.22); }
+/* across the flap from the fold: the crease, the rounded bend catching the light, then the flat back */
+.curl-sheen { display: none; background: linear-gradient(180deg, rgba(50,30,8,.42) 0, rgba(50,30,8,.16) 3px, rgba(255,250,235,.36) 10px,
+  rgba(255,248,230,.12) 40px, rgba(255,248,230,0) 110px, rgba(255,248,230,0) 55%, rgba(60,36,10,.16) 100%); }
 body:not(.theme-light):not(.theme-dim) .curl-back { --leaf-back: #e9e4da !important; }
 .row.turning:has(.curl.end) { opacity: 0; }
+
+/* ================================================================ the open book (single page, both sides)
+   Original on the left, translation on the right, meeting at the spine; the stack of pages shows at
+   either side, thicker on the left the further you have read (app.js, edgeWidths). */
+main { position: relative; }
+body.book #left { padding-right: 0; scrollbar-width: none; }
+body.book #left::-webkit-scrollbar { display: none; }
+body.book #right { padding-left: 0; border-left: 0; box-shadow: none; }
+body.book #pagebox > .row { justify-content: flex-end; gap: 0; margin: 0 0 0 auto; }
+body.book #trans > .row { justify-content: flex-start; gap: 0; margin: 0 auto 0 0; }
+body.book .row .sheet:not(.blank) { border-radius: 0; }
+/* the spine: each page darkens and dips into the gutter */
+.sheet.verso::after, .sheet.recto::after { content: ''; position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.sheet.verso::after { background: linear-gradient(270deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
+  linear-gradient(270deg, rgba(0,0,0,0) 70px, rgba(255,250,236,.10) 110px, rgba(0,0,0,0) 160px); }
+.sheet.recto::after { background: linear-gradient(90deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
+  linear-gradient(90deg, rgba(0,0,0,0) 70px, rgba(255,250,236,.10) 110px, rgba(0,0,0,0) 160px); }
+/* no shadow of its own on a page of the book: one shadow lies under the whole book (#bookShadow) */
+body.book .sheet:not(.blank) { box-shadow: none; }
+body.book main { isolation: isolate; }
+#bookShadow { position: absolute; z-index: 0; pointer-events: none; border-radius: 3px;
+  box-shadow: 0 16px 36px rgba(0,0,0,.6), 0 4px 10px rgba(0,0,0,.45); }
+body:not(.book) #bookShadow { display: none; }
+/* the stack of pages under each side (app.js, pageEdges): a bevel of paper edges below the page */
+.edges { flex: none; align-self: stretch; position: relative; filter: var(--sheet-filter);
+  --edge-paper: #eadcb9; --edge-shade: #c9b289; --edge-line: #8f7650; }
+.edges svg { position: absolute; top: 0; overflow: visible; pointer-events: none; z-index: 0;
+}
+body.book .row .sheet { z-index: 3; }
+/* turning: the old page the leaf comes down on lies over the new page's stack (whose pages beneath
+   cover the whole page) and the pages beneath it (.leaf-under, z 1), under the leaf's back */
+body.book .row.turning.beneath { z-index: 2; }
+body.book .row .sheet:not(.blank) { mask-size: 100% 100%; mask-repeat: no-repeat; }
+body:not(.theme-light):not(.theme-dim) .edges { --edge-paper: #ebe6dc; --edge-shade: #c8c0b2; --edge-line: #8d8577; }
+/* one scroller for both pages in the book, so a leaf can turn over the spine into the other side */
+body.book main { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+body.book .pane { overflow: visible; }
+.pane.lifted { z-index: 2; }
+/* the page above another during a turn is not quite opaque: the browser draws the one beneath ahead */
+.row.turning { opacity: .999; }
+/* a leaf turning in the book darkens as it tilts away from the light (pagecurl.js, book) */
+.leaf-shade { position: absolute; inset: 0; z-index: 8; pointer-events: none; background: rgb(28, 18, 6); opacity: 0; will-change: opacity; }
+/* turning: the leaf's own pages beneath (.under) go at once: the new page shows there as it rises */
+body.book .row.curling:not(.beneath) > .edges .under { display: none; }
+/* a page beneath the page (app.js, pagesUnder): its parchment as the sheet's, its worn outline */
+.leaf-under { position: absolute; top: 0; z-index: 1; overflow: hidden; background: #fff; pointer-events: none;
+  mask-size: 100% 100%; mask-repeat: no-repeat; }
+/* a new page's stack while the old page still lies over it (app.js, openUnit) */
+/* (the paper under the page itself stays: the old leaf's worn edge shows it as it rises) */
+body.book .edges.wait > svg > :not(polygon.under) { opacity: 0; }
+
+/* the leaf in WebGL (pagecurl.js): over both pages while it turns */
+.leaf-gl { position: fixed; z-index: 30; pointer-events: none; }
+/* face mode (faces.py): only the sheets, on nothing */
+html:has(body.face), body.face, body.face main, body.face .pane, body.face #pagebox, body.face #trans { background: none !important; box-shadow: none !important; }
+body.face .toolbar, body.face .edges, body.face #bookShadow, body.face .leaf-under, body.face #drawer, body.face #notePop { display: none !important; }

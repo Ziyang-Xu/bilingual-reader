@@ -11,6 +11,11 @@ API (all JSON):
   PUT    /api/notes/<id>                     update  {text, tags}
   DELETE /api/notes/<id>
   GET    /api/state, PUT /api/state          reading progress + bookmarks {progress:{book:page}, bookmarks:[...]}
+  GET    /api/page?book=..&p=..&w=..[&bg=1]  a PDF page as JPEG, rendered from the book itself at the width
+                                             the screen needs (bg=1: with its text painted over, under the
+                                             translation); kept in memory for a while, never on disk
+  GET    /data/<book>/book/<file>            an EPUB's files, read from the .epub itself (nothing unpacked)
+  GET    /api/face?book=..&p=..&side=verso|recto&cfg=..   a sheet as the reader draws it (PNG), for the page turn (faces.py)
   GET    /api/library                        the library folder as a tree of books with translation progress,
                                              the running translation and the model service state
 
@@ -20,6 +25,7 @@ import glob
 import http.server
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -27,6 +33,8 @@ import sys
 import threading
 import time
 import uuid
+import zipfile
+from collections import OrderedDict
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -35,6 +43,7 @@ WEB = os.path.join(HERE, "web")
 DATA = os.path.join(WEB, "data")
 NOTES_DIR = os.path.join(HERE, "notes")
 NOTES = os.path.join(NOTES_DIR, "notes.json")
+READING = os.path.join(HERE, "cache", "reading.json")   # heartbeat of the reader in use
 STATE = os.path.join(NOTES_DIR, "state.json")
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 LOCK = threading.Lock()
@@ -63,6 +72,128 @@ def write_json(path, obj):
 
 def books():
     return read_json(os.path.join(DATA, "books.json"), [])
+
+
+def source_of(book_id):
+    """The book file itself (PDF or EPUB), if it is still where books.json says."""
+    b = next((b for b in books() if b.get("id") == book_id), None)
+    src = b and b.get("source")
+    return src if src and os.path.exists(src) else None
+
+
+# ---------------------------------------------------------------- books read in place
+# Nothing derived from a book is kept on disk but its text: PDF pages are rendered when they are
+# shown, at the size the screen needs, and an EPUB's pages are read out of the .epub.
+_ZIPS = {}
+
+
+def epub_zip(book_id):
+    src = source_of(book_id)
+    if not src or not src.lower().endswith(".epub"):
+        return None
+    with LOCK:
+        z = _ZIPS.get(book_id)
+        if z is None or z[0] != src:
+            z = _ZIPS[book_id] = (src, zipfile.ZipFile(src))
+        return z[1]
+
+
+class PageImages:
+    """JPEGs of PDF pages, rendered with pdftoppm (about 0.1 s a page), the last few in memory."""
+    MAX_BYTES = 150 << 20
+
+    def __init__(self):
+        self.cache, self.size, self.lock = OrderedDict(), 0, threading.Lock()
+
+    def get(self, book_id, p, w, bg):
+        key = (book_id, p, w, bg)
+        with self.lock:
+            if key in self.cache:
+                self.cache.move_to_end(key)
+                return self.cache[key]
+        data = self.render(book_id, p, w, bg)
+        if data:
+            with self.lock:
+                self.cache[key] = data
+                self.size += len(data)
+                while self.size > self.MAX_BYTES:
+                    self.size -= len(self.cache.popitem(last=False)[1])
+        return data
+
+    def render(self, book_id, p, w, bg):
+        src = source_of(book_id)
+        stored = os.path.join(DATA, book_id, "p%03d%s.jpg" % (p, "_bg" if bg else ""))
+        if not src or not src.lower().endswith(".pdf"):
+            return open(stored, "rb").read() if os.path.exists(stored) else None
+        tmp = os.path.join(HERE, "cache", "tmp")
+        os.makedirs(tmp, exist_ok=True)
+        base = os.path.join(tmp, "%s-%d-%d-%d" % (book_id, p, w, threading.get_ident()))
+        try:
+            subprocess.run(["pdftoppm", "-f", str(p), "-l", str(p), "-scale-to-x", str(w), "-scale-to-y", "-1",
+                            "-jpeg", "-jpegopt", "quality=88", "-singlefile", src, base],
+                           check=True, capture_output=True, timeout=60)
+            out = base + ".jpg"
+            if bg:
+                # the text lines painted over with the paper around them (build.erase_text)
+                d = read_json(os.path.join(DATA, book_id, "p%03d.json" % p), {})
+                boxes = d.get("boxes") or [[x, y, x + w_, y + h_] for para in d.get("paras", [])
+                                           for s_ in para for x, y, w_, h_ in s_.get("rects", [])]
+                build_module().erase_text(out, base + "_bg.jpg", boxes, 1, 1)
+                out = base + "_bg.jpg"
+            return open(out, "rb").read()
+        except (OSError, subprocess.SubprocessError):
+            return open(stored, "rb").read() if os.path.exists(stored) else None
+        finally:
+            for f in (base + ".jpg", base + "_bg.jpg", base + "_bg.jpg.tmp.jpg"):
+                if os.path.exists(f):
+                    os.remove(f)
+
+
+PAGES = PageImages()
+
+
+# ---------------------------------------------------------------- the stack of pages
+# Each page's parchment is grown from a hash of its text (web/parchment.js, seedOf); the reader
+# shows the book's stacks of pages with each page's own edge. The hashes of a whole book, worked
+# out once (and again only when a page was rebuilt), exactly as the browser does: FNV-1a over the
+# UTF-16 code units of the page number and its English text (the first ~3000 units).
+_LEAVES = {}
+
+
+def fnv1a_utf16(text):
+    h = 0x811c9dc5
+    data = text.encode("utf-16-le")
+    for i in range(0, len(data), 2):
+        h ^= data[i] | (data[i + 1] << 8)
+        h = (h * 0x01000193) & 0xffffffff
+    return h
+
+
+def page_hash(p, d):
+    s, n = str(p), len(str(p))
+    for para in (d or {}).get("paras", []):
+        for x in para:
+            en = x.get("en") or ""
+            s += en
+            n += len(en.encode("utf-16-le")) // 2
+            if n > 3000:
+                break
+    return fnv1a_utf16(s)
+
+
+def leaf_hashes(book_id):
+    b = next((b for b in books() if b.get("id") == book_id), None)
+    if not b:
+        return []
+    n = b.get("total") or max(b.get("pages") or [0])
+    d = os.path.join(DATA, book_id)
+    stamp = max((os.path.getmtime(os.path.join(d, f)) for f in os.listdir(d) if f.endswith(".json")), default=0) if os.path.isdir(d) else 0
+    hit = _LEAVES.get(book_id)
+    if hit and hit[0] == (n, stamp):
+        return hit[1]
+    out = [page_hash(p, read_json(os.path.join(d, "p%03d.json" % p), None)) for p in range(1, n + 1)]
+    _LEAVES[book_id] = ((n, stamp), out)
+    return out
 
 
 # ---------------------------------------------------------------- search
@@ -246,21 +377,37 @@ TOC_CACHE = {}
 
 
 def epub_toc(book_id):
+    z = epub_zip(book_id)
+    if z is None:
+        return epub_toc_unpacked(book_id)
+    try:
+        opf_path = ET.fromstring(z.read("META-INF/container.xml")).find(".//{*}rootfile").get("full-path")
+        tree = ET.ElementTree(ET.fromstring(z.read(opf_path)))
+    except (KeyError, ET.ParseError, AttributeError):
+        return []
+    read = lambda n: z.read(n).decode("utf-8", "replace")
+    return toc_from_opf(tree, posixpath.dirname(opf_path), read, posixpath)
+
+
+def epub_toc_unpacked(book_id):
     root = os.path.join(DATA, book_id, "book")
     opf = glob.glob(os.path.join(root, "**", "*.opf"), recursive=True)
     if not opf:
         return []
-    tree = ET.parse(opf[0])
-    base = os.path.dirname(opf[0])
+    read = lambda n: open(n, encoding="utf-8", errors="replace").read()
+    return toc_from_opf(ET.parse(opf[0]), os.path.dirname(opf[0]), read, os.path)
+
+
+def toc_from_opf(tree, base, read, path_mod):
     man = {i.get("id"): i for i in tree.find("{*}manifest")}
     # page numbers = 1-based spine positions, exactly as build.py counts them
-    spine = [os.path.normpath(os.path.join(base, man[r.get("idref")].get("href"))) for r in tree.find("{*}spine")]
+    spine = [path_mod.normpath(path_mod.join(base, man[r.get("idref")].get("href"))) for r in tree.find("{*}spine")]
     page_of = {p: i + 1 for i, p in enumerate(spine)}
     nav = next((i for i in man.values() if "nav" in (i.get("properties") or "")), None)
     if nav is None:
         return []
-    nav_path = os.path.normpath(os.path.join(base, nav.get("href")))
-    html = open(nav_path, encoding="utf-8", errors="replace").read()
+    nav_path = path_mod.normpath(path_mod.join(base, nav.get("href")))
+    html = read(nav_path)
     body = html[html.find("<nav"):html.find("</nav>")] if "<nav" in html else html
     out, level = [], 0
     for m in re.finditer(r"<(/?)ol\b|<a\b[^>]*href=\"([^\"#]*)[^\"]*\"[^>]*>(.*?)</a>", body, re.S):
@@ -274,7 +421,7 @@ def epub_toc(book_id):
         href, label = m.group(2), m.group(3)
         if href is None:
             continue
-        path = os.path.normpath(os.path.join(os.path.dirname(nav_path), unquote(href)))
+        path = path_mod.normpath(path_mod.join(path_mod.dirname(nav_path), unquote(href)))
         title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", label)).strip()
         if title and path in page_of:
             out.append({"title": title, "page": page_of[path], "level": max(0, level - 1)})
@@ -317,10 +464,6 @@ def toc(book_id):
 
 # ---------------------------------------------------------------- HTTP
 class Handler(http.server.SimpleHTTPRequestHandler):
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")
-        super().end_headers()
-
     def log_message(self, *args):
         pass
 
@@ -336,13 +479,54 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def end_headers(self):
+        if not getattr(self, "cached", False):
+            self.send_header("Cache-Control", "no-cache")
+        http.server.BaseHTTPRequestHandler.end_headers(self)
+
+    def send_bytes(self, data, ctype, cache=False):
+        self.cached = cache
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        if cache:
+            self.send_header("Cache-Control", "max-age=604800")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
+        self.cached = False
         u = urlparse(self.path)
+        m = re.fullmatch(r"/data/([\w.-]+)/book/(.+)", u.path)
+        if m and not os.path.exists(os.path.join(DATA, m.group(1), "book")):
+            return self.epub_file(m.group(1), unquote(m.group(2)))
         if not u.path.startswith("/api/"):
             return super().do_GET()
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/api/page":
+            try:
+                p, w = int(q.get("p", 0)), min(4000, max(300, int(q.get("w", 1400))))
+            except ValueError:
+                return self.send_json({"error": "bad page"}, 400)
+            data = PAGES.get(q.get("book", ""), p, w, q.get("bg") == "1")
+            if not data:
+                return self.send_json({"error": "no such page"}, 404)
+            return self.send_bytes(data, "image/jpeg", cache=True)
+        if u.path == "/api/face":
+            # a picture of one sheet, for the page turn (faces.py)
+            try:
+                from faces import FACES
+                cfg = json.loads(q.get("cfg", "{}"))
+                data = FACES.get(PORT, cfg, q.get("book", ""), int(q.get("p", 0)), q.get("side", "verso"))
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 503)
+            if not data:
+                return self.send_json({"error": "no such page"}, 404)
+            return self.send_bytes(data, "image/png")
         if u.path == "/api/search":
             return self.send_json(INDEX.search(q.get("q", ""), q.get("book") or None, int(q.get("limit", 300))))
+        if u.path == "/api/leaves":
+            return self.send_json(leaf_hashes(q.get("book", "")))
         if u.path == "/api/toc":
             return self.send_json(toc(q.get("book", "")))
         if u.path == "/api/notes":
@@ -354,7 +538,47 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json(library())
         self.send_json({"error": "not found"}, 404)
 
+    def epub_file(self, book_id, name):
+        z = epub_zip(book_id)
+        name = posixpath.normpath(name)
+        if z is None or name.startswith(("/", "..")):
+            return self.send_json({"error": "not found"}, 404)
+        try:
+            data = z.read(name)
+        except KeyError:
+            return self.send_json({"error": "not found"}, 404)
+        ctype = self.guess_type(name)
+        if name.endswith((".xhtml", ".html", ".css")):
+            ctype += "; charset=utf-8"
+        self.send_bytes(data, ctype, cache=True)
+
     def do_POST(self):
+        if urlparse(self.path).path == "/api/hold":
+            # a page is being turned: the translator pauses a moment (app/model_service.py, hold)
+            # {"s": seconds}: from now, as long as the turn needs
+            try:
+                secs = float(self.body_json().get("s", 1.4))
+            except (ValueError, AttributeError):
+                secs = 1.4
+            def hold():
+                try:
+                    import urllib.request
+                    urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8090/service/hold", data=json.dumps({"s": secs}).encode(),
+                                                                  method="POST"), timeout=1).read()
+                except Exception:
+                    pass
+            threading.Thread(target=hold, daemon=True).start()
+            return self.send_json({})
+        if urlparse(self.path).path == "/api/reading":
+            # the reader is in use: the model service yields the GPU (app/model_service.py, Gate)
+            n = self.body_json()
+            now = time.time()
+            r = read_json(READING, {})
+            r["seen"] = now
+            if n.get("input"):
+                r["input"] = now
+            write_json(READING, r)
+            return self.send_json({})
         if urlparse(self.path).path != "/api/notes":
             return self.send_json({"error": "not found"}, 404)
         n = self.body_json()

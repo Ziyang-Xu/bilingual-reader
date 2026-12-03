@@ -44,19 +44,31 @@ const Parchment = (() => {
   }
   const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-  function paint(seed, aspect) {
+  // spine: 'l' or 'r', the side bound in the book (null: a loose sheet). A bound edge is kept
+  // clean: hands and damp get at a book from outside, so stains, spots and worn, darkened edges
+  // are on the outer sides and thin out towards the spine.
+  // A leaf of a bound book is one sheet: what is on its front is on its back, mirrored (a stain
+  // soaks through, a chip is out of both faces). Bound on the right = the sheet bound on the left,
+  // seen from behind.
+  function flipped(src) {
+    const cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height;
+    const ctx = cv.getContext('2d');
+    ctx.translate(src.width, 0); ctx.scale(-1, 1); ctx.drawImage(src, 0, 0);
+    return cv;
+  }
+  function paint(seed, aspect, spine = null) {
+    if (spine === 'r') return flipped(paint(seed, aspect, 'l'));
     const H = Math.round(W * aspect), r = rng(seed);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d');
+    const main = cv.getContext('2d');
+    // the dirt (stains, foxing, fold) on a sheet of its own, white where clean, multiplied on at
+    // the end, washed out near the spine
+    const dirt = document.createElement('canvas'); dirt.width = W; dirt.height = H;
+    const ctx = dirt.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
 
     // ---- character of this sheet
-    const age = r();                                         // 0 fresh … 1 very old
-    const hue = 38 + r() * 12, sat = 30 + r() * 22, lig = 94.5 - age * 4 - r() * 2.5;
-    const base = hsl(hue, sat, lig);
-    const brown = [.50 + r() * .1, .33 + r() * .06, .16 + r() * .06];   // the colour things darken toward
-    const toneAmp = .10 + .32 * age * r() + .06;
-    const toneScale = 2 + r() * 4;
-    const edgeW = .035 + r() * .07, edgeDark = .25 + .55 * age, edgeRough = .5 + r() * 1.2;
+    const { age, base, brown, toneAmp, toneScale, edgeW, edgeDark, edgeRough } = character(r);
     const vig = .08 + .25 * r() * (.4 + age);
     const corners = [r(), r(), r(), r()].map((v) => (v > .55 ? (v - .55) * 2.2 * (.4 + age) : 0));
     const grainDir = r() < .5;                               // streaky fibres run across or down
@@ -74,7 +86,7 @@ const Parchment = (() => {
         const st = grainDir ? nStreak(u * 6, v * 70) : nStreak(u * 70, v * 6);
         dark += .018 * st;
         // distance to the nearest edge, made ragged by noise
-        let d = Math.min(x, W - 1 - x, y, H - 1 - y) / W;
+        let d = Math.min(spine === 'l' ? 1e9 : x, spine === 'r' ? 1e9 : W - 1 - x, y, H - 1 - y) / W;
         if (d < edgeW * (1 + edgeRough)) {                  // only near the edges
           d += (fbm(nEdge, u * 9, v * 9, 3) - .5) * edgeW * edgeRough;
           const e = 1 - smooth(0, edgeW, d);
@@ -82,7 +94,7 @@ const Parchment = (() => {
         }
         // rubbed corners
         if (x < cr || x > W - cr) for (let k = 0; k < 4; k++) {
-          if (!corners[k]) continue;
+          if (!corners[k] || (k & 1 ? spine === 'r' : spine === 'l')) continue;
           const c = Math.hypot(k & 1 ? W - x : x, k & 2 ? H - y : y);
           if (c < cr) dark += corners[k] * .35 * (1 - c / cr) ** 2;
         }
@@ -97,7 +109,7 @@ const Parchment = (() => {
         px[i + 3] = 255;
       }
     }
-    ctx.putImageData(img, 0, 0);
+    main.putImageData(img, 0, 0);
     ctx.globalCompositeOperation = 'multiply';
     ctx.globalAlpha = STRENGTH;
     const rgba = (a, k = 1) => `rgba(${Math.round(255 * brown[0] * k)},${Math.round(255 * brown[1] * k)},${Math.round(255 * brown[2] * k)},${a})`;
@@ -146,7 +158,83 @@ const Parchment = (() => {
       const gap = W * (.07 + r() * .03);
       for (let x = r() * gap; x < W; x += gap) ctx.fillRect(x, 0, .9, H);
     }
+    if (spine) {                                             // clean towards the spine
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      const sx = spine === 'l' ? 0 : W, g = ctx.createLinearGradient(sx, 0, spine === 'l' ? W * .42 : W * .58, 0);
+      g.addColorStop(0, 'rgba(255,255,255,.96)'); g.addColorStop(.35, 'rgba(255,255,255,.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+    main.globalCompositeOperation = 'multiply';
+    main.drawImage(dirt, 0, 0);
     return cv;
+  }
+
+  // the first draws of a sheet's generator: how old it is, its tint, and its edges (shared by
+  // paint, the worn outline (mask) and the colour of its edge in the stack of pages (edgeColor))
+  function character(r) {
+    const age = r();                                         // 0 fresh … 1 very old
+    const hue = 38 + r() * 12, sat = 30 + r() * 22, lig = 94.5 - age * 4 - r() * 2.5;
+    const base = hsl(hue, sat, lig);
+    const brown = [.50 + r() * .1, .33 + r() * .06, .16 + r() * .06];   // the colour things darken toward
+    const toneAmp = .10 + .32 * age * r() + .06;
+    const toneScale = 2 + r() * 4;
+    const edgeW = .035 + r() * .07, edgeDark = .25 + .55 * age, edgeRough = .5 + r() * 1.2;
+    return { age, base, brown, toneAmp, toneScale, edgeW, edgeDark, edgeRough };
+  }
+
+  // the colour of the sheet's edge, as it shows in the stack of pages: its tint darkened as its
+  // worn edge is, [r, g, b] 0..255, and how worn it is (0..1)
+  function edgeColor(seed) {
+    const c = character(rng(seed)), dark = Math.min(.8, (c.edgeDark * 1.15 + .3 * c.age + .12) * STRENGTH * 1.15);   // (as dark as its outermost rim)
+    return { rgb: c.base.map((v, i) => Math.round(255 * v * (1 - dark * (1 - c.brown[i])))), wear: c.age * (.5 + .5 * Math.min(1, c.edgeRough / 1.7)) };
+  }
+
+  // The sheet's worn outline, as an alpha mask: its outer edges frayed a little and uneven, its
+  // corners rounded or chipped, the older the sheet the more. The edge at the spine (`spine`:
+  // 'l' or 'r') is bound and stays straight. A data URL, cached.
+  const masks = new Map();
+  function mask(seed, aspect, spine) {
+    const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
+    if (masks.has(key)) return masks.get(key);
+    // bound on the right: the back of the sheet bound on the left (paint, flipped)
+    const url = maskCanvas(seed, aspect, spine === 'r' ? 'l' : spine, spine === 'r').toDataURL('image/png');
+    masks.set(key, url);
+    if (masks.size > 60) masks.delete(masks.keys().next().value);
+    return url;
+  }
+  function maskCanvas(seed, aspect, spine, mirror = false) {
+    const MW = 480, MH = Math.round(MW * aspect), r = rng(seed ^ 0x5bd1e995);
+    const c = character(rng(seed)), wear = .6 + c.age * 1.5;            // in px of the mask (~1.5 px on screen)
+    const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(MW, MH), px = img.data;
+    const nEdge = lattice(r, 64), nFine = lattice(r, 256);
+    // corners: a radius each, and now and then a chip out of one (outer corners only)
+    const outer = spine === 'l' ? [1, 2] : [0, 3];                     // 0 tl, 1 tr, 2 br, 3 bl
+    const rad = [0, 0, 0, 0], chip = [0, 0, 0, 0];
+    for (const k of outer) { rad[k] = 4 + r() * (6 + 14 * c.age); chip[k] = r() < .25 + .3 * c.age ? 3 + r() * 9 * (.5 + c.age) : 0; }
+    const band = 10 + wear * 4;
+    for (let y = 0; y < MH; y++) {
+      for (let x = 0; x < MW; x++) {
+        const dl = spine === 'l' ? 1e9 : x, dr = spine === 'r' ? 1e9 : MW - 1 - x;
+        let d = Math.min(dl, dr, y, MH - 1 - y);
+        const i = (y * MW + x) * 4;
+        px[i] = px[i + 1] = px[i + 2] = 255;
+        if (d > band + 30) { px[i + 3] = 255; continue; }
+        // frayed: the edge wanders a little along its length, and fibres stand out finely
+        const along = (d === y || d === MH - 1 - y) ? x : y;
+        d -= wear * (1.4 * fbm(nEdge, along / 40, d === y ? 1 : d === MH - 1 - y ? 5 : 9, 3) + .8 * nFine(along / 2.2, 3)) - wear * .6;
+        // corners
+        for (const k of outer) {
+          const cx = k === 1 || k === 2 ? MW - 1 : 0, cy = k >= 2 ? MH - 1 : 0;
+          const ax = Math.abs(x - cx), ay = Math.abs(y - cy), R = rad[k];
+          if (ax < R && ay < R) d = Math.min(d, R - Math.hypot(R - ax, R - ay));
+          if (chip[k] && ax + ay < chip[k] * (1 + .3 * nFine(x / 3, y / 3))) d = Math.min(d, (ax + ay - chip[k]) * .7);
+        }
+        px[i + 3] = Math.round(255 * smooth(-.5, 1.2, d));
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return mirror ? flipped(cv) : cv;
   }
 
   function line(ctx, x0, y0, x1, y1) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
@@ -164,20 +252,26 @@ const Parchment = (() => {
     return (hash(s) ^ Math.imul(variant + 1, 0x9e3779b9)) >>> 0;
   }
 
-  // lay the parchment over a sheet
-  function apply(sheet, seed, aspect) {
-    const key = `${seed}:${aspect.toFixed(3)}`;
+  // the painted sheet for a seed and shape (cached)
+  function prepare(seed, aspect, spine = null) {
+    const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
     let src = cache.get(key);
     if (!src) {
-      src = paint(seed, aspect);
+      src = paint(seed, aspect, spine);
       cache.set(key, src);
       if (cache.size > 40) cache.delete(cache.keys().next().value);
     }
+    return src;
+  }
+
+  // lay the parchment over a sheet
+  function apply(sheet, seed, aspect, spine = null) {
+    const src = prepare(seed, aspect, spine);
     const cv = document.createElement('canvas');
     cv.width = src.width; cv.height = src.height; cv.className = 'parch';
     cv.getContext('2d').drawImage(src, 0, 0);
     sheet.append(cv);
   }
 
-  return { seedOf, apply, hash };
+  return { seedOf, apply, prepare, hash, edgeColor, mask };
 })();

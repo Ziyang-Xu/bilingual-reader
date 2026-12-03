@@ -874,6 +874,131 @@ def erase_text(src, dst, boxes, W, H):
     os.replace(tmp, dst)
 
 
+# ---------------------------------------------------------------- OCR (scanned PDFs, macOS Vision)
+OCR_SRC = os.path.join(ROOT, "app", "vision_ocr.swift")
+OCR_BIN = os.path.join(CACHE_DIR, "bin", "vision-ocr")
+OCR_CHUNK = 8           # pages per call (Vision loads its model once per call)
+
+
+def vision_ocr_bin():
+    """Path of the Vision OCR tool, compiled from app/vision_ocr.swift when needed; None if unavailable."""
+    if sys.platform != "darwin" or not os.path.exists(OCR_SRC):
+        return None
+    if not os.path.exists(OCR_BIN) or os.path.getmtime(OCR_BIN) < os.path.getmtime(OCR_SRC):
+        os.makedirs(os.path.dirname(OCR_BIN), exist_ok=True)
+        log("compiling the Vision OCR tool (once)")
+        r = subprocess.run(["swiftc", "-O", OCR_SRC, "-o", OCR_BIN + ".tmp"], capture_output=True, text=True)
+        if r.returncode:
+            log("cannot compile %s: %s" % (OCR_SRC, r.stderr.strip()[-300:]))
+            return None
+        os.replace(OCR_BIN + ".tmp", OCR_BIN)
+    return OCR_BIN
+
+
+def ocr_blocks(lines):
+    """Lines of an OCR'd page -> blocks: lines stacked closely, overlapping, of about the same height."""
+    blocks = []
+    for ln in sorted(lines, key=lambda l: (l["box"][1], l["box"][0])):
+        x0, y0, x1, y1 = ln["box"]
+        h = y1 - y0
+        best = None
+        for b in blocks:
+            lx0, ly0, lx1, ly1 = b[-1]["box"]
+            lh = ly1 - ly0
+            gap = y0 - ly1
+            over = min(x1, lx1) - max(x0, lx0)
+            if -0.4 * h < gap < 0.9 * max(h, lh) and over > 0.4 * min(x1 - x0, lx1 - lx0) \
+                    and max(h, lh) < 1.4 * min(h, lh) and (best is None or gap < best[0]):
+                best = (gap, b)
+        if best:
+            best[1].append(ln)
+        else:
+            blocks.append([ln])
+    return blocks
+
+
+def ocr_order(blocks):
+    """Reading order by recursive XY cuts: columns (a vertical gap no block crosses) left to right,
+    else bands (a horizontal gap) top to bottom. Returns groups of blocks; a group is one flow."""
+    def bb(b):
+        return (min(l["box"][0] for l in b), min(l["box"][1] for l in b),
+                max(l["box"][2] for l in b), max(l["box"][3] for l in b))
+    def cuts(items, lo, hi, gap):
+        """Split items (sorted by lo) wherever the covered interval has a gap of at least `gap`."""
+        items = sorted(items, key=lo)
+        out, end = [[items[0]]], hi(items[0])
+        for it in items[1:]:
+            if lo(it) - end >= gap:
+                out.append([it])
+            else:
+                out[-1].append(it)
+            end = max(end, hi(it))
+        return out
+    def rec(bs):
+        if len(bs) == 1:
+            return [bs]
+        boxes = [(b, bb(b)) for b in bs]
+        cols = cuts(boxes, lambda t: t[1][0], lambda t: t[1][2], 8)
+        if len(cols) > 1:
+            return [g for c in cols for g in rec([t[0] for t in c])]
+        rows = cuts(boxes, lambda t: t[1][1], lambda t: t[1][3], 2)
+        if len(rows) > 1:
+            return [g for r in rows for g in rec([t[0] for t in r])]
+        return [sorted(bs, key=lambda b: bb(b)[1])]
+    if not blocks:
+        return []
+    # running heads and feet (one line at the very top or bottom of the page) are read apart:
+    # heads first, feet last, never inside a column
+    ys = [l["box"][1] for b in blocks for l in b] + [l["box"][3] for b in blocks for l in b]
+    top, bot = min(ys), max(ys)
+    band = 0.06 * (bot - top)
+    head = [b for b in blocks if len(b) == 1 and bb(b)[3] < top + band]
+    foot = [b for b in blocks if len(b) == 1 and bb(b)[1] > bot - band and b not in head]
+    body = [b for b in blocks if b not in head and b not in foot]
+    return ([[b] for b in sorted(head, key=lambda b: bb(b)[0])] + (rec(body) if body else [])
+            + [[b] for b in sorted(foot, key=lambda b: bb(b)[0])])
+
+
+def ocr_runs(page):
+    """Bold words of an OCR'd page, as pdf_runs gives them: words with clearly more ink than the
+    page's text (thicker strokes); a short word goes with the word before it."""
+    words = [w for l in page["lines"] for w in l["words"] if len(w) > 5]
+    inks = sorted(w[5] for w in words if len(w[0]) >= 3)
+    if not inks:
+        return []
+    med = inks[len(inks) // 2] or 1
+    out, prev = [], False
+    for l in page["lines"]:
+        prev = False
+        for w in l["words"]:
+            if len(w) <= 5:
+                continue
+            bold = w[5] > 1.9 * med if len(w[0]) >= 3 else prev
+            if bold:
+                out.append((w[1], w[2], w[3], w[4], True, False))
+            prev = bold
+    return out
+
+
+def ocr_bbox_layout(page):
+    """An OCR'd page in the shape `pdftotext -bbox-layout` gives (so extract() reads both alike)."""
+    out = ['<page width="%.1f" height="%.1f">' % (page["W"], page["H"])]
+    lines = [l for l in page["lines"] if l["words"] and l["conf"] >= 0.3]
+    for flow in ocr_order(ocr_blocks(lines)):
+        out.append("<flow>")
+        for block in flow:
+            out.append("<block>")
+            for ln in block:
+                out.append("<line>" + "".join(
+                    '<word xMin="%.1f" yMin="%.1f" xMax="%.1f" yMax="%.1f">%s</word>'
+                    % (max(0, x0), max(0, y0), x1, y1, html.escape(t, quote=False)) for t, x0, y0, x1, y1, *_ in ln["words"])
+                           + "</line>")
+            out.append("</block>")
+        out.append("</flow>")
+    out.append("</page>")
+    return "\n".join(out)
+
+
 class PdfBook:
     kind = "pdf"
 
@@ -885,6 +1010,25 @@ class PdfBook:
         self.npages = int(m.group(1)) if m else 0
         t = re.search(r"^Title:[ \t]*(.*)$", info, re.M)        # may be empty: don't run into "Subject:"
         self.meta_title = t.group(1).strip() if t else ""
+        self.ocr = False                                         # scanned: text from Vision (use_ocr)
+
+    def use_ocr(self):
+        """Read this book's text with macOS Vision (it has no text layer). False if unavailable."""
+        self.ocr = bool(vision_ocr_bin())
+        return self.ocr
+
+    def ocr_page(self, p):
+        """Vision's lines for page p, cached in cache/ocr/<id>/ (OCR_CHUNK pages per call)."""
+        d = os.path.join(CACHE_DIR, "ocr", self.id)
+        f = os.path.join(d, "p%03d.json" % p)
+        if not os.path.exists(f):
+            os.makedirs(d, exist_ok=True)
+            last = min(self.npages, p + OCR_CHUNK - 1)
+            r = subprocess.run([vision_ocr_bin(), self.path, str(p), str(last)], capture_output=True, text=True, check=True)
+            for line in r.stdout.splitlines():
+                page = json.loads(line)
+                write_json_atomic(os.path.join(d, "p%03d.json" % page["page"]), page)
+        return read_json(f, {"W": 0, "H": 0, "lines": []})
 
     def has_text(self):
         """False for scanned books without a text layer (they need OCR first)."""
@@ -894,11 +1038,14 @@ class PdfBook:
         return len(re.findall(r"[^\W\d_]", txt)) > 50 * last
 
     def extract(self, p):
-        bbox = subprocess.run(["pdftotext", "-f", str(p), "-l", str(p), "-bbox-layout", self.path, "-"],
-                              capture_output=True, text=True, errors="replace", check=True).stdout
+        if self.ocr:
+            bbox = ocr_bbox_layout(self.ocr_page(p))
+        else:
+            bbox = subprocess.run(["pdftotext", "-f", str(p), "-l", str(p), "-bbox-layout", self.path, "-"],
+                                  capture_output=True, text=True, errors="replace", check=True).stdout
         m = re.search(r'<page width="([\d.]+)" height="([\d.]+)"', bbox)
         W, H = float(m.group(1)), float(m.group(2))
-        runs = pdf_runs(self.path, p)
+        runs = ocr_runs(self.ocr_page(p)) if self.ocr else pdf_runs(self.path, p)   # (OCR: bold from ink, no italic)
         paras, cur, prev, boxes, cur_w = [], None, None, [], 0
         for flow, block, lkey, h, words in pdf_lines(bbox):
             boxes.append((min(w[1] for w in words), min(w[2] for w in words),
@@ -912,6 +1059,9 @@ class PdfBook:
                 new = ends_sentence(cur.text) or not first[:1].islower()
             elif not new and block != prev[2] and ends_sentence(cur.text):
                 new = True
+            elif not new and self.ocr and prev[8] and not style_at(runs, (words[0][1] + words[0][3]) / 2,
+                                                                     (words[0][2] + words[0][4]) / 2)[0]:
+                new = True                         # OCR: a line all in bold (a heading), then the text
             elif not new:
                 bold = style_at(runs, (words[0][1] + words[0][3]) / 2, (words[0][2] + words[0][4]) / 2)[0]
                 new = new_para_in_column(cur.text, words[0][1] - prev[4], h, bold != prev[6],
@@ -930,18 +1080,13 @@ class PdfBook:
                 cur.add(t, {"line": lkey, "box": (x0, y0, x1, y1), "b": b, "i": it}, i == 0)
             prev = (flow, h, block, heading, words[0][1], max(w[3] for w in words),
                     style_at(runs, (words[0][1] + words[0][3]) / 2, (words[0][2] + words[0][4]) / 2)[0],
-                    max(w[4] for w in words))
+                    max(w[4] for w in words),
+                    all(style_at(runs, (w[1] + w[3]) / 2, (w[2] + w[4]) / 2)[0] for w in words))
         return {"W": W, "H": H, "paras": [pa for pa in paras if keep_para(pa)], "boxes": boxes}
 
     def assets(self, p, ex):
+        # nothing: the reader's server renders a page from the PDF when it is shown (serve.py, /api/page)
         os.makedirs(self.outdir, exist_ok=True)
-        img = os.path.join(self.outdir, "p%03d" % p)
-        if not os.path.exists(img + ".jpg"):
-            subprocess.run(["pdftoppm", "-f", str(p), "-l", str(p), "-r", str(self.dpi), "-jpeg",
-                            "-jpegopt", "quality=82", "-singlefile", self.path, img + ".tmp"], check=True)
-            os.replace(img + ".tmp.jpg", img + ".jpg")
-        if not os.path.exists(img + "_bg.jpg"):
-            erase_text(img + ".jpg", img + "_bg.jpg", ex["boxes"], ex["W"], ex["H"])
 
     def page_json(self, p, ex, tr):
         W, H = ex["W"], ex["H"]
@@ -973,8 +1118,11 @@ class PdfBook:
             if sents:
                 out.append(sents)
         return {"kind": "pdf", "schema": SCHEMA, "width": W, "height": H,
-                "image": "data/%s/p%03d.jpg" % (self.id, p),
-                "background": "data/%s/p%03d_bg.jpg" % (self.id, p), "paras": out}
+                "image": "api/page?book=%s&p=%d" % (self.id, p),
+                "background": "api/page?book=%s&p=%d&bg=1" % (self.id, p),
+                # every text line, painted over on the background under the translation
+                "boxes": [[round(x0 / W, 5), round(y0 / H, 5), round(x1 / W, 5), round(y1 / H, 5)]
+                          for x0, y0, x1, y1 in ex["boxes"]], "paras": out}
 
 
 # ---------------------------------------------------------------- EPUB (fixed layout)
@@ -1231,20 +1379,6 @@ class EpubBook:
     def has_text(self):
         return True
 
-    def unpack(self):
-        book_dir = os.path.join(self.outdir, "book")
-        done = os.path.join(book_dir, ".complete")
-        if os.path.exists(done):
-            return
-        for n in self.z.namelist():                   # extract safely (no absolute / .. paths)
-            if n.startswith("/") or ".." in n.split("/") or n.endswith("/"):
-                continue
-            dst = os.path.join(book_dir, *n.split("/"))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            with open(dst, "wb") as f:
-                f.write(self.z.read(n))
-        open(done, "w").close()
-
     def extract(self, p):
         name = self.spine[p - 1]
         xhtml = self.z.read(name).decode("utf-8", "replace")
@@ -1400,7 +1534,7 @@ class EpubBook:
         return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa) or big_num(pa)]}
 
     def assets(self, p, ex):
-        self.unpack()
+        pass                                          # pages are read out of the .epub (serve.py)
 
     def page_json(self, p, ex, tr):
         out, n = [], 0
@@ -1559,15 +1693,24 @@ def note_skipped(path, reason):
     write_json_atomic(SKIPPED, d, indent=1)
 
 
+def unnote_skipped(path):
+    d = read_json(SKIPPED, {})
+    if d.pop(os.path.abspath(path), None) is not None:
+        write_json_atomic(SKIPPED, d, indent=1)
+
+
 def process_book(book, tr, pages, title, label=""):
     if book.kind == "epub" and not book.fixed:
         log("%s skipped %s: reflowable EPUB (only fixed-layout EPUBs are supported so far)" % (label, title))
         note_skipped(book.path, "可重排 EPUB，暂不支持")
         return False
     if not book.has_text():
-        log("%s skipped %s: no text layer (scanned PDF, needs OCR first)" % (label, title))
-        note_skipped(book.path, "扫描版 PDF，没有文字层（需要先 OCR）")
-        return False
+        if not book.use_ocr():
+            log("%s skipped %s: no text layer (scanned PDF) and no Vision OCR here" % (label, title))
+            note_skipped(book.path, "扫描版 PDF，没有文字层（需要先 OCR）")
+            return False
+        log("%s %s: scanned, text from Vision OCR" % (label, title))
+        unnote_skipped(book.path)
     pages = [p for p in pages if 1 <= p <= book.npages]
     done = []
     src = os.path.abspath(book.path)
@@ -1627,6 +1770,13 @@ def take_lock():
             pass                                 # stale lock from a crashed run
     with open(LOCK, "w") as f:
         f.write(str(os.getpid()))
+    # keep the Mac awake while we run (the display may still sleep): caffeinate -i ends with us
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
 
 def release_lock():

@@ -417,6 +417,7 @@ function highlightToc() {
 
 // ---------------------------------------------------------------- bookmarks + progress
 function saveState() {
+  if (typeof FACE !== 'undefined' && FACE) return;          // the turn's photographer (faces.py) keeps nothing
   clearTimeout(F.saveT);
   F.saveT = setTimeout(() => api('state', 'PUT', F.state).catch((e) => console.warn(e)), 1200);
 }

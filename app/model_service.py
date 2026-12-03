@@ -13,6 +13,7 @@ Run standalone:  .venv-mlx/bin/python app/model_service.py      (or embedded: st
 import http.server
 import json
 import os
+import signal
 import re
 import subprocess
 import sys
@@ -51,6 +52,9 @@ class Backend:
         self.last = time.time()
         self.active = 0
         self.loading = False
+        self.hold_lock = threading.Lock()
+        self.held_until = 0
+        self.paused = False
 
     def url(self, path):
         return "http://127.0.0.1:%d%s" % (BACKEND_PORT, path)
@@ -95,7 +99,43 @@ class Backend:
             finally:
                 self.loading = False
 
+    # The reader turns a page: the model stops for a moment (SIGSTOP, then SIGCONT), so the turn has
+    # the GPU to itself: from the click while the new page is laid out, and again from the moment
+    # the leaf moves for as long as it moves (a hold of a fixed 1.4 s from the click ran out as
+    # the leaf came down, and the model took the GPU back in its last frames). Nothing is lost: a stopped process just waits; a page is turned every few
+    # minutes, so the translation hardly slows. Held at most HOLD_MAX s, and released on stop.
+    HOLD_MAX = 3.0
+
+    def hold(self, seconds):
+        with self.hold_lock:
+            if not self.loaded() or self.loading:
+                return
+            self.held_until = max(self.held_until, time.time() + min(seconds, self.HOLD_MAX))
+            if self.paused:
+                return
+            try:
+                os.kill(self.proc.pid, signal.SIGSTOP)
+            except OSError:
+                return
+            self.paused = True
+        threading.Thread(target=self._release_later, daemon=True).start()
+
+    def _release_later(self):
+        while time.time() < self.held_until:
+            time.sleep(max(0.02, self.held_until - time.time()))
+        self.release()
+
+    def release(self):
+        with self.hold_lock:
+            if self.paused and self.proc:
+                try:
+                    os.kill(self.proc.pid, signal.SIGCONT)
+                except OSError:
+                    pass
+            self.paused = False
+
     def _stop(self):
+        self.release()
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
             try:
@@ -122,36 +162,62 @@ BACKEND = Backend()
 
 
 class Gate:
-    """Admission control that keeps the Mac usable: 4 requests at a time (the batch build.py sends)
-    while nobody uses it, 2 at a time (with a short pause after each, so the screen gets the GPU)
-    while you do."""
-    BUSY, IDLE = 2, 4
+    """Admission control that keeps the Mac usable. How many requests may run at once:
+      0  while you turn pages or scroll in the reader (input in the last 6 s; at most 30 s on end)
+      1  while the reader is open in front of you (its heartbeat, cache/reading.json), 1 s apart
+      2  while you use the Mac otherwise (input in the last 2 min), 0.3 s apart
+      4  while nobody uses it (the batch build.py sends)."""
+    READING = os.path.join(ROOT, "cache", "reading.json")
     def __init__(self):
         self.cv = threading.Condition()
         self.running = 0
         self.user_active = True
+        self.limit, self.pause = 2, 0.3
+        self.held_since = None
         threading.Thread(target=self.watch_user, daemon=True).start()
 
+    def reading(self):
+        """(seconds since the reader's last heartbeat, since its last input)"""
+        try:
+            with open(self.READING) as f:
+                r = json.load(f)
+            now = time.time()
+            return now - r.get("seen", 0), now - r.get("input", 0)
+        except (OSError, ValueError):
+            return 1e9, 1e9
+
     def watch_user(self):
+        n = 0
         while True:
-            try:
-                out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True).stdout
-                m = re.search(r'"HIDIdleTime" = (\d+)', out)
-                self.user_active = not m or int(m.group(1)) / 1e9 < 120     # input in the last 2 minutes
-            except Exception:
-                self.user_active = True
+            if n % 5 == 0:                                     # ioreg every 5 s
+                try:
+                    out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True).stdout
+                    m = re.search(r'"HIDIdleTime" = (\d+)', out)
+                    self.user_active = not m or int(m.group(1)) / 1e9 < 120     # input in the last 2 minutes
+                except Exception:
+                    self.user_active = True
+            n += 1
+            seen, inp = self.reading()
+            now = time.time()
+            if inp < 6 and seen < 25:
+                self.held_since = self.held_since or now
+                hold = now - self.held_since < 30
+            else:
+                self.held_since, hold = None, False
+            self.limit, self.pause = ((0, 1.0) if hold else (1, 1.0) if seen < 25
+                                      else (2, 0.3) if self.user_active else (4, 0))
             with self.cv:
                 self.cv.notify_all()
-            time.sleep(5)
+            time.sleep(1)
 
     def __enter__(self):
         with self.cv:
-            self.cv.wait_for(lambda: self.running < (self.BUSY if self.user_active else self.IDLE))
+            self.cv.wait_for(lambda: self.running < self.limit)
             self.running += 1
 
     def __exit__(self, *exc):
-        if self.user_active:
-            time.sleep(0.3)
+        if self.pause:
+            time.sleep(self.pause)
         with self.cv:
             self.running -= 1
             self.cv.notify_all()
@@ -177,7 +243,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/service/status"):
             st = {"loaded": BACKEND.loaded(), "loading": BACKEND.loading, "active": BACKEND.active,
                   "idle_s": int(time.time() - BACKEND.last), "idle_unload_min": IDLE_MIN,
-                  "user_active": GATE.user_active}
+                  "user_active": GATE.user_active, "limit": GATE.limit}
             return self.reply(200, json.dumps(st).encode())
         if self.path.startswith("/v1/models"):
             return self.reply(200, json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode())
@@ -186,6 +252,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n)
+        if self.path.startswith("/service/hold"):
+            try:
+                secs = float(json.loads(body or b"{}").get("s", 1.4))
+            except (ValueError, AttributeError):
+                secs = 1.4
+            BACKEND.hold(secs)
+            return self.reply(200, b"{}")
         with GATE:
             self.forward("POST", body)
 

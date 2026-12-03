@@ -23,6 +23,10 @@ const S = {
   placed: [], k: 1, token: 0, scrollLock: null,
 };
 const $ = (id) => document.getElementById(id);
+// Face mode: this page opened by the server's headless Chrome (faces.py) to photograph sheets for
+// the page turn: ?face=<pane width>,<pane height> of the reader that asked, so the pages come out
+// the same size; nothing is saved, nothing read ahead.
+const FACE = (() => { const m = /[?&]face=([\d.]+),([\d.]+)/.exec(location.search); return m ? { w: +m[1], h: +m[2] } : null; })();
 const fid = (p, id) => `${p}:${id}`;
 const savePrefs = () => localStorage.setItem('readerPrefs', JSON.stringify(PREFS));
 // Highlights: opaque colours in a layer blended with "multiply" -> overlapping line boxes
@@ -83,9 +87,11 @@ async function init() {
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', () => { clearTimeout(S.rt); S.rt = setTimeout(rerender, 200); });
   window.addEventListener('hashchange', onHash);
+  hitTrans($('trans')); hitTrans($('pagebox'));          // (pagebox: the translation below, layout tb)
   linkScroll($('left'), $('right'));
   linkScroll($('right'), $('left'));
-  setInterval(pollBooks, 60000);
+  if (FACE) document.body.classList.add('face');
+  else setInterval(pollBooks, 60000);
 
   const book = S.books.find((b) => b.id === h.get('book')) || S.books[0];
   $('book').value = book.id;
@@ -120,6 +126,181 @@ function applyChrome() {
   c.toggle('mode-list', PREFS.mode === 'list');
   c.toggle('spread', PREFS.layout !== 'single');
   c.toggle('layout-tb', PREFS.layout === 'tb' && PREFS.mode === 'layout');
+  c.toggle('book', isBook());
+}
+// The book's shadow on the table: one, under the whole book, that stays put while its pages turn
+// (a shadow of each page piled up with the one beneath while a page turned, and flickered)
+function bookShadow(l, r) {
+  const main = $('main');
+  let sh = $('bookShadow');
+  if (!sh) { sh = document.createElement('div'); sh.id = 'bookShadow'; main.prepend(sh); }
+  if (!l || !r) { sh.hidden = true; return; }
+  const m = main.getBoundingClientRect(), a = l.getBoundingClientRect(), b = r.getBoundingClientRect();
+  const page = l.querySelector('.sheet').getBoundingClientRect();
+  Object.assign(sh.style, { left: `${a.left - m.left}px`, width: `${b.right - a.left}px`,
+    top: `${page.top - m.top + main.scrollTop}px`, height: `${page.height}px` });
+  sh.hidden = false;
+}
+
+// The stack of pages under a side of the open book, seen from above: each page beneath sticks out a
+// little further outwards and downwards, and all of them run into the spine at the bottom, so the
+// block shows a bevelled edge (wide at the outer side, tapering to nothing at the spine), as a thick
+// dictionary does when open. `t` its thickness in px; W, H the page.
+function pageEdges(side, t, W, H) {
+  const sp = document.createElement('div');
+  sp.className = `edges ${side}`;
+  sp.style.width = `${t.toFixed(1)}px`;
+  fillEdges(sp, side, t, W, H);
+  return sp;
+}
+function fillEdges(sp, side, t, W, H) {
+  sp.replaceChildren(edgeSvg(side, t, W, H), ...pagesUnder(side, t, W, H));
+}
+// Each line of the stack is the edge of a page: its colour (its parchment's worn edge, from the
+// hash of its text, as the page itself is painted) and its own uneven, frayed course. Pages beneath
+// lie a little further out and down; all of them run into the spine at the bottom.
+// Drawn so that a turn leaves it as it was: one line per device pixel, each standing for a fixed
+// run of the book's pages (g of them: as many as share a pixel), at whole pixels from the page. A
+// turn adds a page to the top run on one side and takes one from the other's; only when a run
+// fills or empties does the stack grow or shrink by a line. (Drawn afresh at sub-pixel places,
+// every line moved a little at every turn and the whole stack shimmered.)
+function edgeSvg(side, t, W, H) {
+  const dy = .55, ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  const N = total(S.book), p = S.units[S.ui][0];
+  const pages = side === 'l' ? range(1, p - 1).reverse() : range(p + 1, N);   // nearest the page first
+  const dev = 1 / (window.devicePixelRatio || 1);
+  const perPage = (S.leafPx || 1) / 2;                          // px of stack a page (half a leaf) takes
+  const g = Math.max(1, Math.round(dev / perPage));             // pages to a line
+  const step = Math.max(1, Math.round(perPage * g / dev)) * dev; // a line's width: whole device pixels
+  const G = (q) => Math.floor((q - 1) / g);
+  const runs = pages.length ? Math.abs(G(pages[pages.length - 1]) - G(pages[0])) + 1 : 0;
+  const T = runs * step;                                        // the stack as drawn
+  const SW = Math.max(t, T) + 4 + W, SH = H + Math.max(t, T) * dy + 4;
+  svg.setAttribute('width', SW); svg.setAttribute('height', SH);
+  svg.style.left = side === 'l' ? `${t - Math.max(t, T) - 4}px` : `${-W}px`;
+  const L = Math.max(t, T);
+  const X = (x) => (side === 'l' ? x + 4 : W + t - x + (L - t));  // page at x = L, outwards to 0
+  if (!pages.length) return svg;
+  const cols = S.leafCols;
+  // beneath all of them, the block of paper: no line of the stack is quite straight (nor the page's
+  // worn edge), and between them you see paper further down, not the table
+  {
+    const near = pages.slice(0, 40).map((q) => cols?.[q - 1]?.rgb).filter(Boolean);
+    const base = near.length ? [0, 1, 2].map((i) => near.reduce((a, c) => a + c[i], 0) / near.length * .82) : [170, 148, 112];
+    const o = T, fill = `rgb(${base.map(Math.round).join(',')})`;
+    // around the page: the stack's bevel; and under the page itself (.under: hidden under a leaf as
+    // it rises, for the new page shows there)
+    const around = [[L, 0], [L - o + 1.2, o * dy + 1.5], [L - o + 1, H + o * dy - 2], [L - o * .7 + W * .04, H + o * dy * .96], [L + W * .5, H + o * dy * .5], [L + W, H], [L, H]];
+    const under = [[L, 0], [L + W, 0], [L + W, H], [L, H]];
+    for (const [pts, cls] of [[around, ''], [under, 'under']]) {
+      const pg = document.createElementNS(ns, 'polygon');
+      pg.setAttribute('points', pts.map(([x, y]) => `${X(x).toFixed(2)},${y.toFixed(2)}`).join(' '));
+      pg.setAttribute('fill', fill);
+      if (cls) pg.setAttribute('class', cls);
+      svg.append(pg);
+    }
+  }
+  const top = G(pages[0]);
+  for (let k = runs - 1; k >= 0; k--) {                         // the deepest first, the top one last
+    const run = side === 'l' ? top - k : top + k;
+    const pg = run * g + 1;                                     // the run's own page: its colour, its course
+    let rgb = [204, 182, 140], wear = .4;
+    if (cols && cols[pg - 1]) ({ rgb, wear } = cols[pg - 1]);
+    let h = Parchment.hash(`edge${pg}`);
+    const rnd = () => { h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0; return (h & 0xffff) / 0xffff - .5; };
+    const amp = .25 + 1.1 * wear, o = (k + .5) * step;
+    const pts = [];
+    // its outer edge, top to bottom (a little in at the top: corners are rubbed round) ...
+    pts.push([L - o + amp, o * dy + amp * 2]);
+    for (let j = 1; j <= 5; j++) pts.push([L - o + rnd() * amp, (H * j) / 6 + o * dy]);
+    // ... round its bottom corner, and along the bottom into the spine
+    pts.push([L - o + amp * .8, H + o * dy - amp * .5]);
+    pts.push([L - o * .7 + W * .04, H + o * dy * .96 + rnd() * amp * .3]);
+    pts.push([L + W * .5, H + o * dy * .5 + rnd() * amp * .3]);
+    pts.push([L + W, H]);
+    const pl = document.createElementNS(ns, 'polyline');
+    pl.setAttribute('points', pts.map(([x, y]) => `${X(x).toFixed(2)},${y.toFixed(2)}`).join(' '));
+    pl.setAttribute('fill', 'none');
+    pl.setAttribute('stroke-linejoin', 'round');
+    pl.setAttribute('stroke', `rgb(${rgb.map(Math.round).join(',')})`);
+    pl.setAttribute('stroke-width', (step * 1.15).toFixed(3));
+    svg.append(pl);
+  }
+  return svg;
+}
+// The next pages down, under the page itself: where its worn edge is chipped or rubbed round, you
+// see them, each its own parchment and outline, lying exactly where the page does. Under the verso
+// lie the earlier originals, under the recto the later translations (a leaf: translation in front,
+// next original behind). Two of them: the chips of all three seldom meet. The page you turn to was
+// lying there all along: the same parchment, the same outline, so nothing changes in a chip.
+function pagesUnder(side, t, W, H) {
+  if (!S.leafHash) return [];
+  const N = total(S.book), p = S.units[S.ui][0];
+  const pages = side === 'l' ? range(Math.max(1, p - 2), p - 1).reverse() : range(p + 1, Math.min(N, p + 2));
+  const spine = side === 'l' ? 'r' : 'l', a = S.aspect || H / W;
+  return pages.reverse().map((q) => {                          // the deeper one first
+    const seed = leafSeed(side === 'l' ? q - 1 : q);           // its original / its translation
+    const el = document.createElement('div');
+    el.className = 'leaf-under under';
+    Object.assign(el.style, { left: side === 'l' ? `${t}px` : `${-W}px`, width: `${W}px`, height: `${H}px`,
+      maskImage: `url(${Parchment.mask(seed, a, spine)})` });
+    Parchment.apply(el, seed, a, spine);
+    return el;
+  }).filter(Boolean);
+}
+const range = (a, b) => (b < a ? [] : Array.from({ length: b - a + 1 }, (_, i) => a + i));
+// the colour and wear of every page's edge in the book (both its sides), once per book
+function loadLeaves() {
+  const id = S.book.id;
+  if (S.leafBook === id) return S.leafJob;
+  S.leafBook = id; S.leafCols = S.leafHash = null;
+  return (S.leafJob = (async () => {
+  const hs = await fetch(`api/leaves?book=${encodeURIComponent(id)}`).then((r) => r.json()).catch(() => null);
+  if (!hs || S.book.id !== id) return;
+  S.leafHash = hs;
+  S.leafCols = hs.map((h, i) => Parchment.edgeColor(leafSeed(i + 1)));   // page q's line: its leaf's edge
+  // the stacks now on screen, drawn again with them
+  for (const e of document.querySelectorAll('.row:not(.turning) > .edges')) {
+    const sh = e.parentElement.querySelector('.sheet');
+    if (sh) fillEdges(e, e.classList.contains('l') ? 'l' : 'r', parseFloat(e.style.width), sh.offsetWidth, sh.offsetHeight);
+  }
+  })());
+}
+// The open book's leaves: the translation of page p and the original of page p+1 are the two faces
+// of one sheet (turned, the one is on the back of the other). It is aged once, from the text of
+// both pages, and its back painted as its front seen from behind (parchment.js: bound on the
+// right = flipped). Facing pages are two sheets. Out of the book, each page its own sheet.
+function leafSeed(k) {
+  const H = (q) => S.leafHash?.[q - 1] ?? Parchment.hash(String(q));
+  return (Math.imul(H(k), 0x9e3779b1) ^ H(k + 1) ^ 0x5bd1e995) >>> 0;
+}
+// variant 0 the original (verso: the back of leaf p-1), 1 the translation (recto: leaf p)
+const seedFor = (d, p, variant, book) => (book ? leafSeed(variant ? p : p - 1) : Parchment.seedOf(d, p, variant));
+
+// one page of each side by side: an open book, original on the left (verso), translation on the
+// right (recto), meeting at the spine; turning a page turns the recto over onto the verso
+// what scrolls the pages: the window's main area in the book (both pages in one, so a leaf can turn
+// over the spine), else the original's pane (the translation's follows it)
+function scroller() { return isBook() ? $('main') : $('left'); }
+function isBook() { return PREFS.mode === 'layout' && PREFS.layout === 'single'; }
+// The stack of pages at either side, as thick as the paper really is: a leaf (two pages) of book
+// paper is about 0.1 mm; the page's size in mm (a PDF page in points; a fixed-layout EPUB page in CSS
+// px, at 96 per inch, or 192 for pages laid out at twice that) gives the screen's px per mm.
+// Seen from above the open book, a stack shows OUT of its thickness outwards (and about half that
+// downwards, pageEdges).
+const LEAF_MM = 0.1, EDGE_OUT = .55;
+function pageMm(d) {
+  let inch = d.kind === 'pdf' ? d.width / 72 : d.width / 96;
+  if (d.kind !== 'pdf' && inch > 12) inch = d.width / 192;
+  return inch * 25.4;
+}
+// how much of a page's width the whole book's thickness would show, all of it on one side
+const edgeShare = (d) => (total(S.book) / 2) * LEAF_MM * EDGE_OUT / pageMm(d);
+function edgeWidths(d, W) {
+  const N = total(S.book), p = S.units[S.ui][0];
+  const px = W / pageMm(d) * LEAF_MM * EDGE_OUT;          // one leaf, in px
+  S.leafPx = px;
+  return [Math.max(1, (p - 1) / 2 * px), Math.max(1, (N - p) / 2 * px)];
 }
 
 function onKey(e) {
@@ -233,9 +414,15 @@ function rebuild() {                     // layout / pairing changed: regroup pa
 
 function rerender() { openUnit(S.ui, S.pinned, true); }
 
+// the translator (serve.py -> model service) pauses while a page turns: the turn has the GPU
+function holdModel(s) { fetch('api/hold', { method: 'POST', body: JSON.stringify({ s }) }).catch(() => {}); }
 function step(d) {
   const i = S.ui + d;
-  if (i >= 0 && i < S.units.length) { S.turnDir = Math.sign(d); openUnit(i); }
+  if (i >= 0 && i < S.units.length) {
+    // the translator pauses a moment (serve.py -> model service): the turn has the GPU to itself
+    if (isBook()) holdModel(1.5);
+    S.turnDir = Math.sign(d); openUnit(i);
+  }
 }
 
 // ---------------------------------------------------------------- page turn
@@ -243,9 +430,19 @@ function step(d) {
 // their rows stay where they are, taken out of the flow and laid over the new ones. When the new
 // pages are ready, the old sheets turn over around the spine (left edge forwards, right edge
 // backwards), darkening as they rise, showing the blank back of the leaf past 90°.
+const UNTURN = new Set();                      // finish() of pages being laid back (turning backwards)
 function freezeForTurn(dir, newScroll) {
-  for (const el of document.querySelectorAll('.row.turning')) el.remove();
-  if (!dir || matchMedia('(prefers-reduced-motion: reduce)').matches) return [];
+  for (const f of UNTURN) f();                 // a page still coming back is put down at once
+  UNTURN.clear();
+  if (!dir || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (const el of document.querySelectorAll('.row.turning')) el.remove();
+    return [];
+  }
+  // turning again quickly: a leaf already curling finishes its curl on top; a page held for a
+  // turn that has not started is still the one you see, and turns once the newest page is ready
+  // (the pages in between were never shown: they are dropped)
+  const held = [...document.querySelectorAll('.row.turning:not(.curling)')];
+  if (held.length) return held;
   const out = [];
   for (const box of [$('pagebox'), $('trans')]) {
     const pane = box.parentElement, br = box.getBoundingClientRect();
@@ -253,7 +450,7 @@ function freezeForTurn(dir, newScroll) {
       if (!r.classList.contains('row') || !r.querySelector('.sheet:not(.blank)')) continue;
       const rr = r.getBoundingClientRect();
       Object.assign(r.style, { position: 'absolute', margin: '0', width: `${rr.width}px`,
-        left: `${rr.left - br.left}px`, top: `${rr.top - br.top - pane.scrollTop + newScroll}px` });
+        left: `${rr.left - br.left}px`, top: `${rr.top - br.top - (isBook() ? $('main') : pane).scrollTop + newScroll}px` });
       r.classList.add('turning');            // (.turning: its own GPU layers, see style.css)
       out.push(r);
     }
@@ -262,11 +459,30 @@ function freezeForTurn(dir, newScroll) {
 }
 function playTurn(rows, dir) {
   if (!rows.length) return;
-  // start after the new pages' first paint, so the turn never shares a frame with their raster work
-  requestAnimationFrame(() => requestAnimationFrame(() => startTurn(rows, dir)));
+  // start once the new pages are drawn: their images decoded, their frames (read ahead off screen,
+  // where the browser does not draw them) drawn in place; and after their first paint, so the turn
+  // never shares a frame with their raster work. Else the curl uncovered a page not drawn yet.
+  const fresh = [...document.querySelectorAll('#pagebox > .row:not(.turning), #trans > .row:not(.turning)')];
+  const ready = [];
+  for (const r of fresh) {
+    for (const im of r.querySelectorAll('img')) ready.push(im.decode().catch(() => {}));
+    for (const fr of r.querySelectorAll('iframe')) {
+      const w = fr.contentWindow;
+      if (w) ready.push(new Promise((res) => w.requestAnimationFrame(() => w.requestAnimationFrame(res))));
+    }
+  }
+  const token = S.token;                       // turned again meanwhile: that turn plays these rows
+  const go = () => requestAnimationFrame(() => requestAnimationFrame(() => { if (token === S.token) startTurn(rows, dir); }));
+  Promise.race([Promise.all(ready), new Promise((res) => setTimeout(res, 400))]).then(go);
 }
 function startTurn(rows, dir) {
+  if (!isBook() || !rows.some((r) => r.parentElement?.id === 'trans')) showEdges();
+  for (const r of document.querySelectorAll('.row.curling:not(.beneath)')) r.style.zIndex = 22;   // older leaves stay on top
+  if (isBook() && bookTurn(rows, dir)) return;
+  if (dir < 0) return layBack(rows);
   for (const r of rows) {
+    if (!r.isConnected || r.classList.contains('curling')) continue;
+    r.classList.add('curling');
     // a spread turns its outer leaf over the spine; a single page curls off the same way (pagecurl.js)
     const sheets = [...r.querySelectorAll('.sheet:not(.blank)')];
     const leaf = sheets.length > 1 ? sheets[dir > 0 ? sheets.length - 1 : 0] : sheets[0];
@@ -275,17 +491,177 @@ function startTurn(rows, dir) {
     setTimeout(() => r.remove(), 3000);
   }
 }
+// the new pages' stacks, held back while old pages lay over them (openUnit), drawn
+function showEdges() { for (const e of document.querySelectorAll('.edges.wait')) e.classList.remove('wait'); }
+// The open book: forwards the recto (this translation) turns over the spine onto the verso, its
+// back the next original; the next translation lies beneath it. Backwards the verso turns over onto
+// the recto, its back the translation before. The back is that page itself, moved onto the leaf
+// for the turn (a moved frame stays loaded) and home again when the leaf lies down.
+function bookTurn(rows, dir) {
+  const side = (id) => rows.find((r) => r.parentElement?.id === id);
+  const fresh = (id) => $(id).querySelector(':scope > .row:not(.turning)');
+  const leafRow = side(dir > 0 ? 'trans' : 'pagebox'), coverRow = side(dir > 0 ? 'pagebox' : 'trans');
+  const leaf = leafRow?.querySelector('.sheet:not(.blank)');
+  const back = fresh(dir > 0 ? 'pagebox' : 'trans')?.querySelector('.sheet:not(.blank)');
+  if (!leaf || !back || rows.some((r) => !r.isConnected || r.classList.contains('curling'))) { showEdges(); return false; }
+  for (const r of rows) r.classList.add('curling');
+  coverRow?.classList.add('beneath');          // the page the leaf comes down on: under the leaf's back
+  // the stacks stay as they are while the leaf is in the air, and change for the new ones as it
+  // lies down, in the same frame as the old pages go: drawn on whole pixels by fixed runs of
+  // pages, they are the same but where a run filled or emptied. (Faded one into the other, the
+  // two copies, each half there, let the table show through: the stack dimmed every turn.)
+  const pane = $(dir > 0 ? 'left' : 'right');  // the back crosses the spine: its side above the other
+  pane.classList.add('lifted');
+  const faces = { front: Faces.get(leaf.dataset.p, dir > 0 ? 'recto' : 'verso'), back: Faces.get(back.dataset.p, dir > 0 ? 'verso' : 'recto') };
+  holdModel(1.5);                              // from now as long as the leaf moves, and its landing
+  const finish = PageCurl.book(leaf, back, dir, () => {
+    UNTURN.delete(finish);
+    showEdges();
+    pane.classList.remove('lifted');
+    for (const r of rows) r.remove();
+  }, faces);
+  UNTURN.add(finish);
+  setTimeout(finish, 3000);
+  return true;
+}
+
+// Turning backwards, as in a book: the page before comes back over the spine and is laid down on
+// the one you were reading (the forward turn of that page, played backwards). The old page waits
+// beneath it until it is covered.
+function layBack(rows) {
+  for (const old of rows) {
+    if (!old.isConnected || old.classList.contains('curling')) continue;
+    const box = old.parentElement;
+    const now = [...box.children].find((c) => c.classList.contains('row') && !c.classList.contains('turning'));
+    const sheets = now ? [...now.querySelectorAll('.sheet:not(.blank)')] : [];
+    const leaf = sheets[sheets.length - 1];
+    if (!leaf) { old.remove(); continue; }
+    old.classList.add('curling', 'beneath');
+    const finish = PageCurl.turn(now, leaf, 1, () => { UNTURN.delete(finish); old.remove(); }, true);
+    UNTURN.add(finish);
+    setTimeout(finish, 3000);
+  }
+}
 
 // ---------------------------------------------------------------- render a unit
 async function fetchPage(p) {
+  const key = `${S.book.id}/${p}`, pre = S.prefetched?.get(key);
+  if (pre) { S.prefetched.delete(key); const d = await pre; if (d) return d; }
   // no-cache = revalidate: pages are rebuilt in the background (new paragraphing, translations)
   const r = await fetch(`data/${S.book.id}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' });
   return r.ok ? r.json() : null;
 }
 
+// ---------------------------------------------------------------- reading signal
+// The background translation yields the GPU while you read: a heartbeat every 10 s while the
+// reader is in front of you, and at once on input (turning, scrolling: it then holds new work).
+(function readingSignal() {
+  if (FACE) return;
+  let lastInput = 0, lastSent = 0;
+  const send = (input) => {
+    const now = Date.now();
+    if (now - lastSent < (input ? 2000 : 9000)) return;
+    lastSent = now;
+    fetch('api/reading', { method: 'POST', body: JSON.stringify({ input }), keepalive: true }).catch(() => {});
+  };
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) {
+    addEventListener(ev, () => { lastInput = Date.now(); send(true); }, { passive: true, capture: true });
+  }
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && document.hasFocus() && Date.now() - lastInput < 180000) send(false);
+  }, 10000);
+})();
+
+// ---------------------------------------------------------------- read ahead
+// When the browser is idle after a turn: the next unit's page data, its image (decoded), an EPUB
+// page loaded and laid out in its frames (off screen), and its parchment, painted.
+// Turning then waits for none of it.
+// work put off while a page turns (idle moments come between its frames too, and a task there
+// made a frame late)
+function afterTurn(f) {
+  const go = () => (document.querySelector('.row.turning') ? setTimeout(go, 200) : f());
+  setTimeout(go, 50);
+}
+function prefetchNext(dir) {
+  const i = S.ui + (dir < 0 ? -1 : 1), book = S.book.id, avail = new Set(S.book.pages);
+  if (i < 0 || i >= S.units.length) return;
+  S.prefetched = S.prefetched || new Map();
+  if (S.prefetched.size > 8) S.prefetched.clear();
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+  afterTurn(() => idle(() => {
+    if (S.book.id !== book) return;
+    for (const p of S.units[i]) {
+      const key = `${book}/${p}`;
+      if (!avail.has(p) || S.prefetched.has(key)) continue;
+      const job = fetch(`data/${book}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' })
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      S.prefetched.set(key, job);
+      job.then((d) => {
+        if (!d) return;
+        idle(() => {
+          const aspect = d.height / d.width;
+          const bk = isBook() && S.units[i].length === 1;
+          Parchment.prepare(seedFor(d, p, 0, bk), aspect, bk ? 'r' : null);
+          if (PREFS.mode === 'layout') Parchment.prepare(seedFor(d, p, 1, bk), aspect, bk ? 'l' : null);
+        });
+        if (d.kind === 'pdf') for (const bg of PREFS.mode === 'layout' ? [false, true] : [false]) {
+          const im = new Image(); im.src = pageSrc(d, p, bg); im.decode?.().catch(() => {});
+        }
+        if (d.xhtml) { preloadFrame(d, false); if (PREFS.mode === 'layout') preloadFrame(d, true); }
+      });
+    }
+  }));
+}
+
+// ---------------------------------------------------------------- the faces of the leaves
+// The page turn bends a picture of the leaf (pagecurl.js, WebGL). The pictures come from the
+// server (faces.py: a headless Chrome lays the pages out as here and photographs each sheet).
+// Read ahead after each turn: this unit's two sheets (the leaf of either turn) and the sheets that
+// come up as their backs: the next original, the translation before.
+const Faces = (() => {
+  const ready = new Map(), asked = new Map();
+  let line = Promise.resolve();                // one at a time: the server renders one at a time
+  const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont') });
+  const key = (p, side) => `${cfg()}|${S.book.id}|${p}|${side}`;
+  function want(p, side) {
+    if (p == null || !S.book.pages.includes(p)) return;
+    const k = key(p, side);
+    if (asked.has(k)) return;
+    const url = `api/face?${new URLSearchParams({ book: S.book.id, p, side, cfg: cfg() })}`;
+    const job = line = line.then(() => fetch(url))
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => b && createImageBitmap(b, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }))
+      .then((bm) => {
+        if (!bm || asked.get(k) !== job) return;
+        ready.set(k, bm);
+        afterTurn(() => idle(() => PageCurl.warm(bm, $('trans').querySelector(':scope > .row:not(.turning) .sheet.recto'))));   // on the GPU before the turn needs it
+      })
+      .catch(() => {});
+    asked.set(k, job);
+    while (asked.size > 8) {                    // the oldest go
+      const [old] = asked.keys();
+      asked.delete(old); ready.get(old)?.close(); ready.delete(old);
+    }
+  }
+  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
+  function ahead(i) {
+    if (!window.WebGLRenderingContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const p = (j) => S.units[j]?.[0], token = S.token;
+    // after the turn now playing (the pictures are taken on this Mac too: not while a page moves)
+    afterTurn(() => idle(() => {
+      if (token !== S.token) return;
+      const fw = S.lastDir !== -1;               // the way you are going first
+      const jobs = [[p(i), 'recto'], [p(i + 1), 'verso'], [p(i), 'verso'], [p(i - 1), 'recto']];
+      for (const [q, side] of fw ? jobs : [jobs[2], jobs[3], jobs[0], jobs[1]]) want(q, side);
+    }));
+  }
+  const get = (p, side) => ready.get(key(+p, side)) || null;
+  return { ahead, get };
+})();
+
 async function openUnit(i, sid, keepScroll) {
   const token = ++S.token;
-  const scroll = keepScroll ? $('left').scrollTop : 0;
+  const scroll = keepScroll ? scroller().scrollTop : 0;
   S.ui = i; $('page').value = i;
   S.hover = S.pinned = null; S.sel = [];
   S.rects = new Map(); S.zh = new Map(); S.boxes = new Map(); S.sheets = new Map(); S.placed = [];
@@ -293,6 +669,7 @@ async function openUnit(i, sid, keepScroll) {
   const unit = S.units[i], avail = new Set(S.book.pages);
   const datas = await Promise.all(unit.map((p) => (avail.has(p) ? fetchPage(p) : null)));
   if (token !== S.token) return;
+  if (isBook()) { await loadLeaves(); if (token !== S.token) return; }   // the leaves' seeds (leafSeed)
   const ref = datas.find(Boolean);
   if (!ref) return;
   unit.forEach((p, j) => { for (const para of datas[j]?.paras || []) for (const s of para) { S.sent.set(fid(p, s.id), s); S.order.push(fid(p, s.id)); } });
@@ -302,11 +679,19 @@ async function openUnit(i, sid, keepScroll) {
   // scale: n pages side by side in a pane (tb: the whole window width)
   const n = unit.length, gap = 6, pad = 12 + 2;            // .pane padding 2×6 px (+2 against rounding)
   const sb = PREFS.fit === 'page' ? 0 : 10;                 // room for a thin scrollbar
-  const paneW = (tb ? $('main').clientWidth : $('left').clientWidth) - pad - sb;
-  const paneH = $('left').clientHeight - pad;
-  let k = (paneW - gap * (n - 1)) / (n * ref.width);
+  const book = isBook() && n === 1;
+  const paneW = FACE ? FACE.w : tb ? $('main').clientWidth - pad - sb
+    : book ? Math.min($('left').clientWidth, $('right').clientWidth) - 6 - sb / 2   // (outer padding)
+    : $('left').clientWidth - pad - sb;
+  const paneH = FACE ? FACE.h : $('left').clientHeight - pad;
+  S.pane = [paneW, paneH];
+  // the book: room on each side for the stack of pages, as if all of them lay on that side
+  let k = (paneW - gap * (n - 1)) / (n * ref.width * (book ? 1 + edgeShare(ref) : 1));
   if (PREFS.fit === 'page') k = Math.min(k, (tb ? (paneH - gap) / 2 : paneH) / ref.height);
-  S.k = k;
+  // the book's pages a whole number of px wide: the spine and the stacks lie on whole pixels, the
+  // same in a row laid out and in one frozen for a turn (else a stack shifted a fraction as a turn began)
+  if (book) k = Math.floor(ref.width * k) / ref.width;
+  S.k = k; S.aspect = ref.height / ref.width;
 
   const pagebox = $('pagebox'), trans = $('trans');
   const turning = freezeForTurn(S.turnDir, scroll), dir = S.turnDir;
@@ -320,14 +705,34 @@ async function openUnit(i, sid, keepScroll) {
     const d = datas[j];
     const so = sheet(origRow, ref, d ? null : p);
     const st = transRow ? sheet(transRow, ref, d ? null : p) : null;
+    so.dataset.p = p; if (st) st.dataset.p = p;
     if (!d) return;
     // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet
-    Parchment.apply(so, Parchment.seedOf(d, p, 0), ref.height / ref.width);
-    if (st) Parchment.apply(st, Parchment.seedOf(d, p, 1), ref.height / ref.width);
+    Parchment.apply(so, seedFor(d, p, 0, book), ref.height / ref.width, book ? 'r' : null);
+    if (st) Parchment.apply(st, seedFor(d, p, 1, book), ref.height / ref.width, book ? 'l' : null);
     S.sheets.set(p, so);
     origJobs.push(d.kind === 'pdf' ? renderPdf(so, d, p) : renderEpub(so, d, p, token));
     if (st) transSheets.push([st, d, p]);
   });
+  if (book) {
+    for (const sh of origRow.querySelectorAll('.sheet')) sh.classList.add('verso');
+    for (const sh of transRow?.querySelectorAll('.sheet') || []) sh.classList.add('recto');
+    // worn outlines (parchment.js, mask): each sheet its own, the spine edge straight
+    unit.forEach((p, j) => {
+      const d = datas[j]; if (!d) return;
+      const a = ref.height / ref.width, sv = origRow.querySelectorAll('.sheet')[j], sr = transRow?.querySelectorAll('.sheet')[j];
+      if (sv) sv.style.maskImage = `url(${Parchment.mask(leafSeed(p - 1), a, 'r')})`;
+      if (sr) sr.style.maskImage = `url(${Parchment.mask(leafSeed(p), a, 'l')})`;
+    });
+    loadLeaves();
+    const W = ref.width * k, H = ref.height * k, [el, er] = edgeWidths(ref, W);
+    origRow.prepend(pageEdges('l', el, W, H));
+    transRow?.append(pageEdges('r', er, W, H));
+    // while the old pages lie over these, their stacks are not drawn: the same lines twice, one
+    // over the other, made the soft edge of each a little denser (a flicker as a turn began).
+    // They come in as the old ones go (bookTurn).
+    if (turning.length) for (const e of [origRow, transRow]) e?.querySelector(':scope > .edges')?.classList.add('wait');
+  }
   await Promise.all(origJobs);
   if (token !== S.token) return;
   if (transRow) {
@@ -337,10 +742,20 @@ async function openUnit(i, sid, keepScroll) {
   } else {
     renderList(trans, unit, datas);
   }
-  $('left').scrollTop = scroll; $('right').scrollTop = scroll;
+  $('left').scrollTop = scroll; $('right').scrollTop = scroll; if (isBook()) $('main').scrollTop = scroll;
+  if (book) {
+    bookShadow(origRow, transRow);
+    const W = ref.width * k, H = ref.height * k;       // both turns from here, reckoned ahead
+    const flat = !!document.querySelector('#pagebox iframe');
+    (window.requestIdleCallback || setTimeout)(() => { for (const d of [1, -1]) PageCurl.bookFrames(W, H, d, flat); });
+  }
   if (sid && S.zh.has(sid)) pin(sid, 'both');
   setHash();
   afterRender(unit);                                 // note marks, progress, action bar (features.js)
+  if (dir) S.lastDir = dir;
+  if (FACE) return;
+  prefetchNext(S.lastDir || 1); prefetchNext(-(S.lastDir || 1));   // both neighbours, the way you go first
+  if (book) Faces.ahead(i);
   playTurn(turning, dir);
 }
 
@@ -382,11 +797,29 @@ function pageLayer(sh, d) {
 }
 
 function pageFrame(sh, d, hideText) {
+  // read ahead: the frame may be loaded and laid out already, waiting off screen (preloadFrame)
+  const key = `${hideText ? 1 : 0}|${d.xhtml}`, pre = FRAMES.get(key);
+  if (pre) {
+    FRAMES.delete(key);
+    return pre.then(({ fr, doc }) => {
+      if (!doc || !fr.isConnected) return pageFrame(sh, d, hideText);
+      fr.style.transform = `scale(${S.k})`;
+      try { sh.moveBefore(fr, null); } catch { fr.remove(); return pageFrame(sh, d, hideText); }
+      return doc;
+    });
+  }
+  const fr = frameFor(d);
+  fr.style.transform = `scale(${S.k})`;
+  sh.append(fr);
+  return loadFrame(fr, d, hideText);
+}
+function frameFor(d) {
   const fr = document.createElement('iframe');
   fr.setAttribute('scrolling', 'no');
   fr.width = Math.ceil(d.width); fr.height = Math.ceil(d.height);
-  fr.style.transform = `scale(${S.k})`;
-  sh.append(fr);
+  return fr;
+}
+function loadFrame(fr, d, hideText) {
   return new Promise((res) => {
     fr.onload = async () => {
       const doc = fr.contentDocument;
@@ -396,23 +829,99 @@ function pageFrame(sh, d, hideText) {
       doc.head.append(st);
       doc.addEventListener('keydown', onKey);
       doc.addEventListener('click', () => { $('headPop').hidden = true; $('helpPop').hidden = true; });
+      doc.body?.getBoundingClientRect();                  // lay it out now, not when it is shown
       res(doc);
     };
     fr.src = d.xhtml;
   });
+}
+// Frames of the next EPUB page, loaded off screen and moved into place when it is opened
+// (moveBefore keeps a frame loaded where a plain move would reload it).
+const FRAMES = new Map();
+function preloadFrame(d, hideText) {
+  if (!Element.prototype.moveBefore || !d.xhtml) return;
+  const key = `${hideText ? 1 : 0}|${d.xhtml}`;
+  if (FRAMES.has(key)) return;
+  let pool = $('framePool');
+  if (!pool) {
+    pool = document.createElement('div'); pool.id = 'framePool';
+    Object.assign(pool.style, { position: 'fixed', left: '-20000px', top: '0', width: '1px', height: '1px', overflow: 'hidden', pointerEvents: 'none' });
+    document.body.append(pool);
+  }
+  while (FRAMES.size >= 6) {                                // keep a few: drop the oldest
+    const [k, job] = FRAMES.entries().next().value;
+    FRAMES.delete(k); job.then(({ fr }) => fr.remove());
+  }
+  const fr = frameFor(d);
+  pool.append(fr);
+  FRAMES.set(key, loadFrame(fr, d, hideText).then((doc) => {
+    if (!hideText) {                                       // bold faces: measured now, not on the turn
+      const cont = doc.querySelector('[id^="TextContainer"]');
+      try { markBold(doc, cont ? Array.from(cont.children) : [], d); d.boldDone = true; } catch { /* on the turn then */ }
+    }
+    return { fr, doc };
+  }));
 }
 
 // ---------------------------------------------------------------- original pages
 function addRect(parent, f, l, t, w, h) {
   const el = parent.ownerDocument.createElement('div');
   el.className = 'hlrect';
-  Object.assign(el.style, { left: l, top: t, width: w, height: h });
-  el.addEventListener('mouseenter', () => hover(f, 'page'));
-  el.addEventListener('mouseleave', () => hover(null));
-  el.addEventListener('click', (e) => clickSent(f, e, 'trans'));
+  Object.assign(el.style, { left: l, top: t, width: w, height: h });   // (pointed at by region: hitPage)
   parent.append(el);
   if (!S.rects.has(f)) S.rects.set(f, []);
   S.rects.get(f).push(el);
+}
+
+// ---------------------------------------------------------------- pointing by region
+// A sentence is pointed at anywhere in its area: on its lines and in the leading between them
+// (each line reaches 0.6 of its height up and down, a little to the sides; where two reach over
+// each other the nearer has it). Pointed at line by line, the highlight went out between two
+// lines of one sentence and came back on the next: it flickered.
+function nearestLine(lines, x, y) {
+  let best = null, bd = Infinity;
+  for (const [f, l, t, r, b] of lines) {
+    const h = b - t, ey = h * .6, ex = h * .35;
+    if (x < l - ex || x > r + ex || y < t - ey || y > b + ey) continue;
+    const dx = Math.max(l - x, 0, x - r), dy = Math.max(t - y, 0, y - b), d = dx * dx + 4 * dy * dy;
+    if (d < bd) { bd = d; best = f; }
+  }
+  return best;
+}
+const pointAt = (f, from) => { if (f !== S.hover) hover(f, from); };
+// an original page: `target` gets its pointer events, `toPage(e)` gives the point in page units
+// (the units of S.boxes), `cursor` the element whose cursor shows it
+function hitPage(target, p, toPage, cursor) {
+  let lines = null, of = null, n = -1;
+  const at = (e) => {
+    if (of !== S.boxes || n !== S.boxes.size) {             // the page's line boxes, once drawn
+      of = S.boxes; n = S.boxes.size; lines = [];
+      for (const [f, bs] of S.boxes) if (parseInt(f, 10) === p) for (const b of bs) lines.push([f, b.x, b.y, b.x + b.w, b.y + b.h]);
+    }
+    const [x, y] = toPage(e);
+    return nearestLine(lines, x, y);
+  };
+  target.addEventListener('mousemove', (e) => {
+    e.hitDone = true;                                         // (not the translation's: hitTrans)
+    const f = at(e);
+    cursor.style.cursor = f ? 'pointer' : '';
+    pointAt(f, 'page');
+  });
+  target.addEventListener('mouseleave', () => pointAt(null));
+  target.addEventListener('click', (e) => { e.hitDone = true; const f = at(e); if (f) clickSent(f, e, 'trans'); });
+}
+// the translation (laid out on its page, or the list): the sentences of the block pointed into
+function hitTrans(box) {
+  const at = (e) => {
+    const blk = e.target.closest('.tbox') || e.target.closest('.sent')?.parentElement || (e.target.tagName === 'P' ? e.target : null);
+    if (!blk || !box.contains(blk)) return null;
+    const lines = [];
+    for (const sp of blk.querySelectorAll('.sent')) for (const r of sp.getClientRects()) lines.push([sp.dataset.sid, r.left, r.top, r.right, r.bottom]);
+    return nearestLine(lines, e.clientX, e.clientY);
+  };
+  box.addEventListener('mousemove', (e) => { if (!e.hitDone) { e.hitDone = true; pointAt(at(e), 'trans'); } });
+  box.addEventListener('mouseleave', () => pointAt(null));
+  box.addEventListener('click', (e) => { if (!e.hitDone) { const f = at(e); if (f) clickSent(f, e, 'page'); } });
 }
 
 function addBox(f, x, y, w, h) {
@@ -420,9 +929,15 @@ function addBox(f, x, y, w, h) {
   S.boxes.get(f).push({ x, y, w, h });
 }
 
+// a PDF page, rendered by the server from the book at the width this screen shows it in device
+// pixels (in steps of 200 px, so a page is rendered once for a given layout); bg: its text painted over
+function pageSrc(d, p, bg) {
+  const w = Math.min(4000, Math.ceil(d.width * S.k * (window.devicePixelRatio || 1) / 200) * 200);
+  return `api/page?book=${encodeURIComponent(S.book.id)}&p=${p}&w=${w}${bg ? '&bg=1' : ''}`;
+}
 function renderPdf(sh, d, p) {
   const img = new Image();
-  img.src = d.image; img.alt = '';
+  img.src = pageSrc(d, p, false); img.alt = '';
   sh.append(img);
   const layer = document.createElement('div');
   layer.className = 'hl-layer';
@@ -432,6 +947,7 @@ function renderPdf(sh, d, p) {
     addRect(layer, fid(p, s.id), pct(x - pad), pct(y - pad), pct(w + 2 * pad), pct(h + 2 * pad));
     addBox(fid(p, s.id), x * d.width, y * d.height, w * d.width, h * d.height);
   }
+  hitPage(sh, p, (e) => { const r = sh.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * d.width, (e.clientY - r.top) / r.height * d.height]; }, sh);
 }
 const pct = (v) => (v * 100).toFixed(3) + '%';
 
@@ -463,7 +979,8 @@ async function renderEpub(sh, d, p, token) {
         w: (q ? q.w : 0) + rot.w, h: Math.max(q ? q.h : 0, rot.h) });
     }
   }
-  markBold(doc, lines, d);
+  hitPage(doc.documentElement, p, (e) => [e.clientX, e.clientY], doc.documentElement);   // (the frame's px are page units)
+  if (!d.boldDone) markBold(doc, lines, d);
 }
 
 // Range over characters [start, end) of el.textContent.
@@ -513,7 +1030,13 @@ function markBold(doc, lines, d) {
   });
   if (!fams.size) return;
   const body = [...fams].sort((a, b) => b[1].chars - a[1].chars)[0][0];
-  const stem = new Map([...fams].map(([f, g]) => [f, stemWidth(doc, f, g.text.trim())]));
+  // a face's stroke width is the face's own: measured once per book
+  const known = (S.stemCache ||= new Map());
+  const stem = new Map([...fams].map(([f, g]) => {
+    const k = `${S.book.id}|${f}`;
+    if (known.get(k) == null) known.set(k, stemWidth(doc, f, g.text.trim()));
+    return [f, known.get(k)];
+  }));
   const base = stem.get(body);
   if (!base) return;
   // ... and heavy in itself: next to a very light body face (stem 0.047 of the size) a regular
@@ -528,12 +1051,13 @@ function markBold(doc, lines, d) {
 
 function stemWidth(doc, family, text) {
   if (!text) return null;
-  const size = 64, c = doc.createElement('canvas'), ctx = c.getContext('2d');
+  // (read back: a canvas in memory, not on the GPU, where reading it stalled a frame of a turn)
+  const size = 64, c = doc.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.font = `${size}px ${family}`;
   const w = Math.min(4000, Math.ceil(ctx.measureText(text).width) + 8);
   if (w < 20) return null;
   c.width = w; c.height = size * 1.5;
-  ctx.font = `${size}px ${family}`;
+  ctx.font = `${size}px ${family}`;              // (a resize resets the context)
   ctx.fillText(text, 4, size * 1.1);
   const px = ctx.getImageData(0, 0, c.width, c.height).data, runs = [];
   for (let y = 0; y < c.height; y++) {
@@ -557,10 +1081,7 @@ function sentSpan(s, p) {
   span.dataset.sid = f;
   const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = zhOut(s.zh || s.en);
   const en = document.createElement('span'); en.className = 'en'; en.textContent = s.en;
-  span.append(zh, en);
-  span.addEventListener('mouseenter', () => hover(f, 'trans'));
-  span.addEventListener('mouseleave', () => hover(null));
-  span.addEventListener('click', (e) => clickSent(f, e, 'page'));
+  span.append(zh, en);                                // (pointed at by region: hitTrans)
   if (!S.zh.has(f)) S.zh.set(f, []);
   S.zh.get(f).push(span);
   return span;
@@ -667,7 +1188,7 @@ const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)] 
 
 async function renderLayout(sh, d, p, token) {
   if (d.kind === 'pdf') {
-    const img = new Image(); img.src = d.background || d.image; img.alt = '';
+    const img = new Image(); img.src = pageSrc(d, p, true); img.alt = '';
     sh.append(img);
   } else {
     await pageFrame(sh, d, true);
@@ -817,7 +1338,39 @@ function placeOwn(layer, s, p, col) {
 
 // Fill each box from the paragraph's first to its last line: the largest font that
 // fits, then spread the remaining height over the line spacing.
+// The fitted sizes of a unit, kept for the session: turning back to a page (or forth again)
+// puts them back without measuring. Keyed by the unit, its scale, the settings and its text.
+const FITS = new Map();
+function fitKey() {
+  return [S.book.id, S.ui, S.k.toFixed(4), JSON.stringify(PREFS), localStorage.getItem('zhFont'), S.placed.map((q) => q.el.textContent.length).join(',')].join('|');
+}
 function fitAll() {
+  if (!S.book || !S.placed.length) { fitAllNow(); return setByHand(); }
+  const key = fitKey(), hit = FITS.get(key);
+  if (hit && hit.length === S.placed.length) {
+    S.placed.forEach((q, i) => { q.el.style.cssText = hit[i][0]; q.el.className = hit[i][1]; });
+    return;
+  }
+  fitAllNow();
+  setByHand();
+  FITS.set(key, S.placed.map((q) => [q.el.style.cssText, q.el.className]));
+  if (FITS.size > 60) FITS.delete(FITS.keys().next().value);
+}
+// Type set by hand, not by machine: each block of the translation sits a hair off true, a
+// fraction of a degree and of a pixel, as composed lines on an old page do (the same every time
+// for the same block). Too little to notice while reading.
+function setByHand() {
+  if (!isBook()) return;
+  S.placed.forEach((q, i) => {
+    const h = Parchment.hash(`${S.ui}:${i}:${q.el.textContent.slice(0, 24)}`);
+    const u = (k) => (((h >>> k) & 255) / 255 - .5) * 2;          // -1 .. 1
+    const long = q.el.offsetWidth > 120;                           // long lines tilt less
+    q.el.style.rotate = `${(u(0) * (long ? .22 : .5)).toFixed(3)}deg`;
+    q.el.style.translate = `${(u(8) * .5).toFixed(2)}px ${(u(16) * .45).toFixed(2)}px`;
+  });
+}
+
+function fitAllNow() {
   // captions and labels (a few lines) are never set larger than the original type: Chinese is
   // shorter, and a 4-line English label would come out as 2 lines of huge characters. Columns
   // of body text fill their column; headings fill their box (and are enlarged below).
@@ -880,7 +1433,16 @@ function fitBox(el, lh, maxScale = 2.5) {
   // on a far too small one
   const fits = () => el.scrollHeight <= H + 1.5 && el.scrollWidth <= W + 1.5;
   let lo = lh * 0.2, hi = lh * maxScale;
-  for (let i = 0; i < 16; i++) {
+  // start near the size the text would take if it filled the box (area of its glyphs), then
+  // bisect until the step is under 0.1 px: 6-9 layouts, not 16
+  const n = el.textContent.length;
+  if (n && H && W) {
+    const est = Math.min(hi, Math.max(lo, Math.sqrt((W * H) / (n * 1.3))));
+    el.style.fontSize = `${est}px`;
+    if (fits()) { lo = est; el.style.fontSize = `${Math.min(hi, est * 1.25)}px`; if (!fits()) hi = Math.min(hi, est * 1.25); else lo = Math.min(hi, est * 1.25); }
+    else { hi = est; el.style.fontSize = `${est * 0.8}px`; if (fits()) lo = est * 0.8; else hi = est * 0.8; }
+  }
+  while (hi - lo > 0.1) {
     const mid = (lo + hi) / 2;
     el.style.fontSize = `${mid}px`;
     if (fits()) lo = mid; else hi = mid;
@@ -1013,7 +1575,7 @@ function paint() {
 function scrollPageTo(f) {
   const b = S.boxes.get(f)?.[0], sh = S.sheets.get(parseInt(f, 10));
   if (!b || !sh) return;
-  const pane = $('left');
+  const pane = scroller();
   pane.scrollTo({ top: Math.max(0, sh.offsetTop + b.y * S.k - pane.clientHeight / 3), behavior: 'smooth' });
 }
 
@@ -1030,4 +1592,23 @@ function linkScroll(a, b) {
   }, { passive: true });
 }
 
-init();
+// face mode (faces.py): lay out the unit of `page` and say where its two sheets are
+window.faceRender = async (book, page) => {
+  if (S.book?.id !== book) await openBook(book, page); else await openUnit(unitIndexOf(page));
+  await document.fonts.ready;
+  const wait = [];
+  for (const im of document.querySelectorAll('.sheet img')) wait.push(im.decode().catch(() => {}));
+  for (const fr of document.querySelectorAll('.sheet iframe')) {
+    const w = fr.contentWindow;
+    if (w) wait.push(w.document.fonts.ready.then(() => new Promise((res) => w.requestAnimationFrame(() => w.requestAnimationFrame(res)))));
+  }
+  await Promise.all(wait);
+  await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+  const at = (sel) => {
+    const e = document.querySelector(sel); if (!e) return null;
+    const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height };
+  };
+  return { verso: at('#pagebox > .row .sheet.verso:not(.blank)'), recto: at('#trans > .row .sheet.recto:not(.blank)') };
+};
+
+init().then(() => { window.faceReady = true; });
