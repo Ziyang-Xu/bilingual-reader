@@ -622,12 +622,20 @@ const Faces = (() => {
   const ready = new Map(), asked = new Map();
   let line = Promise.resolve();                // one at a time: the server renders one at a time
   const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont') });
-  const key = (p, side) => `${cfg()}|${S.book.id}|${p}|${side}`;
+  // the translation as this browser set it (fitAll): fitted again by the server's Chrome, another
+  // version, it came out a hair different and the type moved as the turn began and as it ended
+  const fit = (p, side) => {
+    const f = side === 'recto' && S.fitOf?.get(`${S.book.id}|${unitIndexOf(p)}`);
+    const j = f ? JSON.stringify(f) : '';
+    return j.length < 40000 ? j : '';
+  };
+  const key = (p, side) => `${cfg()}|${S.book.id}|${p}|${side}|${fit(p, side)}`;
   function want(p, side) {
     if (p == null || !S.book.pages.includes(p)) return;
     const k = key(p, side);
     if (asked.has(k)) return;
-    const url = `api/face?${new URLSearchParams({ book: S.book.id, p, side, cfg: cfg() })}`;
+    const f = fit(p, side);
+    const url = `api/face?${new URLSearchParams({ book: S.book.id, p, side, cfg: cfg(), ...(f ? { fit: f } : {}) })}`;
     const job = line = line.then(() => fetch(url))
       .then((r) => (r.ok ? r.blob() : null))
       .then((b) => b && createImageBitmap(b, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }))
@@ -655,7 +663,9 @@ const Faces = (() => {
       for (const [q, side] of fw ? jobs : [jobs[2], jobs[3], jobs[0], jobs[1]]) want(q, side);
     }));
   }
-  const get = (p, side) => ready.get(key(+p, side)) || null;
+  // (a page not read yet is asked for without its sizes, and has them by the time it turns: that
+  // picture, set by the server's Chrome alike, is the one)
+  const get = (p, side) => ready.get(key(+p, side)) || ready.get(`${cfg()}|${S.book.id}|${+p}|${side}|`) || null;
   return { ahead, get };
 })();
 
@@ -1349,12 +1359,16 @@ function fitAll() {
   const key = fitKey(), hit = FITS.get(key);
   if (hit && hit.length === S.placed.length) {
     S.placed.forEach((q, i) => { q.el.style.cssText = hit[i][0]; q.el.className = hit[i][1]; });
-    return;
+  } else {
+    fitAllNow();
+    setByHand();
+    FITS.set(key, S.placed.map((q) => [q.el.style.cssText, q.el.className]));
+    if (FITS.size > 60) FITS.delete(FITS.keys().next().value);
   }
-  fitAllNow();
-  setByHand();
-  FITS.set(key, S.placed.map((q) => [q.el.style.cssText, q.el.className]));
-  if (FITS.size > 60) FITS.delete(FITS.keys().next().value);
+  // the picture of this page for the turn is set in these sizes, not fitted again (faces.py)
+  S.fitOf = S.fitOf || new Map();
+  S.fitOf.set(`${S.book.id}|${S.ui}`, S.placed.map((q) => [q.el.style.cssText, q.el.className]));
+  if (S.fitOf.size > 20) S.fitOf.delete(S.fitOf.keys().next().value);
 }
 // Type set by hand, not by machine: each block of the translation sits a hair off true, a
 // fraction of a degree and of a pixel, as composed lines on an old page do (the same every time
@@ -1593,8 +1607,10 @@ function linkScroll(a, b) {
 }
 
 // face mode (faces.py): lay out the unit of `page` and say where its two sheets are
-window.faceRender = async (book, page) => {
+window.faceRender = async (book, page, fit) => {
   if (S.book?.id !== book) await openBook(book, page); else await openUnit(unitIndexOf(page));
+  // the reader's own sizes for the translation, as they are
+  if (fit && fit.length === S.placed.length) S.placed.forEach((q, i) => { q.el.style.cssText = fit[i][0]; q.el.className = fit[i][1]; });
   await document.fonts.ready;
   const wait = [];
   for (const im of document.querySelectorAll('.sheet img')) wait.push(im.decode().catch(() => {}));

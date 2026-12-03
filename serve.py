@@ -15,7 +15,8 @@ API (all JSON):
                                              the screen needs (bg=1: with its text painted over, under the
                                              translation); kept in memory for a while, never on disk
   GET    /data/<book>/book/<file>            an EPUB's files, read from the .epub itself (nothing unpacked)
-  GET    /api/face?book=..&p=..&side=verso|recto&cfg=..   a sheet as the reader draws it (PNG), for the page turn (faces.py)
+  GET    /api/face?book=..&p=..&side=verso|recto&cfg=..[&fit=..]   a sheet as the reader draws it (PNG), for the page
+                                             turn (faces.py); fit: the reader's own type sizes for the translation
   GET    /api/library                        the library folder as a tree of books with translation progress,
                                              the running translation and the model service state
 
@@ -517,7 +518,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 from faces import FACES
                 cfg = json.loads(q.get("cfg", "{}"))
-                data = FACES.get(PORT, cfg, q.get("book", ""), int(q.get("p", 0)), q.get("side", "verso"))
+                fit = json.loads(q["fit"]) if q.get("fit") else None
+                data = FACES.get(PORT, cfg, q.get("book", ""), int(q.get("p", 0)), q.get("side", "verso"), fit)
             except Exception as e:
                 return self.send_json({"error": str(e)}, 503)
             if not data:

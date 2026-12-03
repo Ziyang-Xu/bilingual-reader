@@ -155,7 +155,7 @@ const PageCurl = (() => {
   // of its two faces (faces.py), lit by its bend (a sheen where it rises, shade where it turns
   // away), the print of its other side showing faintly through where it is in the air, and a soft
   // shadow on the page it uncovers.
-  const GLDUR = 950, NX = 72, NY = 96;
+  const GLDUR = 950, NX = 72, NY = 96, FADE = 180;
   const VS = `
 attribute vec2 a;
 uniform vec2 size, origin, view, eye;
@@ -357,9 +357,9 @@ void main() {
   function place(g, lr, m) {
     const { gl, c } = g, w = lr.width, h = lr.height, dpr = devicePixelRatio;
     const spine = m > 0 ? lr.left : lr.right, mx = w * .06, my = h * .12;
-    const px = (v) => Math.round(v * dpr) / dpr;
-    const x0 = px(Math.max(0, spine - w - mx)), x1 = px(Math.min(innerWidth, spine + w + mx));
-    const y0 = px(Math.max(0, lr.top - my)), y1 = px(Math.min(innerHeight, lr.bottom + my));
+    // (whole CSS pixels: a canvas set at 5.5 px was drawn a device pixel off, at 6)
+    const x0 = Math.floor(Math.max(0, spine - w - mx)), x1 = Math.ceil(Math.min(innerWidth, spine + w + mx));
+    const y0 = Math.floor(Math.max(0, lr.top - my)), y1 = Math.ceil(Math.min(innerHeight, lr.bottom + my));
     const cw = x1 - x0, ch = y1 - y0;
     if (cw <= 0 || ch <= 0) return null;
     const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
@@ -418,7 +418,17 @@ void main() {
     if (Math.abs(faces.front.width - lr.width * dpr) > 2 || Math.abs(faces.back.width - lr.width * dpr) > 2) return null;  // not this size
     const sc = place(g, lr, m);
     if (!sc) return null;
+    // the pictures are whole device pixels (a sheet 835.66 px tall is 1671.3 pixels, its picture
+    // 1671): drawn pixel for pixel from the sheet's corner, on a whole pixel as the browser draws
+    // the sheet. (Stretched to the sheet's height, the text slid by up to a third of a pixel down
+    // the page, blurred, and twitched as the picture took the page's place and gave it back.)
+    const snap = (v) => Math.round(v * dpr) / dpr;
+    sc.w = faces.front.width / dpr; sc.h = faces.front.height / dpr;
+    sc.origin = [snap(sc.origin[0]), snap(sc.origin[1])];
+    sc.eye = [sc.origin[0], sc.origin[1] + sc.h / 2];
     const c = g.c;
+    clearTimeout(g.fading);                        // the last turn's picture still fading: gone now
+    c.style.transition = c.style.opacity = '';
     (leaf.closest('main') || document.body).append(c);
     const tF = texOf(g, faces.front), tB = texOf(g, faces.back);
     const draw = (t) => render(g, sc, m, tF, tB, t);
@@ -427,13 +437,19 @@ void main() {
     leaf.style.visibility = 'hidden';
     back.style.visibility = 'hidden';
     let over = false, t0 = 0, raf = 0, held = 0, last = 0;
-    function finish() {
+    // landed, the picture fades off the page beneath it, the same to the pixel where the browser
+    // draws text as the one that took the picture; in another browser (another version, colour
+    // space, GPU) the text is a hair off, and swapped at once it twitched as the leaf lay down
+    function finish(landed) {
       if (over) return;
       over = true;
       cancelAnimationFrame(raf);
       back.style.visibility = leaf.style.visibility = '';
-      c.remove();
       done();
+      if (landed !== true) { c.remove(); return; }
+      c.style.transition = `opacity ${FADE}ms ease-out`;
+      c.style.opacity = '0';
+      g.fading = setTimeout(() => { c.remove(); c.style.transition = c.style.opacity = ''; }, FADE + 40);
     }
     const tick = (now) => {
       if (over) return;
@@ -447,7 +463,7 @@ void main() {
       const t = window.__curlT ?? Math.min(1, (now - t0) / GLDUR);       // (__curlT: held at a moment, for tests)
       draw(t);
       if (t < 1) raf = requestAnimationFrame(tick);
-      else raf = requestAnimationFrame(finish);    // the last picture is the back, where it lies: swapped a frame on
+      else raf = requestAnimationFrame(() => finish(true));    // the last picture is the back, where it lies: swapped a frame on
     };
     raf = requestAnimationFrame(tick);
     return finish;

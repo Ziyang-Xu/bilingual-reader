@@ -9,9 +9,12 @@ pages at the same size, and photographs each sheet with its worn edge (transpare
 One Chrome, one tab, started at the first request and closed after IDLE s without one. It is
 driven over --remote-debugging-pipe (fd 3 in, fd 4 out: JSON messages ending in a NUL byte).
 
-    FACES.get(port, cfg, book, page, side) -> PNG bytes or None
+    FACES.get(port, cfg, book, page, side, fit) -> PNG bytes or None
       cfg: {"pw":, "ph":, "dpr":, "prefs": {...}, "font": "..."}  (from the reader)
       side: "verso" (the original) or "recto" (the translation)
+      fit: the reader's own sizes for the blocks of the translation ([style, class] each), set as
+        they are instead of fitted here: fitted by another browser (another version) or at
+        another moment they came out a hair different, and the type changed as a turn began
 """
 import base64
 import fcntl
@@ -42,7 +45,7 @@ def chrome_path():
 class Pipe:
     """Chrome DevTools protocol over the pipe."""
 
-    def __init__(self, exe):
+    def __init__(self, exe, dpr):
         cmd_r, cmd_w = os.pipe()          # we write, Chrome reads (its fd 3)
         res_r, res_w = os.pipe()          # Chrome writes (its fd 4), we read
 
@@ -59,7 +62,11 @@ class Pipe:
             [exe, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + self.profile,
              "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
              "--disable-background-networking", "--disable-component-update", "--mute-audio",
-             "--hide-scrollbars", "--force-color-profile=srgb", "--font-render-hinting=none",
+             "--hide-scrollbars", "--force-color-profile=srgb",
+             # the reader's pixel ratio as the screen's own: emulated (Emulation.setDeviceMetricsOverride)
+             # the fonts are measured otherwise, every line a fraction of a pixel off the reader's
+             # (the spacing seemed to change as a turn began and ended)
+             "--force-device-scale-factor=%g" % dpr,
              "about:blank"],
             preexec_fn=fds, pass_fds=(3, 4), stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -139,6 +146,7 @@ class Faces:
         self.pipe = None
         self.session = None
         self.loaded = None                  # the settings the tab was opened with
+        self.dpr = None                     # the pixel ratio Chrome was started with
         self.last = time.time()
         threading.Thread(target=self.watchdog, daemon=True).start()
 
@@ -154,13 +162,14 @@ class Faces:
     def stop(self):
         if self.pipe:
             self.pipe.close()
-        self.pipe = self.session = self.loaded = None
+        self.pipe = self.session = self.loaded = self.dpr = None
 
-    def start(self):
+    def start(self, dpr):
         exe = chrome_path()
         if not exe:
             raise RuntimeError("no Chrome found")
-        self.pipe = Pipe(exe)
+        self.pipe = Pipe(exe, dpr)
+        self.dpr = dpr
         t = self.pipe.call("Target.createTarget", {"url": "about:blank"})["targetId"]
         self.session = self.pipe.call("Target.attachToTarget", {"targetId": t, "flatten": True})["sessionId"]
         self.loaded = None
@@ -181,7 +190,7 @@ class Faces:
         # wide and tall enough for both pages and their stacks at this size, all in view
         self.call("Emulation.setDeviceMetricsOverride", {
             "width": int(2 * pw + 200), "height": int(max(ph, pw * 2.4) + 200),
-            "deviceScaleFactor": dpr, "mobile": False})
+            "deviceScaleFactor": 0, "mobile": False})       # (0: the screen's, set at start)
         self.call("Emulation.setDefaultBackgroundColorOverride", {"color": {"r": 0, "g": 0, "b": 0, "a": 0}})
         base = "http://127.0.0.1:%d/" % port
         self.call("Page.navigate", {"url": base + "data/books.json"})
@@ -205,14 +214,14 @@ class Faces:
             time.sleep(0.05)
         raise RuntimeError("page not ready: " + cond)
 
-    def get(self, port, cfg, book, page, side):
+    def get(self, port, cfg, book, page, side, fit=None):
         sig = json.dumps(cfg, sort_keys=True)
         try:
             mtime = os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "data",
                                                   book, "p%03d.json" % page))
         except OSError:
             return None
-        key = (sig, book, page, mtime)
+        key = (sig, book, page, mtime, json.dumps(fit) if fit else None)
         with self.lock:
             self.last = time.time()
             if (key, side) in self.cache:
@@ -220,19 +229,22 @@ class Faces:
                 return self.cache[(key, side)]
             for attempt in (1, 2):
                 try:
-                    return self.render(port, cfg, sig, key, book, page, side)
+                    return self.render(port, cfg, sig, key, book, page, side, fit)
                 except Exception:
                     self.stop()              # start afresh once
                     if attempt == 2:
                         raise
 
-    def render(self, port, cfg, sig, key, book, page, side):
+    def render(self, port, cfg, sig, key, book, page, side, fit=None):
+        dpr = float(cfg.get("dpr", 2))
+        if self.pipe and self.dpr != dpr:
+            self.stop()                     # another screen (or zoom): Chrome again at its ratio
         if not (self.pipe and self.pipe.alive()):
-            self.start()
+            self.start(dpr)
         if self.loaded != sig:
             self.open(port, cfg, book, page)
             self.loaded = sig
-        rects = self.js("faceRender(%s, %d)" % (json.dumps(book), page), 60) or {}
+        rects = self.js("faceRender(%s, %d, %s)" % (json.dumps(book), page, json.dumps(fit)), 60) or {}
         out = None
         for s, r in rects.items():
             if not r:
