@@ -26,7 +26,7 @@ import * as THREE from './vendor/three.module.js';
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
 const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const B = 2.5;                                       // a board's thickness, px
+const B = 3.5;                                       // a board's thickness, px
 const ZOOM = 1.42;                                   // the camera risen this much off the book (x its height)
 const ease = (t) => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const inout = (t) => (t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -97,6 +97,7 @@ function cover(w, h, title) {
   const rgb = leatherOf(title);
   leather(x, w, h, rgb, r);
   grain(x, w, h, 26);
+  boardRound(x, w, h);
   const G = gold(x, 0, 0, w, h);
   const m = Math.round(w * .055), m2 = Math.round(w * .075);
   x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 2.2;
@@ -182,6 +183,26 @@ function cover(w, h, title) {
   x.globalCompositeOperation = 'source-over';
   return c;
 }
+// a board's edges rounded off, and the groove of its joint along the spine: leather drawn over
+// a thick board (light catching the round of the edge, dark where it turns away)
+function boardRound(x, w, h) {
+  const e = Math.max(3, w * .012);
+  const band = (x0, y0, x1, y1, a0, a1) => {
+    const g = x.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, `rgba(0,0,0,${a0})`); g.addColorStop(.35, 'rgba(255,236,210,.10)'); g.addColorStop(1, `rgba(0,0,0,${a1})`);
+    return g;
+  };
+  x.fillStyle = band(0, 0, 0, e, .5, 0); x.fillRect(0, 0, w, e);
+  x.fillStyle = band(0, h, 0, h - e, .55, 0); x.fillRect(0, h - e, w, e);
+  x.fillStyle = band(w, 0, w - e, 0, .5, 0); x.fillRect(w - e, 0, e, h);
+  // the joint: a groove a little in from the spine, a light ridge beside it
+  const j = w * .045, gw = Math.max(2, w * .008);
+  const g = x.createLinearGradient(j - gw * 2, 0, j + gw * 2, 0);
+  g.addColorStop(0, 'rgba(255,236,210,0)'); g.addColorStop(.3, 'rgba(255,236,210,.10)'); g.addColorStop(.5, 'rgba(0,0,0,.42)');
+  g.addColorStop(.7, 'rgba(255,236,210,.08)'); g.addColorStop(1, 'rgba(255,236,210,0)');
+  x.fillStyle = g; x.fillRect(j - gw * 2, 0, gw * 4, h);
+  x.fillStyle = band(0, 0, e, 0, .35, 0); x.fillRect(0, 0, e, h);
+}
 function plainLeather(w, h, title, k = 1) {
   const s = 1, [c, x] = canvas(w, h, s);
   leather(x, w, h, leatherOf(title).map((v) => v * k), rng(hash(title + 'back')));
@@ -253,8 +274,8 @@ function shadowTex(w, h) {
     x.shadowColor = `rgba(0,0,0,${a})`; x.shadowBlur = blur * dpr; x.shadowOffsetX = 10000 * dpr; x.shadowOffsetY = oy * dpr;
     x.fillStyle = '#000'; rect(x); x.restore();
   }
-  x.globalCompositeOperation = 'destination-out';                  // (a box shadow: not under the box)
-  x.beginPath(); x.roundRect(pad * dpr, pad * dpr, w * dpr, h * dpr, 3 * dpr); x.fill();
+  // (and under the box as well, not cut out of it: hidden by the book where it lies, cut out it left
+  // a hard edge round where it lay as soon as the book was lifted from it or opened over it)
   return { c, pad };
 }
 
@@ -307,6 +328,14 @@ function texOf(src, o = {}) {
   t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
+}
+// a board's edge across its thickness: round, lit along its middle
+function edgeTex(rgb) {
+  const [c, x] = canvas(4, 16, 1), g = x.createLinearGradient(0, 0, 0, 16);
+  const at = (k) => `rgb(${rgb.map((v) => Math.round(v * k)).join(',')})`;
+  g.addColorStop(0, at(.45)); g.addColorStop(.4, at(.85)); g.addColorStop(.6, at(.8)); g.addColorStop(1, at(.38));
+  x.fillStyle = g; x.fillRect(0, 0, 4, 16);
+  return texOf(c, { mip: false });
 }
 const solidTex = (rgb) => { const [c, x] = canvas(4, 4, 1); x.fillStyle = `rgb(${rgb.map(Math.round)})`; x.fillRect(0, 0, 4, 4); return texOf(c, { mip: false }); };
 
@@ -458,9 +487,12 @@ function block(g, side, pics, o) {
   // 0 the page's outer top corner, 1 the stack's outer top, 2 its outer bottom, 3 its foot's outer
   // end, 4 the foot's middle, 5 the spine's foot, 6 the page's outer bottom corner.
   let Tz = 1.5;
+  const morphs = [];                                      // [geometry, as the reader draws it, square]
   if (out && base) {
     const o_ = Math.abs(out[1][0] - out[0][0]);
-    Tz = Math.max(1.5, o_ / .55);
+    // (deeper than the slope the reader draws: seen square from above when it lies open, its depth
+    // shows only in the turn, and there the block looked thin, a few sheets of card)
+    Tz = Math.max(2, o_ / .32);
     const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const along = (pts, t) => {                              // a point a fraction of the way along a polyline
       const ls = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]));
@@ -469,12 +501,13 @@ function block(g, side, pics, o) {
       return lerp(pts[i], pts[i + 1], ls[i] ? d / ls[i] : 0);
     };
     const runs = [[[out[0], out[6]], [out[1], out[2]], 32], [[out[6], out[6]], [out[2], out[3]], 4], [[out[6], out[5]], [out[3], out[4], out[5]], 32]];
-    const P = [], U = [], I = [];
+    const P = [], U = [], I = [], SQ = [];
     for (const [tp, bt, n] of runs) {
       const s0 = P.length / 3 / 2;
       for (let i = 0; i <= n; i++) {
         const t = i / n, a = along(tp, t), b = along(bt, t);
         for (const [pt, z] of [[a, 0], [b, -Tz]]) { P.push(pt[0], -pt[1], z); U.push(...uvOf(pt[0], pt[1], base)); }
+        SQ.push(a[0], -a[1], 0, a[0], -a[1], -Tz);           // (shut: its sides square, under the page's edge)
         if (i) { const q = s0 + i; I.push(2 * q - 2, 2 * q - 1, 2 * q, 2 * q - 1, 2 * q + 1, 2 * q); }
       }
     }
@@ -484,11 +517,13 @@ function block(g, side, pics, o) {
     // facing out of the block, upwards: the winding as the side requires
     geo.setIndex(side < 0 ? I : I.map((v, i) => (i % 3 === 1 ? I[i + 1] : i % 3 === 2 ? I[i - 1] : v)));
     geo.computeVertexNormals();
+    morphs.push([geo, Float32Array.from(P), Float32Array.from(SQ)]);
     const bev = new THREE.Mesh(geo, litMat(o.texs.under, { relative: true })); bev.frustumCulled = false;
     bev.renderOrder = o.order;
     grp.add(bev);
     // under it all, the bottom of the block and its board: the outline at the stack's foot
     const foot = [[0, 0], out[1], out[2], out[3], out[4], out[5]];
+    const ex = out[0][0], footSq = [[0, 0], [ex, 0], [ex, H], [ex, H], [ex / 2, H], [0, H]];
     const shape = foot.map(([x, y]) => new THREE.Vector2(x, -y));
     const tris = THREE.ShapeUtils.triangulateShape(shape, []);
     const xs = foot.map((p) => p[0]), ys = foot.map((p) => p[1]);
@@ -496,6 +531,7 @@ function block(g, side, pics, o) {
     const slab = (z, tex, flip) => {
       const g2 = new THREE.BufferGeometry();
       g2.setAttribute('position', new THREE.Float32BufferAttribute(foot.flatMap(([x, y]) => [x, -y, z]), 3));
+      morphs.push([g2, Float32Array.from(foot.flatMap(([x, y]) => [x, -y, z])), Float32Array.from(footSq.flatMap(([x, y]) => [x, -y, z]))]);
       // the cover is read when the book is shut (this side turned over): its picture across the board
       g2.setAttribute('uv', new THREE.Float32BufferAttribute(foot.flatMap(([x, y]) => [side > 0 ? (x - bx0) / (bx1 - bx0) : (bx1 - x) / (bx1 - bx0), (y - by0) / (by1 - by0)]), 2));
       g2.setIndex(tris.flatMap(([a, b, c]) => (flip ? [a, c, b] : [a, b, c])));
@@ -507,7 +543,8 @@ function block(g, side, pics, o) {
     grp.add(boardBottom);
     // the board's edge, round its outline
     const E = [], EU = [], EI = [];
-    foot.forEach(([x, y], i) => { E.push(x, -y, -Tz, x, -y, -Tz - B); EU.push(i / 6, 0, i / 6, 1); });
+    const ESQ = [];
+    foot.forEach(([x, y], i) => { E.push(x, -y, -Tz, x, -y, -Tz - B); EU.push(i / 6, 0, i / 6, 1); const [qx, qy] = footSq[i]; ESQ.push(qx, -qy, -Tz, qx, -qy, -Tz - B); });
     for (let i = 0; i < foot.length; i++) {
       const a = 2 * i, b = 2 * ((i + 1) % foot.length);
       EI.push(...(ccw ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1]));
@@ -516,6 +553,7 @@ function block(g, side, pics, o) {
     eg.setAttribute('position', new THREE.Float32BufferAttribute(E, 3));
     eg.setAttribute('uv', new THREE.Float32BufferAttribute(EU, 2));
     eg.setIndex(EI); eg.computeVertexNormals();
+    morphs.push([eg, Float32Array.from(E), Float32Array.from(ESQ)]);
     const em = new THREE.Mesh(eg, litMat(o.texs.boardEdge, { k: .7, lo: .25, side: THREE.DoubleSide })); em.frustumCulled = false;
     em.renderOrder = o.order;
     grp.add(em);
@@ -523,9 +561,27 @@ function block(g, side, pics, o) {
     const head = quad([V(0, 0, 0), V(out[0][0], 0, 0), V(out[1][0], out[1][1], -Tz), V(0, 0, -Tz)],
       [[0, 0], [1, 0], [1, 1], [0, 1]], litMat(o.texs.head, { k: .6, lo: .3, side: THREE.DoubleSide }));
     head.renderOrder = o.order;
+    { const hp = head.geometry.attributes.position.array; const sq = Float32Array.from(hp); sq[6] = out[0][0]; sq[7] = 0; morphs.push([head.geometry, Float32Array.from(hp), sq]); }
     grp.add(head);
   }
-  return { grp, top, Tz, x0 };
+  // (how far the stack's foot reaches out beyond the page, at the table: the ribbon goes over it)
+  const foot = out && base ? Math.max(H, out[3][1], out[4][1], out[5][1]) : H;
+  // the block's sides as the reader draws its stack (a slope of paper edges, lying open) or square
+  // (u = 1: shut, a block of pages as it is, not a trapezoid widening to the table)
+  let mu = 0;
+  const square = (u) => {
+    if (Math.abs(u - mu) < 1e-4) return; mu = u;
+    for (const [geo, a, b] of morphs) {
+      const p = geo.attributes.position.array;
+      for (let i = 0; i < p.length; i++) p[i] = a[i] + (b[i] - a[i]) * u;
+      geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+    }
+  };
+  // (square while it is carried and shut: a block of pages. Opened and pressed flat at its spine,
+  // its pages spread out to the slope the reader draws round them: press(), at the end of the
+  // opening, before the camera comes down; and gathered up again first thing when it is closed)
+  square(1);
+  return { grp, top, Tz, x0, foot: H, square };
 }
 
 // the scene for a spread: the two blocks, the spine, the ribbon, the shadows
@@ -535,7 +591,7 @@ function build(g, pics, book, p) {
   const N = total(book);
   const texs = (face, under) => ({
     face: texOf(face), under: texOf(under),
-    board: null, boardEdge: solidTex(leatherOf(title).map((v) => v * .62)),
+    board: null, boardEdge: edgeTex(leatherOf(title)),
     head: texOf(pageEdge(W, 12, []), { mip: false }),
   });
   const root = new THREE.Group();                            // the book where it lies: its spine's head
@@ -551,16 +607,19 @@ function build(g, pics, book, p) {
   // the table under the thicker side; the book's shadow on it, as the reader draws it
   const zt = -Math.max(right.Tz, left.Tz) - B - .5;
   const rowL = (g.vl ? Math.min(...g.vl.map((q) => q[0])) : g.vx), rowR = (g.rl ? Math.max(...g.rl.map((q) => q[0])) : W);
-  const sh = shadowTex(rowR - rowL, H);
-  const shMat = new THREE.MeshBasicMaterial({ map: texOf(sh.c), transparent: true, depthWrite: false,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  shMat.map.premultiplyAlpha = true; shMat.map.flipY = true;       // (a plane's v runs up)
-  const shW = sh.c.width / devicePixelRatio, shH = sh.c.height / devicePixelRatio;
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(shW, shH), shMat);
-  shadow.position.set(rowL - sh.pad + shW / 2, -(-sh.pad + shH / 2), zt + .1);
-  shadow.userData = { x0: rowL - sh.pad + shW / 2, w: shW, right: rowR + sh.pad, full: rowR - rowL };
-  shadow.renderOrder = -5; shadow.frustumCulled = false;
-  root.add(shadow);
+  // (two: under the whole spread once it is open, under the right side alone while it is shut)
+  const shadowOf = (l, r) => {
+    const sh = shadowTex(r - l, H);
+    const mat = new THREE.MeshBasicMaterial({ map: texOf(sh.c), transparent: true, depthWrite: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    mat.map.premultiplyAlpha = true; mat.map.flipY = true;          // (a plane's v runs up)
+    const w = sh.c.width / devicePixelRatio, h = sh.c.height / devicePixelRatio;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    m.position.set(l - sh.pad + w / 2, -(-sh.pad + h / 2), zt + .1);
+    m.renderOrder = -5; m.frustumCulled = false;
+    root.add(m); return m;
+  };
+  const shadow = shadowOf(rowL, rowR), shadowR = shadowOf(0, rowR);
   // the spine: round, from the back board's edge at the spine to the front board's, wherever that is
   const spineGeo = new THREE.BufferGeometry(), NS = 12;
   spineGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((NS + 1) * 2 * 3), 3));
@@ -585,7 +644,7 @@ function build(g, pics, book, p) {
   const rib = ribbon(g, book, right, left, zt);
   root.add(rib.grp);
   s.add(root);
-  const sc = { g, root, hinge, right, left, spineMesh, cast, rib, zt, W, H, book, p, N, shadow,
+  const sc = { g, root, hinge, right, left, spineMesh, cast, rib, zt, W, H, book, p, N, shadow, shadowR,
     mats: [], phi: 0, place: { dx: 0, dy: 0, dz: 0, rz: 0 } };
   root.traverse((m) => { if (m.material?.uniforms?.L) sc.mats.push(m.material); });
   return sc;
@@ -623,15 +682,22 @@ function ribbon(g, book, right, left, zt) {
   const seg = 5;
   const Tz = right.Tz;
   // lying in the book: across the page to its foot, down its edge to the table, its tail out on it
-  const foot = [rx, H, .45], down = [rx, H + Math.min(10, Tz * .4) + 2, zt + .5];
+  // (over the edge of the pages: round its top and down the slope of the stack's foot, outside it,
+  // not through it: dropped more steeply than the stack slopes, it went in under its edge, cut off)
+  const footY = right.foot;
+  // (on across the edge as it lies across the page, aslant: turned straight down there, it folded)
+  const sl = (rx - head[0]) / (H - head[1]), X = (y) => rx + sl * (y - H);
+  const foot = [rx, H, .45], edge = [X(H + .9), H + .9, -.15], low = [X(footY + .9), footY + .9, -Tz - .1],
+    board = [X(footY + 1.2), footY + 1.2, -Tz - B - .2], down = [X(footY + 4), footY + 4, zt + .5];
   const across = Math.hypot(foot[0] - head[0], foot[1] - head[1]);
   const tail = H * .07 + 30;
-  const L = across + Math.hypot(down[1] - foot[1], down[2] - foot[2]) + tail;
+  const via = [foot, edge, low, board, down];
+  const L = across + via.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - via[i][0], q[1] - via[i][1], q[2] - via[i][2]), 0) + tail;
   const n = Math.round(L / seg) + 1;
   const len = (n - 1) * seg;
   const restIn = [];
   {
-    const ps = [head, foot, down, [rx, down[1] + tail + 40, zt + .5]];
+    const ps = [head, foot, edge, low, board, down, [X(down[1] + tail + 40), down[1] + tail + 40, zt + .5]];
     const ls = ps.slice(1).map((q, i) => Math.hypot(q[0] - ps[i][0], q[1] - ps[i][1], q[2] - ps[i][2]));
     for (let j = 0; j < n; j++) {
       let d = j * seg, i = 0;
@@ -729,6 +795,11 @@ function ribbon(g, book, right, left, zt) {
       pen.sort((a, c) => a[0] - c[0]);
       q[pen[0][1]] = pen[0][2]; hit = true;
     }
+    // the slope of the stack's foot, beyond the page: kept outside it
+    if (footY > H && q[0] > -r && q[0] < W + r && q[1] > H - r && q[2] < 0 && q[2] > -Tz - B) {
+      const yb = H + (footY - H) * Math.min(1, -q[2] / Tz) + r;
+      if (q[1] < yb) { q[1] = yb; hit = true; }
+    }
     return hit;
   }
   const state = { leftFlat: true, hand: null, mode: 'in' };
@@ -750,21 +821,22 @@ function ribbon(g, book, right, left, zt) {
         a[0] += dx * k * wa / ws; a[1] += dy * k * wa / ws; a[2] += dz * k * wa / ws;
         b[0] -= dx * k * wb / ws; b[1] -= dy * k * wb / ws; b[2] -= dz * k * wb / ws;
       }
-      // a ribbon does not fold flat on itself: between every other joint it keeps 1.7 lengths
+      // a ribbon does not fold flat on itself: between every other joint it keeps 1.88 lengths
+      // (at 1.7 it bent round a radius narrower than itself: the strip folded through itself, cut)
       for (let j = 0; j < n - 2; j++) {
         const a = pos[j], b = pos[j + 2];
         const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], dl = Math.hypot(dx, dy, dz) || 1e-6;
-        if (dl >= seg * 1.7) continue;
-        const k = (dl - seg * 1.7) / dl * .5, wa = j === 0 ? 0 : 1, wb = (j + 2 === n - 1 && state.hand) ? 0 : 1, ws = wa + wb || 1;
+        if (dl >= seg * 1.88) continue;
+        const k = (dl - seg * 1.88) / dl * .5, wa = j === 0 ? 0 : 1, wb = (j + 2 === n - 1 && state.hand) ? 0 : 1, ws = wa + wb || 1;
         a[0] += dx * k * wa / ws; a[1] += dy * k * wa / ws; a[2] += dz * k * wa / ws;
         b[0] -= dx * k * wb / ws; b[1] -= dy * k * wb / ws; b[2] -= dz * k * wb / ws;
       }
-      // nor bends sharply: over four lengths it keeps three
+      // nor bends sharply: over four lengths it keeps three and a half
       for (let j = 0; j < n - 4; j++) {
         const a = pos[j], b = pos[j + 4];
         const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], dl = Math.hypot(dx, dy, dz) || 1e-6;
-        if (dl >= seg * 3) continue;
-        const k = (dl - seg * 3) / dl * .35, wa = j === 0 ? 0 : 1, wb = (j + 4 === n - 1 && state.hand) ? 0 : 1, ws = wa + wb || 1;
+        if (dl >= seg * 3.5) continue;
+        const k = (dl - seg * 3.5) / dl * .35, wa = j === 0 ? 0 : 1, wb = (j + 4 === n - 1 && state.hand) ? 0 : 1, ws = wa + wb || 1;
         a[0] += dx * k * wa / ws; a[1] += dy * k * wa / ws; a[2] += dz * k * wa / ws;
         b[0] -= dx * k * wb / ws; b[1] -= dy * k * wb / ws; b[2] -= dz * k * wb / ws;
       }
@@ -872,10 +944,10 @@ function ribbon(g, book, right, left, zt) {
 function setPhi(sc, phi, L) {
   sc.phi = phi;
   sc.hinge.rotation.y = phi;
-  { // the shadow drawn in under what lies on the table: under the right side only once it is shut
-    const u = sc.shadow.userData;                      // (its right edge where it is)
-    const share = 1 - smooth(Math.PI * .35, Math.PI, phi) * (Math.max(0, -sc.g.vx) / (u.w));
-    sc.shadow.scale.x = share; sc.shadow.position.x = u.right - u.w * share / 2;
+  { // the shadow on the table: under the right side alone while it is shut, under both as it opens
+    const k = 1 - smooth(0, Math.PI * .42, phi);                    // (phi: 0 lying open, pi shut: the left side under it once the board is nearly down)
+    sc.shadow.material.opacity = k; sc.shadowR.material.opacity = 1 - k;
+    sc.shadow.visible = k > 0; sc.shadowR.visible = k < 1;
   }
   sc.rib.state.leftFlat = phi < .02;
   // the spine: from the back board's edge to the front board's, bowed outwards
@@ -898,6 +970,15 @@ function setPhi(sc, phi, L) {
   sc.cast.material.uniforms.reach.value = Math.max(0, -co) * .9 + .12;
   for (const m of sc.mats) m.uniforms.L.value.copy(L);
   sc.rib.setLight(L);
+}
+// the open book pressed flat (u = 1) or let be (0): its stacks of pages spread out, the paper edges
+// the reader draws at its sides; it gives a little under the hand
+function press(sc, u) { sc.right.square(1 - u); sc.left.square(1 - u); }
+async function pressTo(sc, a, b, run) {
+  await tween(650, (t) => {
+    const e = inout(t);
+    press(sc, a + (b - a) * e);
+  }, run);
 }
 function setPlace(sc, { dx = 0, dy = 0, dz = 0, rz = 0 } = {}) {
   sc.place = { dx, dy, dz, rz };
@@ -1021,13 +1102,14 @@ async function close() {
   EYE.x = g.X; EYE.y = innerHeight * .6;
   const sc = scene = build(g, pics, S.book, p);
   const L = light(sc);
-  setPlace(sc); setPhi(sc, 0, L); sc.rib.set('out');
+  setPlace(sc); setPhi(sc, 0, L); sc.rib.set('out'); press(sc, 1);      // (as the reader lays it: pressed flat)
   cam.zoom = 1; cam.k = 1;
   if (!(await mount(run))) { dispose(scene); scene = null; return false; }
   frame();
   // over the reader's pages, the same: they go from under it
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   hide(true);
+  await pressTo(sc, 1, 0, run);                                      // (from straight above, let go: its pages gather up)
   await tween(900, (t) => { const e = inout(t); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, t); }, run);
   sc.rib.reset();
   await tween(2400, (t, now) => sc.rib.move(-1, t, now), run);
@@ -1048,13 +1130,16 @@ async function open() {
   const p = S.units[S.ui][0];
   const run = cur = { skip: false };
   holdModel(8);
-  const pics = Faces.need(p, 3500, SIDES);
+  // (everything ready before the book is brought: its pictures, decoded and on the card; it does
+  // not come blank and get its pages after)
+  const pics = Faces.need(p, 8000, SIDES);
   if (!(await mount(run))) { await done(); return; }
   EYE.x = g.X; EYE.y = innerHeight * .6;
   // the camera off the table (when it is not already: the book put away a moment ago)
   const rise = cam.zoom < ZOOM - .01 ? tween(700, (t) => { const e = inout(t); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, t); }, run) : null;
   // the pictures of this spread: wanted now, come while it is brought (it lies shut till they do)
-  let got = await Promise.race([pics, new Promise((r) => setTimeout(r, 250))]);
+  let got = await pics;
+  if (cur !== run) return;
   const stand = { recto: null };
   const make = (f) => build(g, f, S.book, p);
   // shut, its pages are not seen: made with what there is, made again when the pictures come
@@ -1068,6 +1153,8 @@ async function open() {
   dispose(scene);
   let sc = scene = make(fits(g, got) ? got : filler(got));
   fitTable();
+  sc.root.traverse((m) => { const t = m.material?.uniforms?.map?.value || m.material?.map; if (t) R.gl.initTexture(t); });
+  R.gl.compile(R.scene, R.cam);
   const L = light(sc);
   setPhi(sc, Math.PI, L); sc.rib.set('in');
   const dy = innerHeight * ZOOM - g.Y + 80;
@@ -1104,6 +1191,7 @@ async function open() {
   sc.rib.set('out');
   await tween(1000, (t) => { const e = inout(t); cam.zoom = ZOOM + (1 - ZOOM) * e; cam.k = smooth(.45, 1, t); }, run);
   cam.zoom = 1; cam.k = 1; frame();
+  await pressTo(sc, 0, 1, run);                                      // (straight above it now: pressed flat)
   if (cur !== run) return;
   await done();
 }

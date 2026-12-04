@@ -35,6 +35,11 @@ from Foundation import NSURL, NSObject, NSTimer, NSUserDefaults
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+path_entries = os.environ.get("PATH", "").split(os.pathsep)
+for homebrew_bin in ("/opt/homebrew/bin", "/usr/local/bin"):
+    if os.path.isdir(homebrew_bin) and homebrew_bin not in path_entries:
+        path_entries.insert(0, homebrew_bin)
+os.environ["PATH"] = os.pathsep.join(path_entries)
 sys.path.insert(0, HERE)
 import model_service  # noqa: E402
 

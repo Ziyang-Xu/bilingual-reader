@@ -19,6 +19,13 @@ A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The lef
   - 笔记靠原句文本定位，页面重建后也能找回位置。
   - 有专门的笔记视图，可以按书或标签筛选，也可以导出 Markdown。
 - **目录、书签、阅读进度**：EPUB 目录和 PDF 书签都能读；每本书记住读到哪一页。
+- **书本是一个实物**：打开、合上、换书时，书出现在桌上（WebGL，Three.js）。
+  - 皮面书板、有厚度的书页、书脊，丝带会被拿起摆到书后，桌上有阴影。
+  - 书翻开后，相机移到正上方，再把书压平：两侧纸叠摊开，露出纸边的厚度。合书时先松开，再升起相机。
+  - 动画结束时，相机正对书本，和阅读页面逐像素对齐后交还给页面，不会跳。
+  - 翻页是真实的卷页：纸贴在圆柱上卷过去，正反两面都是这一页本身的图。
+- **纸张与台灯**：每页的羊皮纸旧化效果（泛黄、霉斑、水渍）由页面文字生成，相邻页的污渍连贯。可以开一盏台灯照亮书页，光圈可拖动、可调。
+- **不闪烁**：按钮、设置、侧边栏的切换都在 View Transition 里完成，不会出现空白帧。
 
 ## 翻译做得比逐句机翻好在哪里
 
@@ -44,6 +51,7 @@ open ~/Applications/双语阅读器.app
 - **按需加载**：模型在第一次需要翻译时才加载，空闲 15 分钟后自动卸载，释放约 7 GB 内存。其他本机程序（比如 [粤提示](https://github.com/Ziyang-Xu/cantonese-helper)）也可以共用这个服务。
 - 菜单里有：打开阅读器、暂停或继续翻译、选择书库文件夹、查看翻译日志、立即释放模型内存、开机启动开关。
 - 在 Finder 或启动台里再次点开这个应用，会直接打开阅读器。
+- **PATH**：从 Finder、Dock 或开机自启打开的应用，macOS 只给 `/usr/bin:/bin:/usr/sbin:/sbin`，不含 Homebrew 的 `/opt/homebrew/bin`，于是找不到 poppler，书库里的 PDF 全部打不开。现在启动脚本、`reader_app.py`、`build.py`、`serve.py` 都会把 Homebrew 的目录加进 PATH。`install.sh` 会先检查 poppler 是否已安装；如果翻译时仍找不到，日志里只记一行提示（`brew install poppler`），不会每本书各报一次错。
 
 ## 安装
 
@@ -102,7 +110,14 @@ serve.py        静态文件 + 接口（搜索、笔记、目录、书签与进�
 mlx_server.sh   TranslateGemma 的 MLX 服务（命令行单独使用时）
 app/            菜单栏应用（reader_app.py）、按需加载的模型服务（model_service.py）、安装脚本
 glossary.tsv    术语表
+faces.py        后台无头 Chrome：给翻页和书本动画拍页面图
 web/            阅读器（index.html、app.js 排版与高亮、features.js 搜索/笔记/目录/书签、style.css）
+  book.js       书本场景（Three.js）：开书、合书、换书，丝带、桌面、阴影、相机
+  pagecurl.js   翻页（WebGL 卷页）
+  parchment.js  羊皮纸效果
+  lamp.js       台灯
+  vendor/       Three.js r187、OpenCC（繁体转换）
+docs/design.md  设计文档：已完成部分的原理、已知问题、台灯与书架的计划、开销分析
 ```
 
 以下内容**不在仓库里**，只保存在本机：

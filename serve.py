@@ -50,6 +50,11 @@ READING = os.path.join(HERE, "cache", "reading.json")   # heartbeat of the reade
 STATE = os.path.join(NOTES_DIR, "state.json")
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 LOCK = threading.Lock()
+# poppler (pdfinfo, pdftotext, pdftohtml, pdftoppm) is in Homebrew's bin, which is not on the PATH
+# an app opened from Finder, the Dock or at login is given (/usr/bin:/bin:/usr/sbin:/sbin)
+for _bin in ("/usr/local/bin", "/opt/homebrew/bin"):
+    if os.path.isdir(_bin) and _bin not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = _bin + os.pathsep + os.environ.get("PATH", "")
 
 
 # ---------------------------------------------------------------- storage

@@ -9,6 +9,10 @@ ID="io.github.ziyang-xu.bilingual-reader"
 [ -x "$REPO/.venv-mlx/bin/python" ] || { echo "missing .venv-mlx: see README (uv venv ... && uv pip install mlx-lm pyobjc-framework-Cocoa)"; exit 1; }
 "$REPO/.venv-mlx/bin/python" -c "import AppKit" 2>/dev/null || VIRTUAL_ENV="$REPO/.venv-mlx" uv pip install pyobjc-framework-Cocoa
 
+# PDFs are read with poppler (pdfinfo, pdftotext, pdftohtml, pdftoppm) from Homebrew
+BREW_BIN="$(dirname "$(command -v pdfinfo || true)")"
+[ -x "$BREW_BIN/pdfinfo" ] || { echo "missing poppler (PDFs cannot be read): brew install poppler"; exit 1; }
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -29,6 +33,7 @@ PLIST
 cat > "$APP/Contents/MacOS/launcher" <<LAUNCH
 #!/bin/bash
 export BILINGUAL_READER_APP="$APP"
+export PATH="$BREW_BIN:/opt/homebrew/bin:/usr/local/bin:\$PATH"   # an app gets /usr/bin:/bin only: poppler is in Homebrew's bin
 mkdir -p "\$HOME/Library/Logs"
 exec "$REPO/.venv-mlx/bin/python" "$REPO/app/reader_app.py" >> "\$HOME/Library/Logs/BilingualReader.log" 2>&1
 LAUNCH

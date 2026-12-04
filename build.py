@@ -42,6 +42,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -63,6 +64,11 @@ BOOKS = os.path.join(WEB, "data", "books.json")
 SCHEMA = 14         # bump when page JSON changes; older pages are rebuilt
 OLLAMA = os.environ.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")   # local model server (Ollama)
 MLX = os.environ.get("MLX_URL", "http://127.0.0.1:8090")                # mlx_lm.server (see mlx_server.sh)
+# poppler (pdfinfo, pdftotext, pdftohtml, pdftoppm) is in Homebrew's bin, which is not on the PATH
+# an app opened from Finder, the Dock or at login is given (/usr/bin:/bin:/usr/sbin:/sbin)
+for _bin in ("/usr/local/bin", "/opt/homebrew/bin"):
+    if os.path.isdir(_bin) and _bin not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = _bin + os.pathsep + os.environ.get("PATH", "")
 
 
 # ---------------------------------------------------------------- small helpers
@@ -1943,6 +1949,11 @@ def main():
                 files += [os.path.join(d, n) for n in names if n.lower().endswith((".epub", ".pdf"))]
             files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))   # EPUBs, then top-level books first
             backfill_fingerprints()
+            gone = [t for t in ("pdfinfo", "pdftotext", "pdftohtml") if not shutil.which(t)]
+            if gone and any(f.lower().endswith(".pdf") for f in files):
+                log("PDFs skipped: %s not found (PATH %s); install poppler: brew install poppler"
+                    % (", ".join(gone), os.environ.get("PATH", "")))
+                files = [f for f in files if not f.lower().endswith(".pdf")]
             log("library %s: %d books (%d epub, %d pdf)" % (root, len(files),
                 sum(f.lower().endswith(".epub") for f in files), sum(f.lower().endswith(".pdf") for f in files)))
             for i, f in enumerate(files, 1):
