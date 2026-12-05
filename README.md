@@ -1,12 +1,12 @@
 # 双语对照阅读器 · Bilingual Reader
 
-把你自己的 PDF 和 EPUB 书，翻译成**保留原书排版**的中文对照版：左边是原书页面，右边是同一页的中文。译文放在原文段落所在的位置，两边滚动完全同步。鼠标悬停任意一句，另一侧对应的那一句同时高亮。全部在本机运行，翻译用本地的 TranslateGemma 模型。
+把你自己的 PDF 和 EPUB 书，翻译成**保留原书排版**的中文对照版：左边是原书页面，右边是同一页的中文。译文放在原文段落所在的位置，两边滚动完全同步。鼠标悬停任意一句，两侧对应的那一句同时划上铅笔线。全部在本机运行，翻译用本地的 TranslateGemma 模型。
 
-A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The left pane shows the original page and the right pane the same page with the text removed and the Chinese translation set where each paragraph was. Both panes scroll in sync, and sentences highlight each other on hover. Translation runs on your Mac with TranslateGemma (MLX); no account or cloud API is needed.
+A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The left pane shows the original page and the right pane the same page with the text removed and the Chinese translation set where each paragraph was. Both panes scroll in sync, and the sentence you point at is pencil-marked on both sides. Translation runs on your Mac with TranslateGemma (MLX); no account or cloud API is needed.
 
 ## 功能
 
-- **句子级对照**：悬停任一侧的句子，另一侧对应句同时高亮；点击固定高亮。
+- **句子级对照**：指到任一侧的句子，两侧对应句下面划出铅笔线，页边画一道朱红短线和印刷小手 ☞；点击换成朱笔线固定住，Shift 点击另一句可选一段。
 - **原位排版**：PDF 去掉文字只留背景，EPUB 隐藏文字层，译文按原文段落的位置和大小排进去。
   - 正文每段首行缩进，整栏用统一字号。
   - 标题单独加粗放大，放大倍数和粗细可以用滑块调。
@@ -138,7 +138,8 @@ app/            菜单栏应用（reader_app.py）、按需加载的模型服务
 glossary.tsv    术语表
 native.py       不用翻译的书：认出来的中文书整理成对开页（EPUB 先排成 PDF，扫描版用 Vision 认字）
 faces.py        后台无头 Chrome：给翻页和书本动画拍页面图
-web/            阅读器（index.html、app.js 排版与高亮、features.js 搜索/笔记/目录/书签、style.css）
+web/            阅读器（index.html、app.js 排版与指句、features.js 搜索/笔记/目录/书签、style.css）
+  marks.js      句子上的铅笔线、朱笔线、页边短线和小手
   book.js       书本场景（Three.js）：开书、合书、换书、取书还书，书签、桌面、阴影、相机
   shelf.js      书柜（Three.js）：右墙的固定书柜、装订好的书和散页捆、桌上的书、书房里的视角
   chamber.js    房间：墙、地板、大窗和窗帘、油画、壁炉、地球仪、蕨

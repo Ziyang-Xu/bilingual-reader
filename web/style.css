@@ -13,7 +13,7 @@ body {
   --ink: #efe6cf; --ink-2: #b9b09a; --good: #7cc47f; --bad: #e0705f;
   --bg: #241216; --panel: var(--slate); --text: var(--ink); --muted: var(--ink-2); --line: #45413a;
   --btn: var(--slate-2); --btn-hover: #333d3f; --seg: var(--slate-3); --seg-on: var(--gold); --seg-on-text: #1b160d;
-  --accent: var(--gold); --hl: rgba(255, 196, 0, .32); --pin: rgba(255, 160, 0, .42); --pin-line: rgba(225, 120, 0, .9);
+  --accent: var(--gold);
   --shadow: 0 2px 4px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.5);
   --sheet-filter: none;
   --serif: "Baskerville", "KingHwaOldSong", "Songti SC", Georgia, serif;
@@ -23,7 +23,6 @@ body {
   --slate-bg: var(--noise), var(--fans), linear-gradient(180deg, #313a3c, var(--slate) 140px, var(--slate-2));
   --wine-bg: var(--noise), url("img/foliage-red.svg"), linear-gradient(180deg, #5e2333, var(--wine) 55%, var(--wine-2));
 }
-body.theme-dim, body.theme-invert { --hl: rgba(255, 196, 0, .26); --pin: rgba(255, 170, 0, .34); }
 body.theme-dim { --sheet-filter: brightness(.68) contrast(1.06) saturate(.9); }
 body.theme-invert { --sheet-filter: invert(.9) hue-rotate(180deg) brightness(1.04); }
 
@@ -162,8 +161,6 @@ body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
 .pagelayer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .hl-layer { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
 .hlrect { position: absolute; cursor: pointer; border-radius: 3px; pointer-events: auto; }
-.hlrect.hover { background: #fff0b8; }
-.hlrect.pin { background: #ffd98a; }
 
 /* translation boxes placed where the original paragraphs are */
 .tbox {
@@ -193,17 +190,26 @@ body.mode-list #trans { max-width: 46em; }
 #trans h4 { font: 600 12px/1 -apple-system, sans-serif; color: var(--muted); letter-spacing: .08em; margin: 26px 0 12px; }
 #trans h4:first-child { margin-top: 0; }
 #trans p { margin: 0 0 1em; }
-.sent { cursor: pointer; border-radius: 3px; transition: background .08s; }
+.sent { cursor: pointer; border-radius: 3px; }
 .sent.b { font-weight: 700; -webkit-text-stroke: var(--bold-stroke, 0em) currentColor; }
 .sent.i { font-style: italic; }
-.sent.hover { background: var(--hl); }
-.sent.pin { background: var(--pin); }
-.tbox .sent.hover { background: rgba(255, 210, 60, .35); }
-.tbox .sent.pin { background: rgba(255, 180, 40, .45); }
 .sent .en { display: none; }
 body.mode-list.show-en .sent { display: block; margin-bottom: .5em; }
 body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13px/1.45 -apple-system, sans-serif; }
 .empty { color: var(--muted); }
+
+/* ---------------------------------------------------------------- the reader's marks (marks.js):
+   pencil under what is pointed at, red ink under what is picked out, a vermilion rule and a
+   printer's hand in the margin. On a page they are under its filter (dim, inverted); on the
+   translation's list in a dark theme, a pale pencil and a brighter vermilion. */
+.marks { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3;
+  mix-blend-mode: multiply; --pencil: #55524d; --rubric: #9a2a18; --hand: #2a1d14; }
+.marks path { fill: none; stroke-linecap: round; }
+.marks .pencil .line { stroke: var(--pencil); }
+.marks .ink .line, .marks .rule { stroke: var(--rubric); }
+.marks text { fill: var(--hand); font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols2', serif; }
+body.theme-dim .sheet > .marks { --rubric: #bf371f; }
+body.mode-list:not(.theme-light) #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --rubric: #e56a4c; --hand: #e4d9c3; }
 
 /* ---------------------------------------------------------------- notes marks */
 .sent.noted { box-shadow: inset 0 -0.28em 0 rgba(46, 160, 90, .30); }

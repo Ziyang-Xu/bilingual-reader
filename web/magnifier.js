@@ -15,7 +15,7 @@ import * as THREE from './vendor/three.module.js';
 import { ROOM_GLSL } from './room.js?v=1797100000';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
-const TAKE = 1.7, MIN = 1.4, PUT = 1.22, MAX = 3.2, NHL = 32;
+const TAKE = 1.7, MIN = 1.4, PUT = 1.22, MAX = 3.2;
 const HANDLE = 38 * Math.PI / 180;                    // the handle: down to the right, this far below level
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const $ = (id) => document.getElementById(id);
@@ -59,7 +59,7 @@ void main() {
 }`;
 const lensFS = () => `
 uniform sampler2D tBg, tA, tB; uniform vec4 rBg, rA, rB; uniform float hasA, hasB, uM, uFade;
-uniform vec4 hl[${NHL}]; uniform vec3 hlc[${NHL}]; uniform int nhl;
+uniform sampler2D tM; uniform vec4 rM; uniform float hasM, invM;
 varying vec2 vW;
 ${lampGLSL()}
 ${ROOM_GLSL}
@@ -104,13 +104,10 @@ void main() {
     c[i] = under(q, edge * 2.8 - 0.35)[i];
     if (i == 1) qg = q;
   }
-  vec3 mk = vec3(1.0);                                // (the sentence pointed at, marked on it)
-  for (int i = 0; i < ${NHL}; i++) {
-    if (i >= nhl) break;
-    vec4 b = hl[i];
-    if (qg.x > b.x && qg.y > b.y && qg.x < b.x + b.z && qg.y < b.y + b.w) mk = min(mk, hlc[i]);
-  }
-  c *= mk;
+  // the reader's marks on the pages: multiplied into them; laid over, on inverted ones
+  vec2 qm = (qg - rM.xy) / rM.zw;
+  vec4 mk = texture2D(tM, qm) * (inside(qm) * hasM);
+  c = invM > 0.5 ? c * (1.0 - mk.a) + mk.rgb : c * (1.0 - mk.a + mk.rgb);
   float on = step(0.5, lampS.w);
   if (on > 0.5) c *= lampLight(vec3(qg, 0.0), vec3(0.0, 0.0, 1.0), 1.0);
   vec2 sh = glassShadow(qg);
@@ -164,8 +161,8 @@ const U = {
   uToL: { value: new THREE.Vector3(-0.42, -0.52, 0.74) },
   tBg: { value: null }, tA: { value: null }, tB: { value: null },
   rBg: { value: new THREE.Vector4(0, 0, 1, 1) }, rA: { value: new THREE.Vector4(0, 0, 1, 1) }, rB: { value: new THREE.Vector4(0, 0, 1, 1) },
-  hasA: { value: 0 }, hasB: { value: 0 }, nhl: { value: 0 },
-  hl: { value: Array.from({ length: NHL }, () => new THREE.Vector4()) }, hlc: { value: Array.from({ length: NHL }, () => new THREE.Vector3(1, 1, 1)) },
+  hasA: { value: 0 }, hasB: { value: 0 },
+  tM: { value: null }, rM: { value: new THREE.Vector4(0, 0, 1, 1) }, hasM: { value: 0 }, invM: { value: 0 },
 };
 
 function build() {
@@ -178,7 +175,7 @@ function build() {
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 0, -1, 1, 4000);
   cam.position.z = 2000;
   const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
-  U.tBg.value = U.tA.value = U.tB.value = blank;
+  U.tBg.value = U.tA.value = U.tB.value = U.tM.value = blank;
   const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
   const quad = (fs, uniforms, order) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false, ...over }));
@@ -318,28 +315,52 @@ function ground() {
   U.tBg.value = R.bg; U.rBg.value.set(0, 0, W, H);
   return waiting;
 }
-// the sentence pointed at or pinned, as it is marked on the pages (in an EPUB's frame too)
+// the reader's marks on the pages (marks.js: pencil, red ink, the rule and the hand in the margin),
+// drawn again into a picture of their own where they lie on the window, when they change
 function marks() {
-  let n = 0;
-  const colour = (el) => {
-    const pin = el.classList.contains('pin'), zh = el.classList.contains('sent');
-    return pin ? (zh ? [1, .88, .66] : [1, .85, .54]) : (zh ? [1, .93, .7] : [1, .94, .72]);
-  };
-  const seen = new Set();
-  for (const map of [S.rects, S.zh]) for (const els of map.values()) for (const el of els) {
-    if (n >= NHL || seen.has(el) || !(el.classList.contains('hover') || el.classList.contains('pin'))) continue;
-    seen.add(el);
-    const doc = el.ownerDocument, fr = doc !== document ? doc.defaultView?.frameElement : null;
-    const at = fr?.getBoundingClientRect(), z = fr ? at.width / (doc.defaultView.innerWidth || at.width) : 1;
-    for (const q of el.getClientRects()) {
-      if (n >= NHL || q.width < 1) continue;
-      U.hl.value[n].set(fr ? at.left + q.left * z : q.left, fr ? at.top + q.top * z : q.top, q.width * z, q.height * z);
-      U.hlc.value[n].set(...colour(el));
-      n++;
+  const svgs = [...document.querySelectorAll('.row:not(.turning) > .sheet > svg.marks')].filter((s) => s.firstChild);
+  const invert = document.body.classList.contains('theme-invert');
+  const key = svgs.map((s) => { const r = s.parentElement.getBoundingClientRect(); return `${r.left},${r.top},${r.width}:${s.innerHTML}`; }).join('|') + invert;
+  if (key === R.mkKey) return;
+  R.mkKey = key; U.hasM.value = 0;
+  R.mk?.dispose(); R.mk = null;
+  if (!svgs.length) return;
+  const parts = svgs.map((s) => {
+    const sheet = s.parentElement, r = sheet.getBoundingClientRect(), z = r.width / sheet.offsetWidth, q = s.getBBox();
+    return { s, sheet, r, z, box: [r.left + q.x * z - 4, r.top + q.y * z - 4, r.left + (q.x + q.width) * z + 4, r.top + (q.y + q.height) * z + 4] };
+  });
+  const x0 = Math.min(...parts.map((p) => p.box[0])), y0 = Math.min(...parts.map((p) => p.box[1]));
+  const w = Math.max(...parts.map((p) => p.box[2])) - x0, h = Math.max(...parts.map((p) => p.box[3])) - y0;
+  const sc = Math.min(2 * (devicePixelRatio || 1), 4096 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.ceil(w * sc); c.height = Math.ceil(h * sc);
+  const g = c.getContext('2d');
+  for (const { s, sheet, r, z } of parts) {
+    g.setTransform(sc * z, 0, 0, sc * z, (r.left - x0) * sc, (r.top - y0) * sc);
+    g.filter = invert ? getComputedStyle(sheet).filter : 'none';
+    for (const el of s.querySelectorAll('path, text')) {
+      g.save();
+      let alpha = 1;
+      for (let e = el; e !== s; e = e.parentElement) alpha *= +(e.getAttribute('opacity') ?? 1);
+      const turn = /rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/.exec(el.closest('g[transform]')?.getAttribute('transform') || '');
+      if (turn) { g.translate(+turn[2], +turn[3]); g.rotate(turn[1] * Math.PI / 180); g.translate(-turn[2], -turn[3]); }
+      g.globalAlpha = alpha;
+      const look = getComputedStyle(el);
+      if (el.tagName === 'path') {
+        g.strokeStyle = look.stroke; g.lineWidth = +el.getAttribute('stroke-width'); g.lineCap = 'round';
+        g.stroke(new Path2D(el.getAttribute('d')));
+      } else {
+        g.fillStyle = look.fill; g.font = `${el.getAttribute('font-size')}px ${look.fontFamily}`;
+        g.textAlign = el.getAttribute('text-anchor') === 'end' ? 'right' : 'left'; g.textBaseline = 'middle';
+        g.fillText(el.textContent, +el.getAttribute('x'), +el.getAttribute('y'));
+      }
+      g.restore();
     }
   }
-  U.nhl.value = n;
+  R.mk = new THREE.CanvasTexture(c);
+  Object.assign(R.mk, { flipY: false, colorSpace: THREE.NoColorSpace, premultiplyAlpha: true, generateMipmaps: false, minFilter: THREE.LinearFilter });
+  U.tM.value = R.mk; U.rM.value.set(x0, y0, w, h); U.hasM.value = 1; U.invM.value = invert ? 1 : 0;
 }
+document.addEventListener('marks', () => { if (out) draw(); });
 
 // ------------------------------------------------------------------ in the hand
 let out = false, M = TAKE, m = MIN, up = 0, at = [0, 0], to = [0, 0], from = [0, 0], pointer = null;

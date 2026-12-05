@@ -29,12 +29,10 @@ const $ = (id) => document.getElementById(id);
 const FACE = (() => { const m = /[?&]face=([\d.]+),([\d.]+)/.exec(location.search); return m ? { w: +m[1], h: +m[2] } : null; })();
 const fid = (p, id) => `${p}:${id}`;
 const savePrefs = () => localStorage.setItem('readerPrefs', JSON.stringify(PREFS));
-// Highlights: opaque colours in a layer blended with "multiply" -> overlapping line boxes
-// merge into one even shape (no darker bands, no outlines) and the text stays crisp.
+// An EPUB page's sentences: areas over its lines (the marks on them are drawn on the sheet, marks.js;
+// a noted one keeps its green line here), in a layer blended with "multiply" so the text stays crisp.
 const FRAME_CSS = `#hl-layer { position:absolute; left:0; top:0; width:100%; height:100%; z-index:100000; pointer-events:none; mix-blend-mode:multiply; }
 #hl-layer .hlrect { position:absolute; pointer-events:auto; cursor:pointer; border-radius:4px; }
-#hl-layer .hlrect.hover { background:#fff0b8; }
-#hl-layer .hlrect.pin { background:#ffd98a; }
 #hl-layer .hlrect.noted { box-shadow:inset 0 -5px 0 #bfe6cb; }`;
 
 // ---------------------------------------------------------------- startup
@@ -69,9 +67,9 @@ async function init() {
     $('headWeight').value = PREFS.headWeight; $('headWeightV').textContent = ['常规', '中等', '粗', '特粗', '特粗+描边'][PREFS.headWeight - 1];
   };
   showHead();
-  $('headScale').oninput = (e) => { PREFS.headScale = +e.target.value; savePrefs(); showHead(); fitAll(); };
-  $('headWeight').oninput = (e) => { PREFS.headWeight = +e.target.value; savePrefs(); showHead(); applyChrome(); };
-  $('headReset').onclick = () => { PREFS.headScale = 1.3; PREFS.headWeight = 4; savePrefs(); showHead(); applyChrome(); fitAll(); };
+  $('headScale').oninput = (e) => { PREFS.headScale = +e.target.value; savePrefs(); showHead(); fitAll(); Marks.draw(); };
+  $('headWeight').oninput = (e) => { PREFS.headWeight = +e.target.value; savePrefs(); showHead(); applyChrome(); Marks.draw(); };
+  $('headReset').onclick = () => { PREFS.headScale = 1.3; PREFS.headWeight = 4; savePrefs(); showHead(); applyChrome(); fitAll(); Marks.draw(); };
   $('barPin').onclick = () => { PREFS.barPin = !PREFS.barPin; savePrefs(); rerender(applyChrome); };
   $('bookAnim').onclick = () => { PREFS.bookAnim = !PREFS.bookAnim; savePrefs(); applyChrome(); };
   $('btnShelf').onclick = (e) => { e.currentTarget.blur(); openShelfView(); };
@@ -2257,7 +2255,7 @@ function setupFonts() {
     const single = FONTS.some(([, stack, one]) => one && stack === sel.value);
     document.documentElement.style.setProperty('--bold-stroke', single ? '0.03em' : '0em');
     localStorage.setItem('zhFont', sel.value);
-    fitAll();
+    fitAll(); Marks.draw();
   };
   sel.onchange = apply;
   apply();
@@ -2287,6 +2285,7 @@ function paint() {
     el.classList.toggle('pin', f === S.pinned || S.sel.includes(f));
     el.classList.toggle('noted', S.noted?.has(f) || false);
   }
+  Marks.draw();                                        // (the reader's pencil and red ink, marks.js)
 }
 
 function scrollPageTo(f) {
