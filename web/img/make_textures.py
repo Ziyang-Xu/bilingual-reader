@@ -128,3 +128,40 @@ open('paper.svg', 'w').write('''<svg xmlns="http://www.w3.org/2000/svg" width="3
 <rect width="320" height="320" filter="url(#f)" opacity=".7"/><rect width="320" height="320" filter="url(#g)" opacity=".35"/></svg>''')
 # (page tint, toning, foxing, stains and worn edges are painted per page by web/parchment.js)
 print('ok')
+
+# the table cloth: wine velvet damask, the foliage woven in a lighter nap, an ogee lattice and its
+# rosettes laid in gold thread
+def tablecloth(w=240, h=320, scale=.7):
+    shapes, veins, stems, blooms, dots = foliage_half()
+    fill_d, stem_d, vein_d = ' '.join(shapes + blooms + dots), ' '.join(stems), ' '.join(veins)
+    half = (f'<g id="h"><path d="{fill_d}" transform="translate(1.2 1.8)" fill="#000" fill-opacity=".30"/>'
+            f'<path d="{stem_d}" transform="translate(1.2 1.8)" fill="none" stroke="#000" stroke-opacity=".30" stroke-width="4"/>'
+            f'<path d="{fill_d}" fill="#e8c29a" fill-opacity=".072"/>'
+            f'<path d="{stem_d}" fill="none" stroke="#e8c29a" stroke-opacity=".1" stroke-width="3"/>'
+            f'<path d="{vein_d}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1"/></g>')
+    motif = half + '<g id="m"><use href="#h"/><use href="#h" transform="scale(-1 1)"/></g>'
+    centres = [(w / 2, h / 2), (0, 0), (w, 0), (0, h), (w, h)]
+    ogee = []
+    for cx, cy in centres:
+        for d in (-1, 1):
+            for k, inset in ((0, 0), (1, 6)):
+                ogee.append((k, f'M{cx} {cy - h / 2 + inset} C{cx} {cy - h * .3 + inset} {cx + d * (w / 2 - inset)} {cy - h * .2} {cx + d * (w / 2 - inset)} {cy} '
+                                f'C{cx + d * (w / 2 - inset)} {cy + h * .2} {cx} {cy + h * .3 - inset} {cx} {cy + h / 2 - inset}'))
+    gold_ = '#d6a95c'
+    lat = (f'<path d="{" ".join(p for k, p in ogee if k == 0)}" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="2.4" transform="translate(.8 1.2)"/>'
+           f'<path d="{" ".join(p for k, p in ogee if k == 0)}" fill="none" stroke="{gold_}" stroke-opacity=".17" stroke-width="1.5"/>'
+           f'<path d="{" ".join(p for k, p in ogee if k == 0)}" fill="none" stroke="#fff0c8" stroke-opacity=".07" stroke-width=".5" stroke-dasharray="1.2 2.2"/>'
+           f'<path d="{" ".join(p for k, p in ogee if k == 1)}" fill="none" stroke="{gold_}" stroke-opacity=".09" stroke-width=".6"/>')
+    ros = []
+    for cx, cy in [(w / 2, 0), (w / 2, h), (0, h / 2), (w, h / 2)]:
+        petals = ' '.join(bloom(cx, cy, r, 8, rot) for r, rot in ((13, 0), (6.5, math.pi / 8)))
+        ros.append(f'<path d="{petals}" transform="translate(.8 1.2)" fill="#000" fill-opacity=".3"/><path d="{petals}" fill="{gold_}" fill-opacity=".2"/>'
+                   f'<circle cx="{cx}" cy="{cy}" r="2.2" fill="#f4d894" fill-opacity=".34"/>')
+        for a in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+            ros.append(f'<circle cx="{cx + 18 * math.cos(a):.1f}" cy="{cy + 18 * math.sin(a):.1f}" r="1.5" fill="{gold_}" fill-opacity=".22"/>')
+    uses = ''.join(f'<use href="#m" transform="translate({x} {y}) scale({scale})"/>' for x, y in centres)
+    wv = ('<pattern id="wv" width="3" height="3" patternUnits="userSpaceOnUse">'
+          '<rect width="3" height="1" fill="#000" fill-opacity=".10"/><rect x="2" width="1" height="3" fill="#ffdcc0" fill-opacity=".022"/></pattern>')
+    return svg(w, h, f'<defs>{motif}{wv}</defs>{uses}<rect width="{w}" height="{h}" fill="url(#wv)"/>{lat}{"".join(ros)}')
+
+open('table-damask.svg', 'w').write(tablecloth())

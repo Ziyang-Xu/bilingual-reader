@@ -9,10 +9,11 @@ pages at the same size, and photographs each sheet with its worn edge (transpare
 One Chrome, one tab, started at the first request and closed after IDLE s without one. It is
 driven over --remote-debugging-pipe (fd 3 in, fd 4 out: JSON messages ending in a NUL byte).
 
-    FACES.get(port, cfg, book, page, side, fit) -> PNG bytes or None
+    FACES.get(port, cfg, book, page, side, fit, hr) -> PNG bytes or None
       cfg: {"pw":, "ph":, "dpr":, "prefs": {...}, "font": "..."}  (from the reader)
       side: "verso" (the original) or "recto" (the translation); "vbase" / "rbase": what lies under
         either page (its stack of pages, the pages beneath it), for the book as a thing (web/book.js)
+      hr: that sheet at hr times the screen's pixels, for the reading glass (web/magnifier.js)
     FACES.fit(port, cfg, book, page) -> {"ui":, "k":, "lens":, "fit": [...]} or None
       the type sizes the translation of that page's unit was set in here (fitted as the reader
       fits them: the same browser at the same pixel ratio): the reader takes them instead of
@@ -41,6 +42,7 @@ CHROMES = [
 ]
 IDLE = 240                      # s without a request: Chrome is closed (~250 MB)
 KEEP = 32                       # faces kept in memory
+KEEP_SHARP = 4                  # ... and of the sharp ones (several MB each)
 
 
 def chrome_path():
@@ -50,7 +52,7 @@ def chrome_path():
 class Pipe:
     """Chrome DevTools protocol over the pipe."""
 
-    def __init__(self, exe, dpr):
+    def __init__(self, exe, dpr, prefix="bilingual-reader-faces-", extra=()):
         cmd_r, cmd_w = os.pipe()          # we write, Chrome reads (its fd 3)
         res_r, res_w = os.pipe()          # Chrome writes (its fd 4), we read
 
@@ -62,7 +64,7 @@ class Pipe:
             os.dup2(b, 4)
 
         # a profile of its own (a second Chrome on one profile quits at once), gone when it is
-        self.profile = tempfile.mkdtemp(prefix="bilingual-reader-faces-")
+        self.profile = tempfile.mkdtemp(prefix=prefix)
         self.proc = subprocess.Popen(
             [exe, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + self.profile,
              "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
@@ -72,7 +74,7 @@ class Pipe:
              # the fonts are measured otherwise, every line a fraction of a pixel off the reader's
              # (the spacing seemed to change as a turn began and ended)
              "--force-device-scale-factor=%g" % dpr,
-             "about:blank"],
+             *extra, "about:blank"],
             preexec_fn=fds, pass_fds=(3, 4), stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(cmd_r)
@@ -148,6 +150,7 @@ class Faces:
             shutil.rmtree(d, ignore_errors=True)
         self.lock = threading.Lock()        # one render at a time
         self.cache = OrderedDict()          # key -> PNG
+        self.sharp = OrderedDict()          # (key, side, hr) -> PNG, for the reading glass
         self.fits = OrderedDict()           # (cfg, book, page, mtime) -> the unit's type sizes
         self.pipe = None
         self.session = None
@@ -220,19 +223,22 @@ class Faces:
             time.sleep(0.05)
         raise RuntimeError("page not ready: " + cond)
 
-    def get(self, port, cfg, book, page, side, fit=None):
+    def get(self, port, cfg, book, page, side, fit=None, hr=1):
         sig = json.dumps(cfg, sort_keys=True)
         mtime = self.mtime(book, page)
         if mtime is None:
             return None
         key = (sig, book, page, mtime, json.dumps(fit) if fit else None)
+        cache, ck = (self.sharp, (key, side, hr)) if hr > 1 else (self.cache, (key, side))
         with self.lock:
             self.last = time.time()
-            if (key, side) in self.cache:
-                self.cache.move_to_end((key, side))
-                return self.cache[(key, side)]
+            if ck in cache:
+                cache.move_to_end(ck)
+                return cache[ck]
             for attempt in (1, 2):
                 try:
+                    if hr > 1:
+                        return self.sharpen(port, cfg, sig, key, book, page, side, fit, hr)
                     return self.render(port, cfg, sig, key, book, page, side, fit)
                 except Exception:
                     self.stop()              # start afresh once
@@ -266,7 +272,8 @@ class Faces:
         except OSError:
             return None
 
-    def render(self, port, cfg, sig, key, book, page, side, fit=None):
+    def lay(self, port, cfg, sig, book, page, fit=None):
+        """The unit of `page` laid out in the tab; where its two sheets are."""
         dpr = float(cfg.get("dpr", 2))
         if self.pipe and self.dpr != dpr:
             self.stop()                     # another screen (or zoom): Chrome again at its ratio
@@ -283,32 +290,51 @@ class Faces:
                 self.fits[(sig, book, q, m)] = sizes
         while len(self.fits) > KEEP:
             self.fits.popitem(last=False)
+        return rects
+
+    def shoot(self, r, scale=1):
+        png = self.call("Page.captureScreenshot", {
+            "format": "png", "fromSurface": True, "captureBeyondViewport": False, "optimizeForSpeed": True,
+            "clip": {"x": r["x"], "y": r["y"], "width": r["w"], "height": r["h"], "scale": scale}}, 60)["data"]
+        return base64.b64decode(png)
+
+    def render(self, port, cfg, sig, key, book, page, side, fit=None):
+        rects = self.lay(port, cfg, sig, book, page, fit)
         out = None
 
-        def shoot(rects):
+        def keep(rects):
             nonlocal out
             for s, r in rects.items():
                 if not r:
                     continue
-                png = self.call("Page.captureScreenshot", {
-                    "format": "png", "fromSurface": True, "captureBeyondViewport": False, "optimizeForSpeed": True,
-                    "clip": {"x": r["x"], "y": r["y"], "width": r["w"], "height": r["h"], "scale": 1}})["data"]
-                data = base64.b64decode(png)
-                self.cache[(key, s)] = data
+                data = self.cache[(key, s)] = self.shoot(r)
                 if s == side:
                     out = data
 
-        shoot(rects)
+        keep(rects)
         # what lies under the two pages (their stacks, the pages beneath), for the book as a thing
         # (web/book.js): taken in the same pass, the page laid out once
         try:
-            shoot(self.js("faceBases()") or {})
+            keep(self.js("faceBases()") or {})
         finally:
             self.js("faceBasesDone()")
         while len(self.cache) > KEEP:
             self.cache.popitem(last=False)
         self.last = time.time()
         return out
+
+    def sharpen(self, port, cfg, sig, key, book, page, side, fit, hr):
+        """One sheet at hr times the screen's pixels: its type drawn afresh at that size, a PDF's
+        page picture asked for that much wider (faceSharpen)."""
+        r = self.lay(port, cfg, sig, book, page, fit).get(side)
+        if not r:
+            return None
+        self.js("faceSharpen(%g)" % hr, 60)
+        data = self.sharp[(key, side, hr)] = self.shoot(r, hr)
+        while len(self.sharp) > KEEP_SHARP:
+            self.sharp.popitem(last=False)
+        self.last = time.time()
+        return data
 
 
 FACES = Faces()

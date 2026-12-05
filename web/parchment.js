@@ -62,7 +62,7 @@ const Parchment = (() => {
   // seen from behind.
   function flipped(src) {
     const cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height;
-    const ctx = cv.getContext('2d');
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.translate(src.width, 0); ctx.scale(-1, 1); ctx.drawImage(src, 0, 0);
     return cv;
   }
@@ -292,22 +292,45 @@ const Parchment = (() => {
 
   // The sheet's worn outline, as an alpha mask: its outer edges frayed a little and uneven, its
   // corners rounded or chipped, the older the sheet the more. The edge at the spine (`spine`:
-  // 'l' or 'r') is bound and stays straight. A data URL, cached.
+  // 'l' or 'r') is bound and stays straight. A promise of a URL of it, decoded, cached (encoded off
+  // the page's thread: done on it, a new book's sheets held up its animation a tenth of a second)
   const masks = new Map();
   function mask(seed, aspect, spine) {
     const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
-    if (masks.has(key)) return masks.get(key);
+    let m = masks.get(key);
+    if (m) { masks.delete(key); masks.set(key, m); return m.ready; }
     // bound on the right: the back of the sheet bound on the left (paint, flipped)
-    const url = maskCanvas(seed, aspect, spine === 'r' ? 'l' : spine, spine === 'r').toDataURL('image/png');
-    masks.set(key, url);
-    if (masks.size > 60) masks.delete(masks.keys().next().value);
-    return url;
+    const cv = maskCanvas(seed, aspect, spine === 'r' ? 'l' : spine, spine === 'r');
+    m = {};
+    m.ready = new Promise((res) => cv.toBlob(res, 'image/png')).then(async (b) => {
+      m.url = URL.createObjectURL(b);
+      m.img = new Image(); m.img.src = m.url;                // (held, so it is there when laid on)
+      await m.img.decode().catch(() => {});
+      return m.url;
+    });
+    masks.set(key, m);
+    if (masks.size > 80) {                                   // (the oldest let go, unless on a sheet)
+      const [k, old] = masks.entries().next().value;
+      masks.delete(k);
+      if (old.url && !document.querySelector(`[style*="${old.url}"]`)) URL.revokeObjectURL(old.url);
+    }
+    return m.ready;
+  }
+  // the same, as a canvas (cached)
+  const maskPics = new Map();
+  function maskPic(seed, aspect, spine) {
+    const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
+    if (maskPics.has(key)) return maskPics.get(key);
+    const cv = maskCanvas(seed, aspect, spine === 'r' ? 'l' : spine, spine === 'r');
+    maskPics.set(key, cv);
+    if (maskPics.size > 24) maskPics.delete(maskPics.keys().next().value);
+    return cv;
   }
   function maskCanvas(seed, aspect, spine, mirror = false) {
     const MW = 480, MH = Math.round(MW * aspect), r = rng(seed ^ 0x5bd1e995);
     const c = character(rng(seed)), wear = .6 + c.age * 1.5;            // in px of the mask (~1.5 px on screen)
     const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH;
-    const ctx = cv.getContext('2d'), img = ctx.createImageData(MW, MH), px = img.data;
+    const ctx = cv.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(MW, MH), px = img.data;   // (read back to be encoded)
     const nEdge = lattice(r, 64), nFine = lattice(r, 256);
     // corners: a radius each, and now and then a chip out of one (outer corners only)
     const outer = spine === 'l' ? [1, 2] : [0, 3];                     // 0 tl, 1 tr, 2 br, 3 bl
@@ -374,5 +397,7 @@ const Parchment = (() => {
     sheet.append(cv);
   }
 
-  return { seedOf, apply, prepare, hash, edgeColor, mask, leaf };
+  // the paper of the sheet itself, its tint (an RGB triple 0..255)
+  const paper = (seed) => character(rng(seed)).base.map((v) => Math.round(255 * v));
+  return { seedOf, apply, prepare, hash, edgeColor, paper, mask, maskPic, leaf };
 })();

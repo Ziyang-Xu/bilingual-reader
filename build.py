@@ -82,7 +82,7 @@ def log(msg):
 
 def write_json_atomic(path, obj, indent=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
+    tmp = "%s.%d.tmp" % (path, os.getpid())         # (the server writes some of these too)
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=indent)
         f.flush()
@@ -856,28 +856,82 @@ def style_at(runs, x, y):
 
 
 def erase_text(src, dst, boxes, W, H):
-    """Copy of the page image with every text line painted over by the colours
-    found just left and right of it (a horizontal gradient per pixel row)."""
-    from PIL import Image
-    im = Image.open(src).convert("RGB")
+    """Copy of the page image with every text line painted over by the paper beside it: row by row,
+    a gradient between the paper found left and right of the box. The paper is looked for past any
+    other line of text on that row (two sentences share a line: the pixels just outside one box are
+    the letters of the next), and only taken if it is near the box's own paper (its commonest
+    colour: letters are the lesser part of it) -- else that colour: sampled from ink or a drawing
+    beside it, a row came out a dark bar across the whole line. Rules through a box are kept."""
+    from PIL import Image, ImageChops, ImageDraw
+    orig = Image.open(src).convert("RGB")
+    im = orig.copy()
     sx, sy = im.width / W, im.height / H
-    px = im.load()
+    rects = []
     for x0, y0, x1, y1 in boxes:
         h = (y1 - y0) * sy
         X0, X1 = int(x0 * sx - 0.12 * h) - 1, int(x1 * sx + 0.12 * h) + 2
         Y0, Y1 = int(y0 * sy - 0.12 * h) - 1, int(y1 * sy + 0.18 * h) + 2
-        X0, Y0 = max(X0, 3), max(Y0, 0)
-        X1, Y1 = min(X1, im.width - 4), min(Y1, im.height)
-        if X1 <= X0 or Y1 <= Y0:
-            continue
+        X0, Y0 = max(X0, 0), max(Y0, 0)
+        X1, Y1 = min(X1, im.width), min(Y1, im.height)
+        if X1 > X0 and Y1 > Y0:
+            rects.append((X0, Y0, X1, Y1))
+    mask = Image.new("L", im.size, 0)                  # where there is text (any box)
+    draw = ImageDraw.Draw(mask)
+    for X0, Y0, X1, Y1 in rects:
+        draw.rectangle((X0, Y0, X1 - 1, Y1 - 1), fill=255)
+    src_px, text = orig.load(), mask.load()
+    for X0, Y0, X1, Y1 in rects:
+        paper = dominant(orig.crop((X0, Y0, X1, Y1)))
+        def beside(x, step, y):
+            """the paper next to the box on this side, looking past other lines of text and marks"""
+            got = []
+            for _ in range(48):
+                if not 0 <= x < im.width:
+                    break
+                if not text[x, y]:
+                    c = src_px[x, y]
+                    if sum(abs(c[i] - paper[i]) for i in range(3)) < 48:
+                        got.append(c)
+                        if len(got) == 4:
+                            break
+                x += step
+            if len(got) < 2:
+                return paper
+            return tuple(sum(c[i] for c in got) // len(got) for i in range(3))
         for y in range(Y0, Y1):
-            L = tuple(sum(px[X0 - k, y][c] for k in (1, 2, 3)) // 3 for c in range(3))
-            R = tuple(sum(px[X1 + k, y][c] for k in (0, 1, 2)) // 3 for c in range(3))
-            row = Image.new("RGB", (2, 1)); row.putpixel((0, 0), L); row.putpixel((1, 0), R)
+            row = Image.new("RGB", (2, 1))
+            row.putpixel((0, 0), beside(X0 - 1, -1, y)); row.putpixel((1, 0), beside(X1, 1, y))
             im.paste(row.resize((X1 - X0, 1), Image.BILINEAR), (X0, y))
+        # rules through the box stay: a table's line right across it and on past it (an underline
+        # ends with its words, and goes with them), or one down it going on above and below
+        # (letters never fill a whole row or column)
+        e = 3
+        xa, xb, ya, yb = max(X0 - e, 0), min(X1 + e, im.width), max(Y0 - e, 0), min(Y1 + e, im.height)
+        around = orig.crop((xa, ya, xb, yb))
+        marked = ImageChops.difference(around, Image.new("RGB", around.size, paper)).convert("L").point(
+            lambda v: 255 if v >= 40 else 0)
+        across = marked.crop((X0 - xa, Y0 - ya, X1 - xa, Y1 - ya)).resize((1, Y1 - Y0), Image.BOX).getdata()
+        sides = [marked.crop((0, Y0 - ya, X0 - xa, Y1 - ya)), marked.crop((X1 - xa, Y0 - ya, xb - xa, Y1 - ya))]
+        past = [s.resize((1, Y1 - Y0), Image.BOX).getdata() if s.width else [0] * (Y1 - Y0) for s in sides]
+        for k, v in enumerate(across):
+            if v >= 247 and max(past[0][k], past[1][k]) >= 247:
+                im.paste(orig.crop((X0, Y0 + k, X1, Y0 + k + 1)), (X0, Y0 + k))
+        down = marked.crop((X0 - xa, 0, X1 - xa, yb - ya))
+        for k, v in enumerate(down.resize((X1 - X0, 1), Image.BOX).getdata()):
+            if v >= 247:
+                im.paste(orig.crop((X0 + k, Y0, X0 + k + 1, Y1)), (X0 + k, Y0))
     tmp = dst + ".tmp.jpg"
     im.save(tmp, quality=82)
     os.replace(tmp, dst)
+
+
+def dominant(crop):
+    """The commonest colour of a piece of a page (its paper: letters cover the lesser part)."""
+    from PIL import Image
+    small = crop.resize((max(1, min(160, crop.width // 2)), max(1, min(40, crop.height // 2))), Image.NEAREST)
+    q = small.quantize(colors=6)
+    n, i = max(q.getcolors())
+    return tuple(q.getpalette()[3 * i:3 * i + 3])
 
 
 # ---------------------------------------------------------------- OCR (scanned PDFs, macOS Vision)
@@ -1369,6 +1423,8 @@ class EpubBook:
         self.npages = len(self.spine)
         t = opf.find(".//{http://purl.org/dc/elements/1.1/}title")
         self.meta_title = (t.text or "").strip() if t is not None else ""
+        t = opf.find(".//{http://purl.org/dc/elements/1.1/}language")
+        self.language = (t.text or "").strip() if t is not None else ""
         self.fixed = b"pre-paginated" in self.z.read(opf_path)
         self.css_sizes, self.css_rotated = {}, set()
         for n in self.z.namelist():
@@ -1688,6 +1744,107 @@ def page_done(path):
     return read_json(path, {}).get("schema") == SCHEMA and read_json(path, {}).get("complete")
 
 
+# ---------------------------------------------------------------- titles
+TITLES = os.path.join(ROOT, "notes", "titles.json")    # 书名的中文：阅读器挑书时的提示，可手改
+
+
+def title_zh(title, tr):
+    """A book's title in the target language too, for the reader's lists, if not there yet."""
+    t = re.sub(r"\s*\((PDF|EPUB)\)$", "", title or "").strip()
+    if not t or t in read_json(TITLES, {}):
+        return
+    try:
+        tr.translate([t])
+        zh = (tr.get(t) or "").strip().strip("《》")
+    except Exception as e:
+        log("title not translated (%s): %s" % (t, e))
+        return
+    if zh and zh != t:
+        d = read_json(TITLES, {})
+        d.setdefault(t, zh)
+        os.makedirs(os.path.dirname(TITLES), exist_ok=True)
+        write_json_atomic(TITLES, d, indent=1)
+
+
+# ---------------------------------------------------------------- books read as printed
+# A Chinese book needs no translation: the reader shows it as printed, two of its pages to a spread
+# (its server makes it ready, native.py), and the translator passes it by. Which books: told from
+# their own text (read once, kept in cache/lang.json), or as set by hand in the reader's library
+# (notes/native.json: fingerprint -> true: read as printed, false: translate)
+NATIVE_SET = os.path.join(ROOT, "notes", "native.json")
+LANG_CACHE = os.path.join(CACHE_DIR, "lang.json")
+CJK_CHAR = re.compile(r"[㐀-䶿一-鿿豈-﫿\U00020000-\U0002ffff]")
+KANA = re.compile(r"[぀-ヿ]")
+OCR_ZH = ("zh-Hans", "zh-Hant", "en-US")
+
+
+def chinese_text(text):
+    """Is this text in Chinese: mostly Chinese characters against words of other languages (a word
+    counted as a character and a half), and not Japanese? None: too little of it to tell."""
+    c, k = len(CJK_CHAR.findall(text)), len(KANA.findall(text))
+    w = len(re.findall(r"[A-Za-zÀ-ÿА-я]+", text))
+    if c + k + w < 120:
+        return None
+    return k < .08 * c and c > .55 * (c + 1.5 * w)
+
+
+def ocr_words(path, first, last, langs=OCR_ZH):
+    """Vision's reading of pages first..last of a scanned PDF, one dict a page (see ocr_page)."""
+    r = subprocess.run([vision_ocr_bin(), path, str(first), str(last), *langs],
+                       capture_output=True, text=True, errors="replace", check=True, timeout=600)
+    return [json.loads(line) for line in r.stdout.splitlines() if line.strip()]
+
+
+def detect_native(path):
+    """True: a book that needs no translation (it is in Chinese). Reads some of its text: a PDF's
+    first pages and some further in (a scan: three pages read by Vision), an EPUB's chapters; with
+    nothing to read, its name."""
+    named = bool(CJK_CHAR.search(os.path.basename(path)))
+    if path.lower().endswith(".epub"):
+        bk = EpubBook(path, "x")
+        names = bk.spine[::max(1, len(bk.spine) // 10)][:12]
+        text = " ".join(re.sub(r"<(script|style|head)\b.*?</\1>|<[^>]+>", " ",
+                               bk.z.read(n).decode("utf-8", "replace"), flags=re.S | re.I) for n in names)
+        said = chinese_text(html.unescape(text))
+        return said if said is not None else bk.language.lower().startswith("zh") or named
+    book = PdfBook(path, "x")
+    n = book.npages
+    if not n:
+        return False
+    text = ""
+    for a, b in ((1, 12), (n // 3, n // 3 + 3), (2 * n // 3, 2 * n // 3 + 3)):
+        if 1 <= a <= n:
+            text += subprocess.run(["pdftotext", "-f", str(a), "-l", str(min(b, n)), path, "-"],
+                                   capture_output=True, text=True, errors="replace", timeout=60).stdout
+    said = chinese_text(text)
+    if said is None and vision_ocr_bin():                 # a scan
+        pages = sorted({max(1, min(n, p)) for p in (3, n // 3, n // 2)})
+        said = chinese_text("".join(l["text"] for p in pages for pg in ocr_words(path, p, p) for l in pg["lines"]))
+    return said if said is not None else named
+
+
+def native_flag(path, fp, detect=True):
+    """True: read as printed; False: to be translated; as set by hand, else as told from its text
+    (detect: read now if not told before). None: not told yet."""
+    chosen = read_json(NATIVE_SET, {})
+    if fp in chosen:
+        return bool(chosen[fp])
+    told = read_json(LANG_CACHE, {})
+    if fp in told:
+        return told[fp] == "zh"
+    if not detect:
+        return None
+    try:
+        res = detect_native(path)
+    except Exception as e:
+        log("could not tell the language of %s: %s" % (path, e))
+        return None
+    told = read_json(LANG_CACHE, {})
+    told[fp] = "zh" if res else ""
+    write_json_atomic(LANG_CACHE, told)
+    return res
+
+
 # ---------------------------------------------------------------- one book
 SKIPPED = os.path.join(CACHE_DIR, "skipped.json")
 
@@ -1958,20 +2115,29 @@ def main():
                 sum(f.lower().endswith(".epub") for f in files), sum(f.lower().endswith(".pdf") for f in files)))
             for i, f in enumerate(files, 1):
                 bid, title = book_id_for(f)
+                # (a book needing no translation: read as printed, nothing to do here. One translated
+                # before, or being translated, stays a translated one)
+                if not any(b["id"] == bid and b.get("pages") for b in read_json(BOOKS, [])) \
+                        and native_flag(f, FINGERPRINTS.get(os.path.abspath(f)) or fingerprint(f)):
+                    log("[%d/%d] %s: needs no translation, read as printed" % (i, len(files), os.path.basename(f)))
+                    unnote_skipped(f)
+                    continue
                 try:
                     book = open_book(f, bid, args.dpi)
                 except Exception as e:
                     log("[%d/%d] cannot open %s: %s" % (i, len(files), f, e))
                     continue
-                process_book(book, tr, list(range(1, book.npages + 1)),
-                             title or nice_title(f, book.meta_title, book.kind), "[%d/%d]" % (i, len(files)))
+                title = title or nice_title(f, book.meta_title, book.kind)
+                title_zh(title, tr)
+                process_book(book, tr, list(range(1, book.npages + 1)), title, "[%d/%d]" % (i, len(files)))
         else:
             bid, title = (args.id, args.title or next((b.get("title") for b in read_json(BOOKS, [])
                                                       if b["id"] == args.id), None)) \
                 if args.id else book_id_for(args.path)
             book = open_book(args.path, bid, args.dpi)
-            process_book(book, tr, args.pages or list(range(1, book.npages + 1)),
-                         args.title or title or nice_title(args.path, book.meta_title, book.kind))
+            title = args.title or title or nice_title(args.path, book.meta_title, book.kind)
+            title_zh(title, tr)
+            process_book(book, tr, args.pages or list(range(1, book.npages + 1)), title)
         status(state="finished", retry_at=None, error=None)
         log("all done; %d sentences translated in this run" % tr.new)
     except KeyboardInterrupt:

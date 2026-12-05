@@ -32,8 +32,12 @@ async function api(path, method = 'GET', body) {
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
-const bookTitle = (id) => (S.books.find((b) => b.id === id)?.title || id).replace(/\s*\((PDF|EPUB)\)$/, (m) => m);
+const bookTitle = (id) => { const t = S.books.find((b) => b.id === id)?.title || id; return titleBoth(t).zh || t; };
+const bookFull = (id) => { const b = titleBoth(S.books.find((x) => x.id === id)?.title || id); return b.zh ? `《${b.zh}》 ${b.orig}` : b.orig; };
 const tagsOf = (text) => [...new Set((text.match(/#[\p{L}\p{N}_\-]+/gu) || []).map((t) => t.slice(1)))];
+// the printed page a sentence stands on: in a book read as printed (its sentences "l…" / "r…" by the
+// side of the spread) not the page the reader counts
+const printedNo = (p, sid) => (sid?.[0] === 'l' ? 2 * p - 2 : sid?.[0] === 'r' ? 2 * p - 1 : p);
 const today = () => new Date().toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- hooks called by app.js
@@ -105,15 +109,22 @@ function setDrawer(open) {
   // the drawer slides in (or out) and the pages, laid out again beside it, move and shrink (or
   // grow) from where they were to where they are now (app.js, steady: a view transition)
   if (!document.startViewTransition) {
-    d.hidden = !open; document.body.classList.toggle('drawer-open', open); rerender(); return;
+    d.hidden = !open; document.body.classList.toggle('drawer-open', open); return rerender();
   }
-  steady(() => {
+  return steady(() => {
     d.hidden = !open; d.classList.remove('out');
     document.body.classList.toggle('drawer-open', open);
     return openUnit(S.ui, S.pinned, true);
   }, open ? 'drawer-open' : 'drawer-close');
 }
-function closeDrawer() { setDrawer(false); }
+function closeDrawer() { return setDrawer(false); }
+// the drawer shut, and the window come to rest without it (before the book is moved)
+async function shutDrawer() {
+  if (!drawerOpen()) return;
+  await closeDrawer();
+  await vtNow?.finished.catch(() => {});
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
 
 // ---------------------------------------------------------------- notes on the page
 function anchorFid(a) {
@@ -151,7 +162,7 @@ const sortFids = (fids) => fids.slice().sort((a, b) => S.order.indexOf(a) - S.or
 function scrollToSel() {
   const f = S.sel[0];
   if (!f) return;
-  if (PREFS.mode === 'list') S.zh.get(f)?.[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (modeNow() === 'list') S.zh.get(f)?.[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
   scrollPageTo(f);
 }
 
@@ -222,7 +233,7 @@ function noteCard(n, { compact = false, query = '' } = {}) {
   el.className = 'ncard' + (compact ? ' compact' : '');
   const en = (n.anchors || []).map((a) => a.en).join(' '), zh = (n.anchors || []).map((a) => a.zh).join('');
   el.innerHTML = `
-    <div class="nmeta">${compact ? '' : `<span class="nbook">${esc(bookTitle(n.book))}</span> · `}p.${n.page} · ${esc((n.updated || n.created || '').slice(0, 10))}
+    <div class="nmeta">${compact ? '' : `<span class="nbook">${esc(bookTitle(n.book))}</span> · `}p.${printedNo(n.page, n.anchors?.[0]?.sid)} · ${esc((n.updated || n.created || '').slice(0, 10))}
       <span class="nact"><button data-a="go" class="icon" title="跳到原文"><svg class="ic"><use href="#i-go"/></svg></button><button data-a="edit" class="icon" title="编辑"><svg class="ic"><use href="#i-edit"/></svg></button><button data-a="del" class="icon" title="删除"><svg class="ic"><use href="#i-del"/></svg></button></span></div>
     ${compact ? '' : `<div class="q-zh">${mark(zh, query)}</div><div class="q-en">${mark(en, query)}</div>`}
     ${n.text ? `<div class="ntext">${linkTags(mark(n.text, query))}</div>` : ''}`;
@@ -244,18 +255,17 @@ function goNote(n) {
 async function go(book, page, sid) {
   if (!S.books.find((b) => b.id === book)) {          // translated since the page was loaded
     S.books = await (await fetch('data/books.json', { cache: 'no-store' })).json();
-    $('book').innerHTML = '';
-    for (const b of S.books) $('book').add(new Option(b.title, b.id));
   }
-  if (book !== S.book.id) { $('book').value = book; openBook(book, page, sid); }
+  if (book !== S.book.id) openBook(book, page, sid);
   else if (!page || unitIndexOf(page) === S.ui) { if (sid) pin(sid, 'both'); }   // (here already: not set again)
   else steady(() => openUnit(unitIndexOf(page), sid));   // (the window held till the pages are drawn)
 }
 
 function copySelection() {
   const s = selectionQuote();
-  const text = s.map((x) => x.en).join(' ') + '\n' + zhOut(s.map((x) => x.zh).join(''))
-    + `\n— ${bookTitle(S.book.id)}，第 ${parseInt(S.sel[0], 10)} 页`;
+  const en = s.map((x) => x.en).join(isNative() ? '' : ' ');
+  const text = [en, zhOut(s.map((x) => x.zh).join(''))].filter(Boolean).join('\n')
+    + `\n— ${bookFull(S.book.id)}，第 ${printedNo(parseInt(S.sel[0], 10), s[0]?.id)} 页`;
   navigator.clipboard?.writeText(text);
   const use = $('npCopy').querySelector('use');
   use.setAttribute('href', '#i-done'); $('npCopy').classList.add('on');
@@ -264,7 +274,8 @@ function copySelection() {
 
 // ---------------------------------------------------------------- drawer
 function openDrawer(tab) {
-  F.tab = tab;
+  F.tab = F.lastTab = tab;
+  closeCatalog();
   setDrawer(true);
   for (const b of $('dtabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === tab);
   $('dTitle').textContent = $('dtabs').querySelector(`[data-v=${tab}]`)?.title || '';
@@ -273,7 +284,6 @@ function openDrawer(tab) {
   if (tab === 'notes') renderNotes();
   if (tab === 'toc') renderToc();
   if (tab === 'marks') renderMarks();
-  if (tab === 'library') renderLibrary();
 }
 
 function toggleDrawer(tab) {
@@ -317,7 +327,7 @@ async function runSearch() {
     }
     const el = document.createElement('div');
     el.className = 'hit';
-    el.innerHTML = `<span class="pg">${hit.page}</span><div><div class="q-zh">${mark(zhOut(hit.zh), q)}</div><div class="q-en">${mark(hit.en, q)}</div></div>`;
+    el.innerHTML = `<span class="pg">${printedNo(hit.page, hit.sid)}</span><div><div class="q-zh">${mark(zhOut(hit.zh), q)}</div><div class="q-en">${mark(hit.en, q)}</div></div>`;
     el.onclick = () => go(hit.book, hit.page, fid(hit.page, hit.sid));
     box.append(el);
   }
@@ -367,11 +377,13 @@ function exportNotes() {
   let md = `# 读书笔记\n\n导出于 ${today()} · ${notes.length} 条` + (F.tagFilter ? ` · #${F.tagFilter}` : '') + '\n';
   let lastBook = null;
   for (const n of notes) {
-    if (n.book !== lastBook) { lastBook = n.book; md += `\n## ${bookTitle(n.book)}\n`; }
+    if (n.book !== lastBook) { lastBook = n.book; md += `\n## ${bookFull(n.book)}\n`; }
     const a0 = (n.anchors || [])[0];
     const link = `${base}#book=${encodeURIComponent(n.book)}&page=${n.page}` + (a0 ? `&sid=${encodeURIComponent(fid(a0.page, a0.sid))}` : '');
-    md += `\n### 第 ${n.page} 页` + ((n.tags || []).length ? ' · ' + n.tags.map((t) => '#' + t).join(' ') : '') + '\n\n';
-    md += `> ${(n.anchors || []).map((a) => a.en).join(' ')}\n>\n> ${(n.anchors || []).map((a) => a.zh).join('')}\n\n`;
+    md += `\n### 第 ${printedNo(n.page, a0?.sid)} 页` + ((n.tags || []).length ? ' · ' + n.tags.map((t) => '#' + t).join(' ') : '') + '\n\n';
+    const zh = (n.anchors || []).map((a) => a.zh).join('');
+    const native = S.books.find((b) => b.id === n.book)?.native;
+    md += `> ${(n.anchors || []).map((a) => a.en).join(native ? '' : ' ')}\n` + (zh ? `>\n> ${zh}\n` : '') + '\n';
     if (n.text) md += n.text + '\n\n';
     md += `[打开原书](${link}) · ${(n.created || '').slice(0, 10)}\n`;
   }
@@ -414,7 +426,7 @@ function renderToc() {
     el.className = 'toc' + (built.has(e.page) ? '' : ' todo');
     el.style.paddingLeft = `${10 + e.level * 16}px`;
     el.dataset.page = e.page;
-    el.innerHTML = `<span>${esc(e.title)}</span><span class="pg">${e.page}</span>`;
+    el.innerHTML = `<span>${esc(e.title)}</span><span class="pg">${e.label ?? e.page}</span>`;
     el.title = built.has(e.page) ? '' : '这一页还没有翻译，会跳到之后最近的已译页';
     el.onclick = () => go(S.book.id, e.page, null);
     box.append(el);
@@ -449,8 +461,8 @@ function toggleBookmark() {
   if (m) F.state.bookmarks = F.state.bookmarks.filter((x) => x !== m);
   else {
     const p = currentPage();
-    const firstZh = S.order.filter((f) => parseInt(f, 10) === p).map((f) => S.sent.get(f)?.zh).find(Boolean) || '';
-    F.state.bookmarks.push({ book: S.book.id, page: p, title: tocTitleAt(p) || firstZh.slice(0, 30), created: today() });
+    const first = S.order.filter((f) => parseInt(f, 10) === p).map((f) => (isNative() ? S.sent.get(f)?.en : S.sent.get(f)?.zh)).find(Boolean) || '';
+    F.state.bookmarks.push({ book: S.book.id, page: p, title: tocTitleAt(p) || first.slice(0, 30), created: today() });
   }
   saveState();
   updateMarkButton();
@@ -469,7 +481,7 @@ function renderMarks() {
     if (m.book !== lastBook) { lastBook = m.book; const h = document.createElement('h5'); h.textContent = bookTitle(m.book); box.append(h); }
     const el = document.createElement('div');
     el.className = 'toc';
-    el.innerHTML = `<span>${esc(m.title || '书签')}</span><span class="pg">${m.page}</span><button class="x" title="删除书签">×</button>`;
+    el.innerHTML = `<span>${esc(m.title || '书签')}</span><span class="pg">${pageLabel(S.books.find((b) => b.id === m.book), m.page)}</span><button class="x" title="删除书签">×</button>`;
     el.onclick = (e) => {
       if (e.target.classList.contains('x')) {
         F.state.bookmarks = F.state.bookmarks.filter((x) => x !== m); saveState(); renderMarks(); updateMarkButton(); return;
@@ -482,9 +494,7 @@ function renderMarks() {
 
 // ---------------------------------------------------------------- wiring (after app.js defined $, S ...)
 document.addEventListener('DOMContentLoaded', function wire() {
-  $('btnSearch').onclick = () => toggleDrawer('search');
-  $('btnNotes').onclick = () => toggleDrawer('notes');
-  $('btnToc').onclick = () => toggleDrawer('toc');
+  $('btnToc').onclick = () => (drawerOpen() ? closePanels() : openDrawer(F.lastTab || 'toc'));   // 索引
   $('btnMark').onclick = () => toggleBookmark();
   $('dClose').onclick = () => closeDrawer();
   for (const b of $('dtabs').querySelectorAll('button')) b.onclick = () => openDrawer(b.dataset.v);
@@ -509,7 +519,13 @@ document.addEventListener('DOMContentLoaded', function wire() {
     for (const x of $('libFilter').querySelectorAll('button')) x.classList.toggle('on', x === b);
     renderLibrary();
   };
-  $('progress').onclick = () => toggleDrawer('library');
+  $('catClose').onclick = () => closeCatalog();
+  let tl;
+  $('libQ').addEventListener('input', () => { clearTimeout(tl); tl = setTimeout(renderLibrary, 150); });
+  $('libQ').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeCatalog(); }
+    if (e.key === 'Enter') $('libTree').querySelector('.lbook.open')?.click();
+  });
   $('npAdd').onclick = () => openEditor('new');
   $('npCopy').onclick = copySelection;
   $('npClose').onclick = () => { if (F.editing) closeEditor(); pin(null); };
@@ -522,6 +538,21 @@ document.addEventListener('DOMContentLoaded', function wire() {
 });
 
 // ---------------------------------------------------------------- library: folders, books, progress
+// the catalogue (书目): a card of every book, in the study; found by its name in either language
+const catalogOpen = () => !$('catalog').hidden;
+function openCatalog() {
+  closeDrawer(); closePops();
+  $('catalog').hidden = false;
+  renderLibrary();
+  $('libQ').focus({ preventScroll: true });
+}
+function closeCatalog() {
+  if (!catalogOpen()) return false;
+  $('catalog').hidden = true; clearTimeout(F.libT); $('libQ').blur();
+  return true;
+}
+window.openCatalog = openCatalog; window.closeCatalog = closeCatalog;
+document.addEventListener('titles', () => { if (catalogOpen()) renderLibrary(); });
 F.libFilter = 'all';
 F.libOpen = new Set(JSON.parse(localStorage.getItem('libOpen') || '[]'));
 
@@ -535,7 +566,7 @@ async function renderLibrary() {
   let d;
   try { d = await api('library'); } catch (e) {
     $('libSummary').innerHTML = '<span class="muted" title="书库信息暂时读不到（服务器忙），稍后自动重试">…</span>';
-    F.libT = setTimeout(() => drawerOpen() && F.tab === 'library' && renderLibrary(), 10000);
+    F.libT = setTimeout(() => catalogOpen() && renderLibrary(), 10000);
     return;
   }
   const t = d.totals, j = d.job, m = d.model;
@@ -557,8 +588,10 @@ async function renderLibrary() {
     <div class="bar"><i style="width:${libPct(t.pages_done, t.pages)}%"></i></div>
     <div class="now">${now}<br>${model}<br><span title="书库文件夹"><svg class="ic"><use href="#i-lib"/></svg>${esc(d.root || '—')}</span></div>`;
 
-  const keep = (b) => F.libFilter === 'all' || (F.libFilter === 'active' && (b.state === 'current' || b.state === 'partial'))
-    || (F.libFilter === 'done' && b.state === 'done') || (F.libFilter === 'todo' && (b.state === 'queued' || b.state === 'skipped'));
+  const q = $('libQ').value.trim().toLowerCase();
+  const found = (b) => !q || [bookName(b), titleZh(bookName(b)), b.path].some((t) => (t || '').toLowerCase().includes(q));
+  const keep = (b) => found(b) && (F.libFilter === 'all' || (F.libFilter === 'active' && (b.state === 'current' || b.state === 'partial' || b.state === 'preparing'))
+    || (F.libFilter === 'done' && (b.state === 'done' || b.state === 'native')) || (F.libFilter === 'todo' && (b.state === 'queued' || b.state === 'skipped')));
   // folder tree
   const root = { dirs: new Map(), books: [] };
   for (const b of d.books) {
@@ -584,8 +617,10 @@ async function renderLibrary() {
       const done = books.reduce((a, b) => a + b.done, 0), total = books.reduce((a, b) => a + (b.total || 0), 0);
       const det = document.createElement('details');
       det.className = 'dir';
-      det.open = F.libOpen.has(key) || books.some((b) => b.state === 'current') || F.libFilter !== 'all';
-      det.innerHTML = `<summary><span>${esc(name)}</span><span class="cnt"><svg class="ic"><use href="#i-done"/></svg>${books.filter((b) => b.state === 'done').length}/${books.length} · ${libPct(done, total)}%</span></summary>`;
+      // (open as well: the folder of the book being read, and the library's only folder)
+      const here = typeof S !== 'undefined' && S.book?.id;
+      det.open = F.libOpen.has(key) || books.some((b) => b.state === 'current' || (here && b.id === here)) || (node === root && node.dirs.size === 1) || F.libFilter !== 'all' || !!q;
+      det.innerHTML = `<summary><span>${esc(name)}</span><span class="cnt"><svg class="ic"><use href="#i-done"/></svg>${books.filter((b) => b.state === 'done' || b.state === 'native').length}/${books.length} · ${libPct(done, total)}%</span></summary>`;
       det.addEventListener('toggle', () => {
         det.open ? F.libOpen.add(key) : F.libOpen.delete(key);
         localStorage.setItem('libOpen', JSON.stringify([...F.libOpen]));
@@ -606,13 +641,13 @@ async function renderLibrary() {
   }
   if (!box.children.length) box.innerHTML = '<p class="empty">这里没有书</p>';
   box.scrollTop = scroll;
-  F.libT = setTimeout(() => drawerOpen() && F.tab === 'library' && renderLibrary(), 10000);
+  F.libT = setTimeout(() => catalogOpen() && renderLibrary(), 10000);
 }
 
 function libBook(b) {
   const el = document.createElement('div');
   const open = b.id && b.done > 0;
-  el.className = `lbook ${b.state}` + (open ? ' open' : '');
+  el.className = `lbook ${b.state}` + (open ? ' open' : '') + (b.id && typeof S !== 'undefined' && b.id === S.book?.id ? ' reading' : '');
   if (b.id) el.dataset.id = b.id;
   const st = {
     current: `<svg class="ic"><use href="#i-run"/></svg>${b.done}/${b.total || '?'}`,
@@ -620,14 +655,33 @@ function libBook(b) {
     done: `<svg class="ic"><use href="#i-done"/></svg>${b.total || b.done}`,
     queued: `<svg class="ic"><use href="#i-todo"/></svg>${b.total || ''}`,
     skipped: `<svg class="ic"><use href="#i-x"/></svg>`,
+    native: `<svg class="ic"><use href="#i-done"/></svg>${b.total || ''}`,
+    preparing: `<svg class="ic"><use href="#i-run"/></svg>${b.total || ''}`,
   }[b.state];
-  const file = b.path.split('/').pop();
+  // (one not translated yet read as printed instead, or the other way about)
+  const choose = b.kind && !b.native && (b.state === 'queued' || b.state === 'skipped') ? ['原版阅读', true, '不翻译：按原书左右两页对开来读']
+    : b.kind && b.native ? ['改为翻译', false, '交给翻译（在原版阅读之外）'] : null;
+  const file = b.path.split('/').pop(), name = bookName(b), zh = titleZh(name);
   el.innerHTML = `
-    <div class="row1"><span class="name" title="${esc(b.path)}">${esc(bookName(b))}</span>
+    <div class="row1"><span class="name" title="${esc(b.path)}">${esc(zh || name)}</span>
+      ${choose ? `<button class="lread" title="${choose[2]}">${choose[0]}</button>` : ''}
+      ${b.native ? '<span class="tag-kind native" title="不需要翻译：按原书左右两页对开来读">原版</span>' : ''}
       ${b.kind ? `<span class="tag-kind">${b.kind.toUpperCase()}</span>` : ''}<span class="st">${st}</span></div>
-    ${bookName(b) !== file.replace(/\.(pdf|epub)$/i, '') && bookName(b) !== file ? `<div class="file">${esc(file)}</div>` : ''}
+    ${zh ? `<div class="orig">${esc(name)}</div>` : name !== file.replace(/\.(pdf|epub)$/i, '') && name !== file ? `<div class="file">${esc(file)}</div>` : ''}
     ${b.state === 'skipped' ? `<div class="file">${esc(b.reason || '')}</div>` : ''}
-    ${b.done ? `<div class="bar small"><i style="width:${libPct(b.done, b.total || b.done)}%"></i></div>` : ''}`;
-  if (open) el.onclick = async () => go(b.id, (await savedPage(b.id)) || null, null);
+    ${b.state === 'preparing' ? '<div class="file">正在整理成书…</div>' : ''}
+    ${b.done && !b.native ? `<div class="bar small"><i style="width:${libPct(b.done, b.total || b.done)}%"></i></div>` : ''}`;
+  const read = el.querySelector('.lread');
+  if (read) read.onclick = async (ev) => {
+    ev.stopPropagation(); read.disabled = true;
+    try { await api('native', 'PUT', { path: b.path, native: choose[1] }); } catch (err) { console.warn(err); }
+    setTimeout(() => catalogOpen() && renderLibrary(), 300);
+  };
+  // chosen in the study: brought into view on the bookcase and taken from it
+  if (open) el.onclick = async () => {
+    closeCatalog();
+    if (window.BookAnim?.choose?.(b.id)) return;
+    go(b.id, (await savedPage(b.id)) || null, null);
+  };
   return el;
 }

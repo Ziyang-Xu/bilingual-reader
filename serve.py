@@ -15,12 +15,15 @@ API (all JSON):
                                              the screen needs (bg=1: with its text painted over, under the
                                              translation); kept in memory for a while, never on disk
   GET    /data/<book>/book/<file>            an EPUB's files, read from the .epub itself (nothing unpacked)
-  GET    /api/face?book=..&p=..&side=verso|recto&cfg=..[&fit=..]   a sheet as the reader draws it (PNG), for the page
+  GET    /api/face?book=..&p=..&side=verso|recto&cfg=..[&fit=..][&hr=..]   a sheet as the reader draws it (PNG), for the page
                                              turn (faces.py); fit: the reader's own type sizes for the translation
   GET    /api/fit?book=..&p=..&cfg=..        the type sizes of that page's translation, set as the reader sets
                                              them (faces.py): taken instead of fitting the page as it turns
   GET    /api/library                        the library folder as a tree of books with translation progress,
                                              the running translation and the model service state
+  PUT    /api/native                         {path, native}: a book of the library read as printed, or translated
+Books needing no translation (Chinese ones) are made ready to be read as printed (native.py) as the library
+is looked at, and every minute; data/books.json lists them with the translated ones.
 
 Notes and state live in notes/ (plain JSON, written atomically, previous version kept as .bak)."""
 import functools
@@ -37,6 +40,7 @@ import threading
 import time
 import uuid
 import zipfile
+import zlib
 from collections import OrderedDict
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qs, unquote, urlparse
@@ -46,6 +50,7 @@ WEB = os.path.join(HERE, "web")
 DATA = os.path.join(WEB, "data")
 NOTES_DIR = os.path.join(HERE, "notes")
 NOTES = os.path.join(NOTES_DIR, "notes.json")
+TITLES = os.path.join(NOTES_DIR, "titles.json")      # 书名的中文（挑书时的提示），可手改
 READING = os.path.join(HERE, "cache", "reading.json")   # heartbeat of the reader in use
 STATE = os.path.join(NOTES_DIR, "state.json")
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
@@ -78,8 +83,23 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def books():
+def translated_books():
     return read_json(os.path.join(DATA, "books.json"), [])
+
+
+NATIVE = None                       # books read as printed (native.py), once the server runs
+
+
+def books():
+    """Every book the reader has: the translated ones (books.json) and those read as printed."""
+    reg = translated_books()
+    if not NATIVE:
+        return reg
+    built = [b for b in reg if b.get("pages")]
+    ids, fps = {b.get("id") for b in built}, {b.get("fingerprint") for b in built}
+    mine = [e for e in NATIVE.books() if e["id"] not in ids and e["fingerprint"] not in fps]
+    ids = {e["id"] for e in mine}
+    return [b for b in reg if b.get("id") not in ids] + mine
 
 
 def source_of(book_id):
@@ -95,15 +115,31 @@ def source_of(book_id):
 _ZIPS = {}
 
 
+class SharedZip:
+    """An .epub held open for the server's threads, read one at a time (read together, now and then
+    one got another's bytes: a bad CRC); opened afresh once if a read fails."""
+    def __init__(self, src):
+        self.src, self.z, self.lock = src, zipfile.ZipFile(src), threading.Lock()
+
+    def read(self, name):
+        with self.lock:
+            try:
+                return self.z.read(name)
+            except (zipfile.BadZipFile, zlib.error, OSError):
+                self.z.close()
+                self.z = zipfile.ZipFile(self.src)
+                return self.z.read(name)
+
+
 def epub_zip(book_id):
     src = source_of(book_id)
     if not src or not src.lower().endswith(".epub"):
         return None
     with LOCK:
         z = _ZIPS.get(book_id)
-        if z is None or z[0] != src:
-            z = _ZIPS[book_id] = (src, zipfile.ZipFile(src))
-        return z[1]
+        if z is None or z.src != src:
+            z = _ZIPS[book_id] = SharedZip(src)
+        return z
 
 
 class PageImages:
@@ -212,7 +248,7 @@ class Index:
 
     def refresh(self):
         seen = set()
-        for path in glob.glob(os.path.join(DATA, "*", "p[0-9][0-9][0-9].json")):
+        for path in glob.glob(os.path.join(DATA, "*", "p[0-9]*[0-9].json")):
             seen.add(path)
             try:
                 mt = os.stat(path).st_mtime
@@ -227,7 +263,7 @@ class Index:
             sents = [(s["id"], s["en"], s.get("zh") or "", s["en"].lower(), (s.get("zh") or "").lower())
                      for para in d.get("paras", []) for s in para]
             book = os.path.basename(os.path.dirname(path))
-            page = int(os.path.basename(path)[1:4])
+            page = int(os.path.basename(path)[1:-5])
             self.pages[path] = (mt, book, page, sents)
         for path in set(self.pages) - seen:
             del self.pages[path]
@@ -257,27 +293,32 @@ INDEX = Index()
 
 # ---------------------------------------------------------------- library
 CONFIG = os.path.expanduser("~/Library/Application Support/BilingualReader/config.json")
-LIB_CACHE = os.path.join(HERE, "cache", "library-cache.json")   # path -> [mtime, size, fingerprint, pages]
+LIB_CACHE = os.path.join(HERE, "cache", "library-cache.json")   # path -> [mtime, size, fingerprint, pages, title, version, page mm]
 _lib_cache = None
 _build = None
+
+
+_build_lock = threading.Lock()
 
 
 def build_module():
     """build.py, for its fingerprint and page counting (same rules as the translator)."""
     global _build
-    if _build is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("build", os.path.join(HERE, "build.py"))
-        _build = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_build)
+    with _build_lock:                # (requests come on threads: none is given it half loaded)
+        if _build is None:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("build", os.path.join(HERE, "build.py"))
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            _build = m
     return _build
 
 
 def library_root():
-    lib = read_json(CONFIG, {}).get("library")
+    lib = os.environ.get("BR_LIBRARY") or read_json(CONFIG, {}).get("library")
     if lib:
         return os.path.abspath(os.path.expanduser(lib))
-    srcs = [b.get("source") for b in books() if b.get("source")]
+    srcs = [b.get("source") for b in translated_books() if b.get("source")]
     return os.path.commonpath(srcs) if srcs else None
 
 
@@ -290,12 +331,39 @@ def lock_alive():
         return False
 
 
+def page_mm(path):
+    """A book's page size in mm [width, height], as the reader takes it (app.js, pageMm): a PDF's
+    first page (points); a fixed-layout EPUB's first page (CSS px at 96 an inch, or 192 for pages laid
+    out at twice that). [0, 0] where it cannot be told (a reflowable EPUB)."""
+    try:
+        if path.lower().endswith(".pdf"):
+            info = subprocess.run(["pdfinfo", path], capture_output=True, text=True, errors="replace", timeout=20).stdout
+            m = re.search(r"Page size:\s*([\d.]+) x ([\d.]+) pts", info)
+            if not m:
+                return [0, 0]
+            w, h = float(m.group(1)), float(m.group(2))
+            r = re.search(r"Page rot:\s*(\d+)", info)
+            if r and int(r.group(1)) % 180 == 90:
+                w, h = h, w
+            return [round(w / 72 * 25.4, 1), round(h / 72 * 25.4, 1)]
+        bk = build_module().open_book(path, "x", 130)
+        for name in bk.spine[:6]:
+            vp = re.search(r'content="width=([\d.]+),\s*height=([\d.]+)"', bk.z.read(name).decode("utf-8", "replace"))
+            if vp:
+                w, h = float(vp.group(1)), float(vp.group(2))
+                inch = w / 96 / (2 if w / 96 > 12 else 1)
+                return [round(inch * 25.4, 1), round(inch * h / w * 25.4, 1)]
+    except Exception:
+        pass
+    return [0, 0]
+
+
 def library():
     global _lib_cache
     if _lib_cache is None:
         _lib_cache = read_json(LIB_CACHE, {})
     root = library_root()
-    registered = books()
+    registered = translated_books()
     by_src = {b.get("source"): b for b in registered}
     by_fp = {b.get("fingerprint"): b for b in registered if b.get("fingerprint")}
     skipped = read_json(os.path.join(HERE, "cache", "skipped.json"), {})
@@ -336,6 +404,8 @@ def library():
                 total = total or bk.npages
             except Exception:
                 c[4] = c[4] or ""
+        if len(c) < 7:
+            c.append(page_mm(f)); dirty = True
         done = len((b or {}).get("pages", []))
         if b is not None:
             seen_ids.add(b["id"])
@@ -349,10 +419,34 @@ def library():
             state = "partial"
         else:
             state = "queued"
-        out.append({"path": os.path.relpath(f, root), "kind": "epub" if f.lower().endswith(".epub") else "pdf",
-                    "size": fs.st_size, "order": order, "id": (b or {}).get("id"),
-                    "title": (b or {}).get("title"), "meta": c[4] or None, "done": done, "total": total, "state": state,
-                    "reason": skipped.get(f)})
+        entry = {"path": os.path.relpath(f, root), "kind": "epub" if f.lower().endswith(".epub") else "pdf",
+                 "size": fs.st_size, "order": order, "id": (b or {}).get("id"),
+                 "title": (b or {}).get("title"), "meta": c[4] or None, "done": done, "total": total, "state": state,
+                 "mm": c[6] if c[6][0] else None, "reason": skipped.get(f)}
+        # needing no translation (not one translated before): read as printed, once made ready
+        if NATIVE and not done and state != "current":
+            if c[2] is None:
+                try:
+                    c[2], dirty = build_module().fingerprint(f), True
+                except OSError:
+                    pass
+            flag = c[2] and build_module().native_flag(f, c[2], detect=False)
+            if c[2] and flag is None:
+                NATIVE.want(f, c[2])                          # (told in the background)
+            elif flag:
+                e = NATIVE.ready(c[2])
+                if not e:
+                    NATIVE.want(f, c[2])
+                elif e.get("origin") != f:                    # moved: followed
+                    e = dict(e, origin=f, source=f if e["source"] == e["origin"] else e["source"])
+                    NATIVE.put(c[2], e)
+                if e:
+                    entry.update(state="native", id=e["id"], title=e["title"], done=e["real"], total=e["real"],
+                                 mm=e["mm"], reason=None, native=True)
+                else:
+                    why = NATIVE.failed.get(c[2])
+                    entry.update(state="skipped" if why else "preparing", id=None, done=0, reason=why, native=True)
+        out.append(entry)
     if dirty:
         try:
             os.makedirs(os.path.dirname(LIB_CACHE), exist_ok=True)
@@ -369,14 +463,14 @@ def library():
         model = json.loads(urllib.request.urlopen("http://127.0.0.1:8090/service/status", timeout=0.5).read())
     except Exception:
         model = None
-    todo = [x for x in out if x["state"] != "skipped"]
+    todo = [x for x in out if x["state"] != "skipped" and not x.get("native")]
     return {
         "root": root, "books": out, "elsewhere": elsewhere, "model": model,
         "job": {"running": running, "state": st.get("state") if running else ("finished" if st.get("state") == "finished" else "stopped"),
                 "book": st.get("book"), "book_id": st.get("book_id"), "page": st.get("page"), "pages": st.get("pages")},
         "totals": {"books": len(todo), "books_done": sum(x["state"] == "done" for x in todo),
                    "pages": sum(x["total"] or 0 for x in todo), "pages_done": sum(x["done"] for x in todo),
-                   "skipped": len(out) - len(todo)},
+                   "skipped": sum(x["state"] == "skipped" for x in out), "native": sum(x["state"] == "native" for x in out)},
     }
 
 
@@ -466,6 +560,8 @@ def toc(book_id):
     if not b:
         return []
     res = epub_toc(book_id) if b.get("kind") == "epub" else pdf_toc(b.get("source", ""))
+    if b.get("native"):                     # (its pages numbered as printed; read there in spreads)
+        res = [dict(e, label=e["page"], page=e["page"] // 2 + 1) for e in res]
     TOC_CACHE[book_id] = res
     return res
 
@@ -505,6 +601,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         self.cached = False
         u = urlparse(self.path)
+        if u.path == "/data/books.json":
+            return self.send_json(books())
         m = re.fullmatch(r"/data/([\w.-]+)/book/(.+)", u.path)
         if m and not os.path.exists(os.path.join(DATA, m.group(1), "book")):
             return self.epub_file(m.group(1), unquote(m.group(2)))
@@ -526,7 +624,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 from faces import FACES
                 cfg = json.loads(q.get("cfg", "{}"))
                 fit = json.loads(q["fit"]) if q.get("fit") else None
-                data = FACES.get(PORT, cfg, q.get("book", ""), int(q.get("p", 0)), q.get("side", "verso"), fit)
+                side = q.get("side", "verso")
+                # (hr: a sheet at that many times the screen's pixels, for the reading glass)
+                hr = min(3.0, max(1.0, float(q.get("hr", 1)))) if side in ("verso", "recto") else 1.0
+                data = FACES.get(PORT, cfg, q.get("book", ""), int(q.get("p", 0)), side, fit, round(hr, 2))
             except Exception as e:
                 return self.send_json({"error": str(e)}, 503)
             if not data:
@@ -548,6 +649,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(toc(q.get("book", "")))
         if u.path == "/api/notes":
             return self.send_json(read_json(NOTES, []))
+        if u.path == "/api/titles":
+            return self.send_json(read_json(TITLES, {}))
         if u.path == "/api/state":
             return self.send_json(read_json(STATE, {"progress": {}, "bookmarks": []}))
         if u.path == "/api/library":
@@ -616,6 +719,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with LOCK:
                 write_json(STATE, st)
             return self.send_json(st)
+        if path == "/api/native":
+            return self.set_native(self.body_json())
         m = re.fullmatch(r"/api/notes/(\w+)", path)
         if not m:
             return self.send_json({"error": "not found"}, 404)
@@ -632,6 +737,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             write_json(NOTES, notes)
         self.send_json(note)
 
+    def set_native(self, n):
+        """A book of the library read as printed (no translation) from now on, or translated."""
+        root = library_root()
+        f = os.path.normpath(os.path.join(root or "/", n.get("path") or ""))
+        if not NATIVE or not root or not f.startswith(root + os.sep) or not os.path.isfile(f):
+            return self.send_json({"error": "no such book"}, 404)
+        b = build_module()
+        fp = b.fingerprint(f)
+        if any(x.get("pages") and (x.get("fingerprint") == fp or x.get("source") == f) for x in translated_books()):
+            return self.send_json({"error": "已经翻译过的书"}, 409)
+        with LOCK:
+            chosen = read_json(b.NATIVE_SET, {})
+            chosen[fp] = bool(n.get("native"))
+            write_json(b.NATIVE_SET, chosen)
+        if n.get("native"):
+            NATIVE.failed.pop(fp, None)
+            NATIVE.want(f, fp)
+        else:
+            NATIVE.drop(fp)
+        TOC_CACHE.clear()
+        return self.send_json({"ok": True})
+
     def do_DELETE(self):
         m = re.fullmatch(r"/api/notes/(\w+)", urlparse(self.path).path)
         if not m:
@@ -642,7 +769,47 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_json({"ok": True})
 
 
+def watch_library():
+    """The library looked through now and then, so that books needing no translation are made
+    ready as soon as they are put there."""
+    time.sleep(3)
+    while True:
+        try:
+            with LOCK:
+                library()
+        except Exception as e:
+            print("library: %s" % e)
+        time.sleep(60)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    # (a page asks for its scripts, pictures and data at once, each on a connection of its own: the
+    # queue of them longer than Python's five, else one was refused now and then, and the page half
+    # started: the page-turn pictures waited a minute for it)
+    request_queue_size = 128
+
+
+def lean_malloc():
+    """macOS keeps the big blocks a process frees: the page-turn pictures (several MB each, through
+    several copies) left well over a gigabyte held after a reading session. Asked not to, which it
+    only heeds from the start: the process started again in place, once (the same process id)."""
+    if sys.platform != "darwin":
+        return
+    if "MallocLargeCache" not in os.environ:
+        os.environ["MallocLargeCache"] = "0"
+        flags = ["-E"] if sys.flags.ignore_environment else []
+        os.execv(sys.executable, [sys.executable, *flags, *sys.argv])
+    del os.environ["MallocLargeCache"]        # (not handed on to Chrome and the rest)
+
+
 if __name__ == "__main__":
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), functools.partial(Handler, directory=WEB))
+    lean_malloc()
+    srv = Server(("127.0.0.1", PORT), functools.partial(Handler, directory=WEB))
+    try:
+        import native
+        NATIVE = native.Shelf(build_module())
+        threading.Thread(target=watch_library, daemon=True).start()
+    except Exception as e:
+        print("books read as printed not available: %s" % e)
     print("serving %s on http://127.0.0.1:%d" % (WEB, PORT))
     srv.serve_forever()
