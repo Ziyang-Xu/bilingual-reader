@@ -155,14 +155,14 @@ const PageCurl = (() => {
   // of its two faces (faces.py), lit by its bend (a sheen where it rises, shade where it turns
   // away), the print of its other side showing faintly through where it is in the air, and a soft
   // shadow on the page it uncovers.
-  const GLDUR = 950, NX = 72, NY = 96, FADE = 180;
+  const GLDUR = 950, NX = 72, NY = 96, FADE = 180, HOLLOW = 9;   // (px up: how close to the page a leaf takes on the binding's shade)
   const VS = `
 attribute vec2 a;
 uniform vec2 size, origin, view, eye, canvas;
 uniform vec3 fold;
 uniform float side, dist, zmax, dep;
 //LAMP
-varying float vA, vY, vQ, vZ;
+varying float vA, vY, vZ, vX;
 varying vec3 vSF, vSB;
 varying float vT, vEd;
 const float PI = 3.14159265;
@@ -203,46 +203,71 @@ void main() {
   vSB = th < 0.001 ? vec3(1.0) : mix(vec3(1.0), b, lit);
   vT = th;
   vA = a.x; vY = a.y;
-  vQ = abs(q.x); vZ = q.z;                          // where it is now: out from the spine, up (FS: the gutter)
+  vZ = q.z; vX = q.x;                               // where it is now: from the spine (towards the side left), up
   gl_Position = vec4((s.x / view.x * 2.0 - 1.0) * w, (1.0 - s.y / view.y * 2.0) * w, -q.z / zmax * w, w);
 }`;
   const FS = `
 precision highp float;
 uniform sampler2D tF, tB;
 uniform highp sampler2D tGF, tGB;
-uniform float plainF, plainB, side, wide, dpr;
+uniform float plainF, plainB, side, wide, dpr, crease;
 uniform vec2 gutter;                              // (columns of the gutter tables, out from the spine: front, back)
-uniform vec3 paper, edgeC;
-varying float vA, vY, vQ, vZ;
+uniform vec3 paper, edgeC, tintD;
+varying float vA, vY, vZ, vX;
 varying vec3 vSF, vSB;
 varying float vT, vEd;
-const float PI = 3.14159265;
+const float PI = 3.14159265, HOLLOW = ${HOLLOW}.0;
 // A leaf lying in the open book dips into the gutter near the spine, and the reader shows its pages
 // so (book.js, bendLook; gutterTex: to the very pixel). So does the leaf, as far as it lies on the
 // page it leaves (its front) or on the one it comes to (its back): by its height, not its turn (by
 // the spine, in the last frames, one cell of the mesh joins a point not yet turned to one turned
 // over). dd: how far out on the page (of its width) this point is.
-float bent(float dd, highp sampler2D lut, float N) {
-  float k = floor(vQ * dpr), lie = 1.0 - smoothstep(0.5, 10.0, vZ);
+float bentBy(float dd, highp sampler2D lut, float N, float lie) {
+  float k = floor(abs(vX) * dpr);      // (how far out from the spine, here: interpolated as a distance, across the cell by the spine it came out 4 px for 1)
   if (k >= N || lie <= 0.0) return dd;
   vec4 v = texture2D(lut, vec2((k + 0.5) / N, 0.5));
   float off = (floor(v.r * 255.0 + 0.5) * 256.0 + floor(v.g * 255.0 + 0.5)) - 32768.0;
   return clamp(dd + lie * off / (wide * dpr), 0.0, 1.0);
 }
+float bent(float dd, highp sampler2D lut, float N) { return bentBy(dd, lut, N, 1.0 - smoothstep(0.5, 10.0, vZ)); }
 vec4 face(sampler2D t, float s) { return texture2D(t, vec2(s, vY)); }
+// the reader darkens each page toward the spine: a dark band by it (style.css, .sheet::after) and in
+// the last couple of px the crease (the inset shadow of .sheet::before, light and dim only). The
+// paper carries its own, printed in its picture, and keeps it as it lifts. Paper from farther out,
+// come down over the spine in the last of the turn, takes on, as it settles into the hollow, what the
+// place has more than it: the more the lower, the crease's thin line only as it comes quite down.
+// (Carried by the paper alone, the leaf came down bright over the spine and the shade fell in a
+// single frame; drawn by the place at any height, it lay across a leaf still in the air, as if the
+// gutter under it showed through.)
+float hollow(float d, float down) {
+  float b = d < 6.0 ? mix(0.42, 0.2, d / 6.0) : d < 26.0 ? mix(0.2, 0.07, (d - 6.0) / 20.0) : d < 70.0 ? mix(0.07, 0.0, (d - 26.0) / 44.0) : 0.0;
+  float k = d < 0.75 ? mix(0.21, 0.114, d / 0.75) : d < 1.75 ? mix(0.114, 0.041, d - 0.75) : d < 2.75 ? mix(0.041, 0.0, d - 1.75) : 0.0;
+  return 1.0 - (1.0 - down * b) * (1.0 - crease * down * down * down * k);
+}
+// c (premultiplied) as printed own px out from the spine, lying at px out from it, down: how far
+vec3 settled(vec4 c, float own, float at, float down) {
+  float had = hollow(own, 1.0), more = max(0.0, hollow(at, down) - had) / (1.0 - had);
+  return mix(c.rgb, tintD * c.a, more);
+}
 void main() {
   float sf = bent(vA, tGF, gutter.x);
   float tx = side > 0.0 ? sf : 1.0 - sf;
+  // (how far this paper is down in the binding's hollow, from how high it is over the page; and how
+  // far out from the spine it lies: on the side it is over, bent as the page there)
+  float down = exp(-max(vZ, 0.0) / HOLLOW);
+  float away = abs(vX), at = (vX >= 0.0 ? bentBy(away / wide, tGF, gutter.x, 1.0) : bentBy(away / wide, tGB, gutter.y, 1.0)) * wide;
   // (a leaf between the first and the last of several turned together: its paper, its worn edge
   // darker, a line in the fan of edges)
   vec4 pl = vec4(mix(edgeC, paper, smoothstep(0.0, 2.2, vEd)) / 255.0, 1.0);
   vec4 c;
   if (gl_FrontFacing) {
     c = plainF > 0.5 ? pl : face(tF, tx);
+    c.rgb = settled(c, plainF > 0.5 ? 1e4 : sf * wide, at, down);
     c.rgb *= clamp(vSF, 0.3, 1.12);
   } else {
     float sb = bent(vA, tGB, gutter.y);
     c = plainB > 0.5 ? pl : face(tB, side > 0.0 ? 1.0 - sb : sb);
+    c.rgb = settled(c, plainB > 0.5 ? 1e4 : sb * wide, at, down);
     vec4 f = plainF > 0.5 ? pl : face(tF, tx);
     // (its other side's print through it, in the air only: laid down, the cell by the spine joining a
     // point not yet turned to one turned over drew a dark band there)
@@ -530,6 +555,19 @@ void main() {
     if (u.canvas) gl.uniform2f(u.canvas, x0, y0);
   }
 
+  // the colour of the gutter's band (style.css, .sheet::after) as the theme shows it: through the
+  // sheet's own filter (--sheet-filter, dim or inverted), which is linear, so the band filtered lies
+  // on the page filtered as it lies on it unfiltered; and whether the crease is drawn (light and dim)
+  const BAND = [40, 24, 6];
+  function gutterLook() {
+    const f = getComputedStyle(document.body).getPropertyValue('--sheet-filter').trim() || 'none';
+    const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    if (f !== 'none' && 'filter' in x) x.filter = f;
+    x.fillStyle = `rgb(${BAND})`; x.fillRect(0, 0, 1, 1);
+    const d = x.getImageData(0, 0, 1, 1).data;
+    return { tint: [d[0] / 255, d[1] / 255, d[2] / 255], crease: document.body.matches('.theme-light, .theme-dim') ? 1 : 0 };
+  }
+
   // a page's gutter as the reader shows it (book.js bendLook; app.js bookWarp): for each device
   // column out from the spine, from how many device px further out the page's point shown in it is
   // drawn. 16 bits, red the high byte; offset 32768
@@ -604,6 +642,8 @@ void main() {
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, gutter ? gutter[1].tex : tF); gl.uniform1i(P.u.tGB, 3);
     gl.uniform2f(P.u.gutter, gutter ? gutter[0].N : 0, gutter ? gutter[1].N : 0);
     gl.uniform1f(P.u.wide, w); gl.uniform1f(P.u.dpr, devicePixelRatio || 1);
+    const look = g.look || { tint: BAND.map((v) => v / 255), crease: 1 };
+    gl.uniform3f(P.u.tintD, ...look.tint); gl.uniform1f(P.u.crease, look.crease);
     // one leaf, or the leaves of a bundle: the top one's front is the page turned from, the last
     // one's back the page turned to. (Drawn so that, where two lie as one (g 0: lifting, landing),
     // the one seen is drawn last: the top leaf as it lifts, the last as it lands)
@@ -671,6 +711,7 @@ void main() {
     const home = leaf.closest('main') || document.body;
     if (c.parentNode !== home) home.append(c);
     c.style.visibility = '';
+    g.look = gutterLook();
     const tF = texOf(g, faces.front), tB = texOf(g, faces.back);
     // (the gutter of the page it leaves and of the one it comes to, as the reader shows them)
     let gu = null;

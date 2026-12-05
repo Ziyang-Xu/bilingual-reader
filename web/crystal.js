@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1796980000';
-import { along, roomLight } from './daytime.js?v=1796980000';
+import { ROOM } from './chamber.js?v=1797100000';
+import { along, roomLight } from './daytime.js?v=1797100000';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -174,6 +174,7 @@ uniform vec3 uCtr, uTint, uBack;                       // its middle (mm); the r
 uniform vec4 uWin; uniform float uWinY, uWinK;         // the window ahead: x0 x1 z0 z1 at Y; how bright over the picture
 uniform vec4 uSpot[${NSPOT}]; uniform vec3 uSpotCol[${NSPOT}]; uniform int uSpots;
 uniform float uHdr, uCut, uExpo;                       // (drawn for the glare: what is brighter than uCut)
+uniform int uSights;
 centroid varying vec3 vL, vW, vBary;
 flat varying vec3 vGN, vAlt, vN0, vN1, vN2;
 flat varying float vSpike;
@@ -285,10 +286,10 @@ vec3 edges(vec3 col, vec3 v) {
 const vec2 OFF[4] = vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(0.125, 0.375), vec2(-0.375, 0.125));
 void main() {
   vec3 lx = dFdx(vL), ly = dFdy(vL), wx = dFdx(vW), wy = dFdy(vW);
-  int n = uHdr > 0.5 ? 1 : 4, cell = int(vSpike + 0.5);
+  int n = uHdr > 0.5 ? 1 : uSights, cell = int(vSpike + 0.5);
   vec3 sum = vec3(0.0);
-  for (int s = 0; s < n; s++) {                        // (four sights a pixel: its facets are fine)
-    vec2 o = n > 1 ? OFF[s] : vec2(0.0);
+  for (int s = 0; s < n; s++) {                        // (several sights a pixel: its facets are fine)
+    vec2 o = n == 1 ? vec2(0.0) : n == 4 ? OFF[s] : fract(vec2(0.7548776662, 0.5698402909) * float(s) + 0.5) - 0.5;
     vec3 p = vL + lx * o.x + ly * o.y, w = vW + wx * o.x + wy * o.y;
     vec3 v = -normalize(mix(camPos - w, vec3(0.0, 0.0, 1.0), camOrtho)) * uRot;
     sum += trace(p, v, vGN, vGN, cell);
@@ -462,7 +463,9 @@ export function makeCrystals(kit) {
   const velvet = (-.13 * Hv - Wv / 2) / S, lampFoot = (-.84 * Hv - Wv / 2) / S + 30;
   const spots = [
     { kind: 'great', R: 80, X: Math.max(velvet - 82, lampFoot + 62), Y: 280, Z: 0, foot: { r: 58, h: 46, stem: true }, yaw: 1.03 },
-    { kind: 'small', R: 62, X: -420, Y: ROOM.wall + 64, Z: ROOM.win.z0, foot: { r: 40, h: 7 }, yaw: 1.16 },
+    // (far off on the sill, its fires a pixel across: nine sights a pixel, or they popped in and
+    // out as the head moved; it covers little)
+    { kind: 'small', R: 62, X: -420, Y: ROOM.wall + 64, Z: ROOM.win.z0, foot: { r: 40, h: 7 }, yaw: 1.16, sights: 9 },
   ];
 
   // their feet: ebonised, turned, a brass bead round the top
@@ -510,7 +513,7 @@ export function makeCrystals(kit) {
       uCtr: { value: new THREE.Vector3(...mid) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBack: { value: new THREE.Vector3() },
       uWin: { value: new THREE.Vector4(ROOM.win.x0, ROOM.win.x1, ROOM.win.z0, ROOM.win.z1) }, uWinY: { value: ROOM.wall + ROOM.deep }, uWinK: { value: 1 },
       uSpot: { value: Array.from({ length: NSPOT }, () => new THREE.Vector4(0, 0, 1, 2)) }, uSpotCol: { value: Array.from({ length: NSPOT }, () => new THREE.Vector3()) }, uSpots: { value: 0 },
-      uHdr: { value: 0 }, uCut: { value: 3 }, uExpo: { value: 1.2 },
+      uHdr: { value: 0 }, uCut: { value: 3 }, uExpo: { value: 1.2 }, uSights: { value: at.sights || 4 },
     };
     const m = own(new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fsCrystal(g) }));
     const geo = keep(geometry(g));

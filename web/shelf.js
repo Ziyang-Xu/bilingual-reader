@@ -15,11 +15,11 @@
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1796980000';
-import { deskProps } from './props.js?v=1796980000';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1796980000';
-import { makeChamber, ROOM } from './chamber.js?v=1796980000';
-import { makeCrystals } from './crystal.js?v=1796980000';
+import { LEATHER } from './room.js?v=1797100000';
+import { deskProps } from './props.js?v=1797100000';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797100000';
+import { makeChamber, ROOM } from './chamber.js?v=1797100000';
+import { makeCrystals } from './crystal.js?v=1797100000';
 
 const SIDE = 22, BOARD = 18, PLINTH = 46, CROWN = 40;           // the case's wood, mm
 const CLEAR = 30, GAP = .6, GROUPGAP = 10, MARGIN = 10;         // room above the books; between them

@@ -12,7 +12,7 @@
 // page, in the lamp's light. Held a little above the page, the glass casts the shadow of its rim and
 // handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1796980000';
+import { ROOM_GLSL } from './room.js?v=1797100000';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
 const TAKE = 1.7, MIN = 1.4, PUT = 1.22, MAX = 3.2, NHL = 32;

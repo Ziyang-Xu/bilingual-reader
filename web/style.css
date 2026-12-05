@@ -31,7 +31,10 @@ body {
   display: flex; flex-direction: column;
   font: 14px/1.5 var(--serif);
   color: var(--text);
-  background: var(--noise), url("img/mottle.svg"), url("img/table-damask.svg"), radial-gradient(120% 80% at 50% 0%, #3c1c23, var(--bg));
+  /* the table: grain, the felt's patches (one piece, wider than any window: a small one repeated
+     lay in stripes across it), the damask woven in, and the light falling off down it */
+  background: var(--noise), url("img/felt.png"), url("img/table-damask.svg"), radial-gradient(120% 80% at 50% 0%, #3c1c23, var(--bg));
+  background-size: auto, 3840px 2400px, auto, auto;
 }
 
 /* ---------------------------------------------------------------- toolbar */
@@ -356,6 +359,9 @@ details.dir > .kids { padding-left: 14px; border-left: 1px solid var(--line); ma
 
 /* ---------------------------------------------------------------- Victoria finish */
 #right { border-left: 2px solid var(--gold-lo); box-shadow: inset 1px 0 0 #0b0e0e; }
+/* (before the books are had and the layout known: the open book has no divider, and a refresh
+   showed it for a frame, a gold line down the middle of the window) */
+body.unlaid #right { border-left-color: transparent; box-shadow: none; }
 .sheet { box-shadow: 0 0 0 1px #0b0e0e, 0 0 0 3px rgba(200,168,98,.35), 0 12px 30px rgba(0,0,0,.6); }
 .sheet.blank { color: var(--ink-2); box-shadow: none; }
 .sheet.blank.todo { border: 1px dashed var(--gold-lo); }

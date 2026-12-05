@@ -15,10 +15,10 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1796980000';
-import { makeOutdoor, crown } from './outdoor.js?v=1796980000';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp } from './geom.js?v=1796980000';
-import { along, windowLight } from './daytime.js?v=1796980000';
+import { ROOM_GLSL } from './room.js?v=1797100000';
+import { makeOutdoor, crown } from './outdoor.js?v=1797100000';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797100000';
+import { along, windowLight } from './daytime.js?v=1797100000';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -600,7 +600,25 @@ export function makeChamber(kit) {
   // (old gilding: duller than new, the red bole showing through where it has worn)
   const frameTex = once('frameOld', () => { const [c, x] = canvas(192, 64, 2); const g = x.createLinearGradient(0, 0, 192, 0); g.addColorStop(0, 'rgb(150,116,66)'); g.addColorStop(.5, 'rgb(168,134,80)'); g.addColorStop(1, 'rgb(146,112,64)'); x.fillStyle = g; x.fillRect(0, 0, 192, 64); const r = rng(77); for (let i = 0; i < 700; i++) { const k = r(); x.fillStyle = k < .45 ? `rgba(70,44,18,${.1 + r() * .22})` : k < .6 ? `rgba(122,52,30,${.12 + r() * .2})` : `rgba(240,214,150,${.07 + r() * .16})`; x.beginPath(); x.ellipse(r() * 192, r() * 64, .4 + r() * 2.4, .3 + r() * .9, r() * 3, 0, 7); x.fill(); } grain(x, 192, 64, 14); return T(hollowed(c, frameGold, .36), { repeat: true }); });
   const ebon = once('ebon', () => T(plankOf(256, 32, [34, 18, 11], 53, false), { repeat: true }));
+  // (drawn on plainer sections, their turnings' light from their normals: they glinted on and off)
+  const goldBody = plainer(frameGold, [[0, 0], [0, 9], [2.4, 11.6], [4, 9.4], [7.4, 13.8], [11.2, 6.8], [13, 6.8], [13, 4.4]]);
+  const slipBody = plainer(slip, [[13, 4.4], [16.2, 4.4], [17, 4.9], [17.8, 2.6]]);
+  const goldRelief = once('frameRelief', () => T(normalsOf(frameGold))), slipRelief = once('slipRelief', () => T(normalsOf(slip)));
   const shadowTex = once('frameShadow', () => { const [c, x] = canvas(64, 80, 1); x.filter = 'blur(4px)'; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(6, 6, 52, 68); return T(c); });
+  // the shade the slip's rebate casts onto the canvas about its edge, deepest under the top and the
+  // left (the light from above and the left): the canvas met the slip in a hard bright line, which
+  // crept pixel by pixel as the head moved (k: the picture's px to a mm)
+  function rebated(src, k) {
+    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+    const x = c.getContext('2d'); x.drawImage(src, 0, 0);
+    const W = c.width, H = c.height;
+    for (const [x0, y0, x1, y1, mm, a] of [[0, 0, 0, 1, 9, .9], [0, 0, 1, 0, 7, .85], [0, 1, 0, 0, 4, .75], [1, 0, 0, 0, 4, .75]]) {
+      const d = mm * k, g = x.createLinearGradient(x0 * W, y0 * H, x0 * W + (x1 - x0) * d, y0 * H + (y1 - y0) * d);
+      for (const [t, f] of [[0, 1], [.25, .7], [.55, .3], [1, 0]]) g.addColorStop(t, `rgba(10,6,3,${a * f})`);
+      x.fillStyle = g; x.fillRect(0, 0, W, H);
+    }
+    return c;
+  }
   // a picture fastened flat to the wall: its middle (mm); the painting (key, or the study's own kind
   // where the key's is not there) and its largest size within the frame; facing 'front' (on the window
   // wall) or 'east' (on the side wall or the chimney breast, facing into the room); s: how bold the frame
@@ -616,10 +634,10 @@ export function makeChamber(kit) {
     add(quad([[-w * .62 + 14, -1, h * .62 - 20], [w * .62 + 14, -1, h * .62 - 20], [w * .62 + 14, -1, -h * .62 - 20], [-w * .62 + 14, -1, -h * .62 - 20]]), surf(shadowTex, { depthWrite: false }), -9, M);
     const rect = [[-w / 2, -h / 2], [-w / 2, h / 2], [w / 2, h / 2], [w / 2, -h / 2]];
     const wallAt = (x, z, o, hh, m) => [x + o * s * m[0], -2 - hh * s, z + o * s * m[1]];
-    add(moulding(rect, frameGold, wallAt, { closed: true, uvL: 300 }), lit(frameTex, { k: .55, lo: .34, gloss: .7, rough: .4, metal: .85 }), -7, M);
-    add(moulding(rect, slip, wallAt, { closed: true, uvL: 200 }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045 }), -7, M);
-    const tex = bmp ? once('painting|' + key, () => { const t = T(bmp); t.anisotropy = 8; return t; })
-      : once('picture|' + kind, () => T(keep(`picture|${kind}|${pw | 0}|${ph | 0}`, () => paintingCanvas(canvas, grain, rng, kind, Math.round(pw / 1.6), Math.round(ph / 1.6)))));
+    add(moulding(rect, goldBody.pr, wallAt, { closed: true, uvL: 300, v: goldBody.v, frame: true }), lit(frameTex, { k: .55, lo: .34, gloss: .7, rough: .4, metal: .85, relief: goldRelief }), -7, M);
+    add(moulding(rect, slipBody.pr, wallAt, { closed: true, uvL: 200, v: slipBody.v, frame: true }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045, relief: slipRelief }), -7, M);
+    const tex = bmp ? once('painting|' + key, () => { const t = T(rebated(bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
+      : once('picture|' + kind, () => T(rebated(keep(`picture|${kind}|${pw | 0}|${ph | 0}`, () => paintingCanvas(canvas, grain, rng, kind, Math.round(pw / 1.6), Math.round(ph / 1.6))), Math.round(pw / 1.6) / pw)));
     add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: .55, gloss: .35, rough: .3, f0: .035 }), -6, M);
   }
   // (few and large: on the window wall the Wanderer above the sea of fog, over the chimney piece the

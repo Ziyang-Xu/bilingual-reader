@@ -20,13 +20,13 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1796980000';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1796980000';
-import { makeShelf, library, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1796980000';
-import { viewReady } from './outdoor.js?v=1796980000';
-import { galleryReady } from './chamber.js?v=1796980000';
-import { ROOM } from './chamber.js?v=1796980000';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1796980000';
+import { deskLamp } from './desklamp.js?v=1797100000';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797100000';
+import { makeShelf, library, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797100000';
+import { viewReady } from './outdoor.js?v=1797100000';
+import { galleryReady } from './chamber.js?v=1797100000';
+import { ROOM } from './chamber.js?v=1797100000';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797100000';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -702,9 +702,15 @@ function castShadow(sc) {
 const LIT_VS = `
 attribute vec3 rest;
 varying vec2 vUv; varying vec3 vN; varying vec3 vN0; varying vec3 vP;
+#ifdef RELIEF
+attribute vec3 across, out_; varying vec3 vAcross, vOut;
+#endif
 void main() {
   vUv = uv;
   vN = normalize(mat3(modelMatrix) * normal);
+#ifdef RELIEF
+  vAcross = normalize(mat3(modelMatrix) * across); vOut = normalize(mat3(modelMatrix) * out_);
+#endif
   vN0 = rest;                            // (its normal as the reader's picture has it lit: lying flat)
   vec4 w = modelMatrix * vec4(position, 1.0);
   vP = vec3(w.x, -w.y, w.z);              // (the window's px, as the lamp has it)
@@ -715,15 +721,16 @@ uniform sampler2D map; uniform vec3 L; uniform float opacity, relative, k, lo, b
 uniform vec2 occ;
 uniform float gloss, rough, metal, gild, bump, glassy; uniform vec3 f0;
 varying vec2 vUv; varying vec3 vN; varying vec3 vN0; varying vec3 vP;
+#ifdef RELIEF
+uniform sampler2D relief; varying vec3 vAcross, vOut;
+#endif
 ${lampGLSL()}
 ${SHELF_GLSL}
 ${ROOM_GLSL}
 float lit(vec3 n) { return 1.0 - max(0.0, 1.0 - dot(n, L) / L.z) * k; }
-void main() {
-  vec4 c = texture2D(map, vUv, bias);
-  if (c.a < 0.004) discard;
-  vec4 tx = c;
-  vec3 n = gl_FrontFacing ? vN : -vN;
+// the surface where its picture is tx, turned as n, as rough as rr
+vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
+  vec4 c = tx;
   float s = lit(n);
   if (relative > 0.5) s /= max(0.05, lit(normalize(vN0)));
   s = clamp(s, lo, 1.15);
@@ -749,12 +756,32 @@ void main() {
     float luma = dot(base, vec3(0.3, 0.6, 0.1));
     if (bump > 0.0) nn = raised(wp, nn, luma * bump);
     float gold = gild * smoothstep(0.3, 0.55, luma) * smoothstep(0.08, 0.22, base.r - base.b), m = max(metal, gold), away = 1.0 - camK;
-    vec3 add = polish(wp, nn, mix(f0, min(base * 1.35, vec3(1.0)), m), mix(rough, 0.3, gold)) * gloss * shade_ * shade_ * away;
+    vec3 add = polish(wp, nn, mix(f0, min(base * 1.35, vec3(1.0)), m), mix(rr, 0.3, gold)) * gloss * shade_ * shade_ * away;
     c.rgb *= 1.0 - 0.4 * m * away;
     // (glass: what it mirrors added to what shows through it)
     c.rgb += min(add * expo, vec3(1.0)) * (glassy > 0.5 ? vec3(1.0) : max(vec3(c.a) - c.rgb, vec3(0.0)));
   }
-  gl_FragColor = c * opacity;
+  return c;
+}
+void main() {
+#ifdef RELIEF
+  // (a moulding's fine turnings, a pixel or less across: taken at four points of each pixel (a
+  // turned square), or its thin lights waxed and waned as the head moved)
+  vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 o = i == 0 ? vec2(-0.375, -0.125) : i == 1 ? vec2(0.125, -0.375) : i == 2 ? vec2(0.375, 0.125) : vec2(-0.125, 0.375);
+    vec2 uv = vUv + dx * o.x + dy * o.y;
+    vec2 p = textureGrad(relief, vec2(0.5, uv.y), dx * 0.5, dy * 0.5).rg * 2.0 - 1.0;   // (the section's normal, across and out)
+    float l = clamp(length(p), 0.05, 1.0);                                            // (shorter where many turnings fall together)
+    sum += surfaceAt(textureGrad(map, uv, dx * 0.5, dy * 0.5), normalize(vAcross * p.x + vOut * p.y), min(1.0, sqrt(rough * rough + 0.6 * (1.0 - l) / l)));
+  }
+  gl_FragColor = sum * 0.25 * opacity;
+#else
+  vec4 c = texture2D(map, vUv, bias);
+  if (c.a < 0.004) discard;
+  gl_FragColor = surfaceAt(c, gl_FrontFacing ? vN : -vN, rough) * opacity;
+#endif
 }`;
 function litMat(tex, o = {}) {
   return new THREE.ShaderMaterial({
@@ -763,7 +790,9 @@ function litMat(tex, o = {}) {
       tint: { value: new THREE.Vector3(1, 1, 1) }, bias: { value: o.bias ?? 0 },
       occ: { value: new THREE.Vector2(...(o.occ || [0, 0])) },
       gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 },
-      bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) }, ...LU },
+      bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) },
+      relief: { value: o.relief || null }, ...LU },
+    defines: o.relief ? { RELIEF: 1 } : {},
     vertexShader: LIT_VS, fragmentShader: litFS(),
     transparent: true, depthWrite: true, depthTest: true, side: o.side ?? THREE.FrontSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -875,13 +904,18 @@ void main() {
 let tableJob = null;
 function tableTiles() {
   if (tableJob) return tableJob;
-  const urls = [...getComputedStyle(document.body).backgroundImage.matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)].map((m) => m[1].replace(/\\(.)/g, '$1'));
+  const css = getComputedStyle(document.body);
+  const urls = [...css.backgroundImage.matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)].map((m) => m[1].replace(/\\(.)/g, '$1'));
+  const sizes = css.backgroundSize.split(',').map((s) => s.trim().split(' ').map(parseFloat));   // (the pictures' layers come first)
   const dpr = devicePixelRatio || 1;
-  tableJob = Promise.all(urls.slice(0, 3).map((u) => new Promise((res) => {
+  tableJob = Promise.all(urls.slice(0, 3).map((u, i) => new Promise((res) => {
     const im = new Image();
     im.onload = () => {
-      const w = im.naturalWidth || 160, h = im.naturalHeight || 160;
-      const c = document.createElement('canvas'); c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+      // (a picture given a size, the felt, is stretched to it: kept at its own, it has nothing fine in it)
+      const given = sizes[i]?.length === 2 && sizes[i].every((v) => v > 0);
+      const [w, h] = given ? sizes[i] : [im.naturalWidth || 160, im.naturalHeight || 160];
+      const c = document.createElement('canvas');
+      c.width = given ? im.naturalWidth : Math.round(w * dpr); c.height = given ? im.naturalHeight : Math.round(h * dpr);
       c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
       res({ tex: texOf(c, { repeat: true }), size: new THREE.Vector2(w, h) });
     };

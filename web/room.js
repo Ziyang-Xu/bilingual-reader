@@ -55,6 +55,10 @@ vec3 sheen(vec3 p, vec3 n, vec3 f0, float rough, out vec3 F) {
 }
 // what its polish adds at a point p of normal n: the room mirrored, and the lamp's glint
 vec3 polish(vec3 p, vec3 n, vec3 f0, float rough) {
+  // (where it turns much within a pixel, a thin bead or rim, mirrored duller, as the pixel takes all
+  // its turns together: else their glints flashed on and off as the head moved)
+  vec3 tx = dFdx(n), ty = dFdy(n);
+  rough = min(1.0, sqrt(rough * rough + min(0.18, 0.5 * (dot(tx, tx) + dot(ty, ty)))));
   vec3 F, c;
   c = sheen(p, n, f0, rough, F);
   vec3 v = toEye(p);

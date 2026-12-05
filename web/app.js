@@ -136,6 +136,7 @@ function applyChrome() {
   c.toggle('layout-tb', layoutNow() === 'tb' && modeNow() === 'layout');
   c.toggle('book', isBook());
   c.toggle('native', isNative());
+  c.remove('unlaid');
 }
 // The book's shadow on the table: one, under the whole book, that stays put while its pages turn
 // (a shadow of each page piled up with the one beneath while a page turned, and flickered)
