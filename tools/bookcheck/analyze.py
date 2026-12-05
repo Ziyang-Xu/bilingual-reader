@@ -293,6 +293,18 @@ def L(i):
 def cells(x):
     h, w = x.shape; gh, gw = h // G[0], w // G[1]
     return x[:gh * G[0], :gw * G[1]].reshape(G[0], gh, G[1], gw).mean(axis=(1, 3))
+# (a failed frame and its neighbours side by side, the cells that tripped it outlined, kept when the
+# frames are deleted: to see whether it was a flash or only something moving fast)
+def evidence(i, m):
+    ims = [Image.open(fs[j]).convert('RGB') for j in (i - 1, i, i + 1)]
+    w = 900; h = round(ims[0].height * w / ims[0].width)
+    ims = [im.resize((w, h)) for im in ims]
+    d = ImageDraw.Draw(ims[1])
+    for r, q in zip(*np.nonzero(m > 6)):
+        d.rectangle([q * w / G[1], r * h / G[0], (q + 1) * w / G[1] - 1, (r + 1) * h / G[0] - 1], outline=(255, 40, 40))
+    sheet = Image.new('RGB', (w * 3 + 8, h), (255, 255, 255))
+    for k, im in enumerate(ims): sheet.paste(im, ((w + 4) * k, 0))
+    sheet.save(f'{OUT}/evidence_{i:05d}.jpg', quality=88)
 step_rows = []
 for k in range(len(acts) - 1):
     name, t0 = acts[k]; t1 = acts[k + 1][1]
@@ -313,9 +325,14 @@ for k in range(len(acts) - 1):
         big = max(big, float(x.max()))
     step_rows.append((name, len(idx), big, flashes, dips))
     for i, s, ar in flashes:
-        if ar >= .2 and not skipped(ts[i]): fail(f'闪一帧（大片画面只在这一帧不同）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}')
+        if ar >= .2 and not skipped(ts[i]):
+            fail(f'闪一帧（大片画面只在这一帧不同）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）')
+            a, b, c = L(i - 1), L(i), L(i + 1)
+            evidence(i, np.minimum(cells(np.abs(b - a)), cells(np.abs(c - b))) - cells(np.abs(c - a)))
     for i, s, ar in dips:
-        if ar >= .2 and not skipped(ts[i]): fail(f'暗一帧（大片画面只在这一帧变暗）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}')
+        if ar >= .2 and not skipped(ts[i]):
+            fail(f'暗一帧（大片画面只在这一帧变暗）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）')
+            evidence(i, np.minimum(cells(L(i - 1)), cells(L(i + 1))) - cells(L(i)))
     loc = [f for f in flashes if f[2] < .2] + [d for d in dips if d[2] < .2]
     if loc: info(f'{name}：{len(loc)} 处局部单帧变化（快速移动的东西经过，如翻页的纸和阴影；需要时看 step 截图），最强在帧 {max(loc, key=lambda f: f[1])[0]}')
 

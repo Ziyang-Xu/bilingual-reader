@@ -14,8 +14,9 @@ const Parchment = (() => {
   const cache = new Map();
   const leaves = new Map();                        // seed -> [book hash, leaf number] (app.js, leafSeed)
   function leaf(seed, book, k) {
-    if (leaves.get(seed)?.[1] === k) return;
-    leaves.set(seed, [hash(book), k]);
+    const b = hash(book), at = leaves.get(seed);
+    if (at && at[0] === b && at[1] === k) return;
+    leaves.set(seed, [b, k]);
     if (leaves.size > 4000) leaves.delete(leaves.keys().next().value);
   }
 
@@ -378,7 +379,9 @@ const Parchment = (() => {
 
   // the painted sheet for a seed and shape (cached)
   function prepare(seed, aspect, spine = null) {
-    const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
+    // (by its place in the book too: the marks are the book's, and two books may begin alike, the
+    // same pages the same seeds)
+    const key = `${seed}:${aspect.toFixed(3)}:${spine}:${leaves.get(seed)?.join('.') ?? ''}`;
     let src = cache.get(key);
     if (!src) {
       src = paint(seed, aspect, spine);

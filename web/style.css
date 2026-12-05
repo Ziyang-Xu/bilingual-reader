@@ -734,7 +734,7 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
 .sh-seg button { min-width: 34px; height: 22px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--ink-2);
   font: 12px/22px Georgia, "Songti SC", serif; cursor: pointer; box-shadow: none; }
 .sh-seg button:hover { color: #f6ecd4; }
-.sh-seg button.on { color: #2a1c06; background: linear-gradient(180deg, #f0dca2, #c29b52 55%, #a37c34); text-shadow: 0 1px 0 rgba(255, 240, 200, .5); }
+.sh-seg button.on { color: #241a08; background: linear-gradient(180deg, #d9c597, #b0945c 60%, #957a46); text-shadow: 0 1px 0 rgba(255, 240, 200, .35); }
 .sh-tip { position: absolute; max-width: min(380px, 80vw); padding: 7px 14px 8px; text-align: center; border-radius: 5px;
   background: var(--slate-bg); color: var(--ink); border: 1px solid var(--gold); box-shadow: 0 0 0 1px #0b0e0e, var(--shadow); }
 .sh-tip[hidden] { display: none; }
@@ -742,24 +742,42 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
 .sh-orig { font: italic 12.5px/1.35 Baskerville, "Songti SC", serif; color: var(--ink-2); margin-top: 1px; }
 .sh-orig:empty { display: none; }
 .sh-sub { font-size: 12px; color: var(--gold-hi); margin-top: 2px; }
-.sh-hint { position: absolute; left: 50%; top: 17px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px;
-  color: rgba(217, 202, 168, .55); text-shadow: 0 1px 2px #000; }
+.sh-hint { position: absolute; left: 50%; top: 15px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px;
+  padding: 3px 14px 4px; border-radius: 999px; background: rgba(14, 13, 10, .55); box-shadow: 0 0 0 1px rgba(178, 150, 98, .18);
+  color: rgba(226, 214, 186, .78); text-shadow: 0 1px 2px #000; }
+/* (said once as the study is come to, then out of the way) */
+#shelfHud.on .sh-hint { animation: sh-hint-away .9s ease 8s forwards; }
+@keyframes sh-hint-away { to { opacity: 0; visibility: hidden; } }
 @media (max-width: 1419px) { .sh-hint { display: none; } }   /* (else it runs into the controls) */
 .sh-hint kbd { margin-right: 2px; opacity: .8; }
-/* a run of bookcases (shelf.js): their numbers in brass over it */
-.sh-bays { position: absolute; left: 50%; top: 36px; transform: translateX(-50%); display: flex; align-items: center; gap: 3px;
-  padding: 2px 4px; border-radius: 999px; pointer-events: auto; background: linear-gradient(180deg, #111516, #22282a);
-  border: 1px solid var(--gold-lo, #8a6f3a); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6), 0 3px 10px rgba(0, 0, 0, .45); }
-.sh-bays[hidden], .sh-roll[hidden] { display: none; }
-.sh-bays button { min-width: 30px; height: 20px; padding: 0 7px; border: 0; border-radius: 999px; background: none; color: var(--ink-2);
-  font: 12px/20px Baskerville, "Songti SC", serif; letter-spacing: .04em; cursor: pointer; box-shadow: none; }
-.sh-bays button:hover { color: #f6ecd4; }
-.sh-bays button.on { color: #2a1c06; background: linear-gradient(180deg, #f0dca2, #c29b52 55%, #a37c34); text-shadow: 0 1px 0 rgba(255, 240, 200, .5); }
-.sh-bays button.step { min-width: 22px; padding: 0 4px; font-size: 15px; line-height: 18px; color: var(--gold-hi); }
-.sh-bays button:disabled { opacity: .3; cursor: default; }
-.sh-bays span { padding: 0 10px; font: 12px/20px Baskerville, serif; color: #e3cfa6; }
-@media (max-width: 1419px) { .sh-bays { top: 14px; } }
-.sh-bays.low { top: 58px; }
+/* where one looks in the study (book.js): the fire, the window across the desk, the cases of the run
+   by their numbers, in brass along the foot; what is next that way at the window's sides; the hour
+   out of the window at the foot's left */
+.sh-places { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 3px;
+  max-width: calc(100vw - 24px); padding: 3px 5px; border-radius: 999px; pointer-events: auto; white-space: nowrap;
+  background: linear-gradient(180deg, #111516, #22282a); border: 1px solid var(--gold-lo, #8a6f3a);
+  box-shadow: 0 0 0 1px #060808, inset 0 1px 3px rgba(0, 0, 0, .6), 0 4px 14px rgba(0, 0, 0, .55); }
+.sh-places button { min-width: 34px; height: 22px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--ink-2);
+  font: 12.5px/22px Baskerville, "Songti SC", serif; letter-spacing: .08em; cursor: pointer; box-shadow: none; }
+.sh-places button:hover { color: #f6ecd4; }
+.sh-places button.on { color: #241a08; background: linear-gradient(180deg, #d9c597, #b0945c 60%, #957a46); text-shadow: 0 1px 0 rgba(255, 240, 200, .35); }
+.sh-places button.step { min-width: 22px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--gold-hi); }
+.sh-places span { padding: 0 3px 0 10px; border-left: 1px solid rgba(207, 174, 106, .3); font: 12px/18px Baskerville, "Songti SC", serif; color: #cdb98e; letter-spacing: .12em; }
+.sh-turn { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  width: 30px; min-height: 96px; padding: 11px 0; border-radius: 999px; pointer-events: auto; cursor: pointer; opacity: .72; transition: opacity .2s ease;
+  color: #ecd9ab; font: 12px/1.2 Baskerville, "Songti SC", serif; text-shadow: 0 1px 2px #000;
+  background: linear-gradient(180deg, rgba(20, 24, 25, .78), rgba(34, 40, 42, .78)); border: 1px solid var(--gold-lo, #8a6f3a);
+  box-shadow: 0 0 0 1px rgba(6, 8, 8, .8), 0 5px 16px rgba(0, 0, 0, .5); }
+.sh-turn:hover { opacity: 1; filter: none; color: #fff4d6; }
+.sh-turn span { writing-mode: vertical-rl; letter-spacing: .24em; }
+.sh-turn i { font-style: normal; font-size: 21px; line-height: 14px; color: var(--gold-hi); }
+.sh-turn.left { left: 10px; }
+.sh-turn.right { right: 10px; flex-direction: column-reverse; }
+.sh-turn[hidden] { display: none; }
+.sh-sky { position: absolute; left: 16px; bottom: 12px; display: flex; align-items: center; gap: 8px; pointer-events: auto;
+  font-size: 12.5px; color: var(--ink-2); text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.sh-sky .sh-seg { box-shadow: 0 0 0 1px #060808, inset 0 1px 3px rgba(0, 0, 0, .6), 0 4px 14px rgba(0, 0, 0, .55); }
+@media (max-width: 880px) { .sh-sky { bottom: 46px; left: 10px; } .sh-sky > span:first-child { display: none; } }
 body.face #shelfHud { display: none; }
 
 /* pinch zoom, the page's own (zoom.js): no scrollbars of the window from it; how far in, and back */
@@ -870,17 +888,13 @@ button.linkish svg { width: 15px; height: 15px; }
 .sh-cat kbd { margin-left: 4px; }
 /* (the 版式 card scrolls in a low window: corners at its head only) */
 .pop.card { background: url("img/corner-tl.svg") left 3px top 3px / 44px no-repeat padding-box, url("img/corner-tr.svg") right 3px top 3px / 44px no-repeat padding-box, var(--slate-pb), var(--gold-edge) border-box; }
-/* the study's name on a wine plaque, a flourish under it; the cards' heads the same */
-.sh-head { left: 18px; top: 10px; flex-direction: column; align-items: center; gap: 0; padding: 7px 30px 8px; text-align: center;
-  border: 2.5px solid transparent; border-radius: 7px;
-  background: url("img/corner-tl.svg") left 2px top 2px / 22px no-repeat padding-box, url("img/corner-tr.svg") right 2px top 2px / 22px no-repeat padding-box,
-    url("img/corner-bl.svg") left 2px bottom 2px / 22px no-repeat padding-box, url("img/corner-br.svg") right 2px bottom 2px / 22px no-repeat padding-box,
-    var(--noise) padding-box, url("img/foliage-red.svg") 0 0 / 150px padding-box, linear-gradient(180deg, #5e2333, #461a27 60%, #35121d) padding-box, var(--gold-edge) border-box;
-  box-shadow: 0 0 0 1px #060808, 0 0 0 3px rgba(150, 118, 60, .28), inset 0 0 18px rgba(0, 0, 0, .5), 0 8px 18px rgba(0, 0, 0, .6); }
-.sh-head::before { content: ""; order: 1; width: 124px; height: 16px; margin: -1px 0 1px; background: url("img/flourish.svg") center / contain no-repeat; }
-.sh-title { font-size: 21px; padding-left: .32em; background: linear-gradient(180deg, #fff1cc 20%, #e2bd72 55%, #b58a43 80%, #e8c984); -webkit-background-clip: text; background-clip: text;
-  color: transparent; text-shadow: none; filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 6px rgba(0, 0, 0, .5)); }
-.sh-count { order: 2; font-size: 12px; color: #e3cfa6; letter-spacing: .08em; }
+/* what the study says over itself kept quiet, the room the thing looked at: its name small on a dark
+   plate, a thin brass line about it; the cards' heads with a flourish */
+.sh-head { left: 18px; top: 12px; flex-direction: column; align-items: center; gap: 1px; padding: 6px 18px 7px; text-align: center;
+  border: 1px solid rgba(178, 150, 98, .5); border-radius: 4px; background: var(--noise), linear-gradient(180deg, rgba(36, 31, 24, .84), rgba(26, 22, 17, .84));
+  box-shadow: 0 0 0 1px rgba(8, 7, 5, .7), inset 0 0 0 3px rgba(0, 0, 0, .22), 0 4px 14px rgba(0, 0, 0, .38); text-shadow: 0 1px 2px #000; }
+.sh-title { font-size: 17px; padding-left: .42em; letter-spacing: .42em; color: #eadcb8; }
+.sh-count { font-size: 11px; color: #b9a784; letter-spacing: .08em; }
 #catalog > .phead::after, .pop.card h3.phead::after { content: ""; display: block; height: 15px; margin: 3px auto -9px; width: 140px; background: url("img/flourish.svg") center / contain no-repeat; }
 /* the book open on the desk, marked in the catalogue */
 .lbook.reading { background: linear-gradient(90deg, rgba(150, 52, 74, .42), rgba(150, 52, 74, .08)); box-shadow: inset 3px 0 0 var(--gold-hi); border-radius: 3px; }

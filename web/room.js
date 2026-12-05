@@ -6,9 +6,12 @@
 // and desklamp.js. World coordinates: x right, y back (away from you at the study), z up.
 
 // GLSL: after the lamp's (lamp.js, lampAt). camPos: the eye; camOrtho: 1 looking square down on the
-// reader (nothing mirrored there: the reader shows none)
+// reader (nothing mirrored there: the reader shows none); studyTint: the room's light as the day
+// goes by; envSky: the sky in the study's window ahead, mirrored (both set by book.js: at the reader
+// white and none, so nothing changes there)
 export const ROOM_GLSL = `
 uniform vec3 camPos; uniform float camOrtho;
+uniform vec3 studyTint, envSky;
 vec3 studyEnv(vec3 r, float rough) {
   vec3 c = mix(vec3(0.05, 0.03, 0.026), vec3(0.22, 0.18, 0.14), smoothstep(-0.45, 0.85, r.z));
   c = mix(c, vec3(0.06, 0.08, 0.075), smoothstep(0.45, 0.95, r.y) * (1.0 - abs(r.z)));
@@ -26,6 +29,17 @@ vec3 studyEnv(vec3 r, float rough) {
   c += vec3(0.4, 0.34, 0.25) * pow(max(dot(r, vec3(0.18, 0.5, 0.847)), 0.0), mix(14.0, 3.0, rough)) * 0.55;   // (a skylight, high at the back)
   vec3 f = vec3(0.8956, -0.2634, 0.3582);
   c += vec3(0.42, 0.48, 0.62) * pow(max(dot(r, f), 0.0), mix(80.0, 5.0, rough)) * 0.55;
+  c *= studyTint;
+  // (the study's own window ahead over the desk: its three lights, the transom, the sky in them)
+  vec3 w2 = vec3(0.0, 0.906, 0.423), b2 = vec3(0.0, -0.423, 0.906);
+  float d2 = dot(r, w2);
+  if (d2 > 0.0) {
+    vec2 q = vec2(r.x, dot(r, b2)) / d2;
+    float s = 0.02 + rough * 0.5;
+    float pane = (1.0 - smoothstep(0.43 - s, 0.43 + s, abs(q.x))) * (1.0 - smoothstep(0.3 - s, 0.3 + s, abs(q.y)));
+    float bars = max(1.0 - smoothstep(0.012, 0.012 + s * 0.6, abs(abs(q.x) - 0.178)), 1.0 - smoothstep(0.012, 0.012 + s * 0.6, abs(q.y - 0.16)));
+    c += envSky * (pane * (1.0 - 0.6 * bars) * (1.35 - rough) + 0.12 * pow(d2, mix(18.0, 4.0, rough)));
+  }
   return c;
 }
 // the way to the eye from p

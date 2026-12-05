@@ -184,6 +184,14 @@ if (ONLY !== 'turns') {
     act('ERR-shelf-not-reached'); return false;
   }
   const items = () => ev('JSON.stringify(window.__shelfItems() || [])').then((s) => JSON.parse(s || '[]'));
+  // (a place in the study turned to, by its name along the foot: 0 the fire, 1 the desk, 2.. the cases)
+  const place = async (i) => {
+    act(`place:${i}`);
+    await ev(`document.querySelector('.sh-places [data-i="${i}"]')?.click(); 1`);
+    for (let t = 0; t < 120; t++) { await sleep(100); if (await ev('!!window.__studyLook?.()?.settled')) break; }
+    await sleep(300);
+  };
+  const placeOf = (it) => (it.desk >= 0 ? 1 : 2 + (it.bay || 0));
   const reading = () => ev('S.book.id');
   const openShelf = async (how) => {
     act(`shelfOpen:${how}`);
@@ -191,23 +199,26 @@ if (ONLY !== 'turns') {
     await browsing(); await sleep(900);
   };
   await openShelf('key');
+  await place(2);
   const IT = await items();
-  const bound = IT.filter((i) => i.type === 'book' && !i.gone && i.id), bundles = IT.filter((i) => i.type === 'bundle');
+  const bound = IT.filter((i) => i.type === 'book' && !i.gone && i.desk < 0 && !i.bay && i.id), bundles = IT.filter((i) => i.type === 'bundle' && !i.bay);
   act('shelfHover');
   for (const i of [bound[0], bound[Math.floor(bound.length / 2)], bundles[0]].filter(Boolean)) { await mouse('mouseMoved', i.x, i.y); await sleep(550); }
   await mouse('mouseMoved', 20, 600); await sleep(500);
   act('shelfKeys');
   for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) { await key(k); await sleep(330); }
   const want = BOOKS[1]?.[0] && bound.find((i) => i.id === BOOKS[1][0]) ? BOOKS[1][0] : bound[1]?.id;
+  await place(placeOf((await items()).find((i) => i.id === want)));
   const item = (await items()).find((i) => i.id === want);
   act(`shelfTake:${want}`);
   await click(item.x, item.y);
   await idle(2500, 120000); await sleep(800);
   if ((await reading()) !== want) act(`ERR-shelfTake-got-${await reading()}`);
   await openShelf('button');
+  // (back to it by a click on it, lying open on the desk)
   act('shelfGone');
-  const gone = (await items()).find((i) => i.gone);
-  await click(gone.x, gone.y);
+  const [ox, oy] = await ev('window.__studyLook().open');
+  await click(ox, oy);
   await idle(1500, 60000); await sleep(600);
   await openShelf('key');
   act('shelfEsc'); await key('Escape'); await idle(1500, 60000); await sleep(600);

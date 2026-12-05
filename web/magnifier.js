@@ -12,7 +12,7 @@
 // page, in the lamp's light. Held a little above the page, the glass casts the shadow of its rim and
 // handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1796700020';
+import { ROOM_GLSL } from './room.js?v=1796980000';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
 const TAKE = 1.7, MIN = 1.4, PUT = 1.22, MAX = 3.2, NHL = 32;
@@ -157,6 +157,7 @@ const LU = {
   lampS: { value: new THREE.Vector4() }, lampD: { value: new THREE.Vector3(0, 0, -1) }, lampU: { value: new THREE.Vector3(1, 0, 0) },
   lampK: { value: new THREE.Vector4(1, 1, 1, 1) }, lampTint: { value: new THREE.Vector3(1, 1, 1) }, roomTint: { value: new THREE.Vector3(1, 1, 1) },
   lampR: { value: 1 }, camPos: { value: new THREE.Vector3(0, 0, 1e5) }, camOrtho: { value: 1 }, mouth: { value: new THREE.Vector3(1, 1, 1) },
+  studyTint: { value: new THREE.Vector3(1, 1, 1) }, envSky: { value: new THREE.Vector3() },   // (over the reader: no day or night)
 };
 const U = {
   uC: { value: new THREE.Vector2() }, uR: { value: 150 }, uH: { value: 60 }, uM: { value: 2 }, uFade: { value: 1 },

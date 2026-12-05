@@ -20,9 +20,13 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1796700020';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1796700020';
-import { makeShelf, library, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1796800000';
+import { deskLamp } from './desklamp.js?v=1796980000';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1796980000';
+import { makeShelf, library, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1796980000';
+import { viewReady } from './outdoor.js?v=1796980000';
+import { galleryReady } from './chamber.js?v=1796980000';
+import { ROOM } from './chamber.js?v=1796980000';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1796980000';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -35,34 +39,41 @@ const LU = {
   roomTint: { value: new THREE.Vector3(1, 1, 1) }, lampR: { value: 1 }, camK: { value: 1 }, tableZ: { value: 0 },
   camPos: { value: new THREE.Vector3(0, 0, 1e5) }, camOrtho: { value: 1 },     // (the eye: for what is mirrored)
   mouth: { value: new THREE.Vector3(1, 1, 1) },     // (the shade's mouth: out along its axis, its half axes)
-  // (the bookcase, shelf.js: its inside, x0 x1 and how far into it from its front to its back; its
-  // shelves' floors and ceilings; and how the eye has taken to its dimness, expo)
+  // (the bookcases, shelf.js: the world in a case's mm; its inside there, x0 x1 and from its front to
+  // its back; its shelves' floors and ceilings; and how the eye has taken to the room's dimness, expo)
+  shelfInv: { value: new THREE.Matrix4() },
   shelfBox: { value: new THREE.Vector4() }, shelfRows: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) },
   shelfN: { value: 0 }, shelfFold: { value: new THREE.Vector2() }, expo: { value: 1 }, caseU: { value: 0 },
+  // (the study at its hour, daytime.js, all as at the reader's while it is looked at: the room's own
+  // light; the window as polished things mirror it; what it gives the room's walls; the fire's)
+  studyTint: { value: new THREE.Vector3(1, 1, 1) }, envSky: { value: new THREE.Vector3() },
+  winLight: { value: new THREE.Vector3() }, fireLight: { value: new THREE.Vector3() },
   q0o: { value: new THREE.Vector3() }, q0a: { value: new THREE.Vector3() }, q0b: { value: new THREE.Vector3() },
   q1o: { value: new THREE.Vector3() }, q1a: { value: new THREE.Vector3() }, q1b: { value: new THREE.Vector3() },
 };
 const lampGLSL = () => `${window.Lamp?.GLSL || 'uniform vec4 lampS; uniform vec3 lampD, lampU, lampTint; float lampAt(vec3 p, vec3 n) { return 0.0; } vec3 lampLight(vec3 p, vec3 n, float s) { return vec3(1.0); } vec3 lampTable(vec3 p, float s) { return vec3(1.0); } float lampQuad(vec3 p, vec3 o, vec3 a, vec3 b) { return 0.0; }'}
 uniform vec3 q0o, q0a, q0b, q1o, q1a, q1b;
 uniform float camK, tableZ, expo, caseU;`;
-// the shade inside the bookcase where a point is (world): under the board above (the light from above
-// and in front of it), away into it, and close over its shelf
+// the shade inside a bookcase where a point is (world; taken into the case's mm): under the board
+// above (the light from above and in front of it), away into it, and close over its shelf
 const SHELF_GLSL = `
-uniform vec4 shelfBox; uniform vec2 shelfRows[16], shelfFold; uniform float shelfN;
-float shelfShade(vec3 w) {
-  if (shelfFold.x > 0.0) {                                   // (a run of cases alike, one every x of the rail)
+uniform mat4 shelfInv; uniform vec4 shelfBox; uniform vec2 shelfRows[16], shelfFold; uniform float shelfN;
+float shelfShade(vec3 world) {
+  if (shelfN < 0.5) return 1.0;
+  vec3 w = (shelfInv * vec4(world, 1.0)).xyz;
+  if (shelfFold.x > 0.0) {                                   // (a run of cases alike, one every x of it)
     float c = 0.5 * (shelfBox.x + shelfBox.y);
-    w.x = mod(w.x - shelfFold.y - c + 0.5 * shelfFold.x, shelfFold.x) - 0.5 * shelfFold.x + c;
+    w.x = mod(w.x - c + 0.5 * shelfFold.x, shelfFold.x) - 0.5 * shelfFold.x + c;
   }
-  if (shelfN < 0.5 || w.x < shelfBox.x - 0.5 || w.x > shelfBox.y + 0.5 || w.y <= shelfBox.z || w.y > shelfBox.w + 12.0) return 1.0;
+  if (w.x < shelfBox.x - 0.2 || w.x > shelfBox.y + 0.2 || w.y <= shelfBox.z || w.y > shelfBox.w + 3.6) return 1.0;
   float d = w.y - shelfBox.z, depth = shelfBox.w - shelfBox.z;
   for (int i = 0; i < 16; i++) {
     if (float(i) >= shelfN) break;
     vec2 r = shelfRows[i];
-    if (w.z > r.x - 1.5 && w.z < r.y + 1.5) {
-      float pen = 0.22 * d + 4.0, lid = smoothstep(-pen, pen, 0.7 * d - (r.y - w.z));
+    if (w.z > r.x - 0.5 && w.z < r.y + 0.5) {
+      float pen = 0.22 * d + 1.2, lid = smoothstep(-pen, pen, 0.7 * d - (r.y - w.z));
       float deep = smoothstep(0.0, 0.9 * depth, d);
-      float foot = exp(-max(0.0, w.z - r.x) / 16.0) * smoothstep(0.0, 24.0, d);
+      float foot = exp(-max(0.0, w.z - r.x) / 4.8) * smoothstep(0.0, 7.0, d);
       return (1.0 - 0.46 * lid) * (1.0 - 0.36 * deep) * (1.0 - 0.2 * foot);
     }
   }
@@ -727,7 +738,7 @@ void main() {
     // comes from one side as by day, so its faces keep their form; none of this on the desk)
     here = max(here + lampRoom() * (mix(1.0, s, caseU) - 1.0), vec3(0.0));
     c.rgb *= mix(min(here, vec3(1.15)), reader * s, camK) * tint;
-  } else c.rgb *= s * tint;
+  } else c.rgb *= s * tint * studyTint;
   vec3 wp = vec3(vP.x, -vP.y, vP.z);
   float shade_ = shelfShade(wp);
   c.rgb = min(c.rgb * shade_ * expo, vec3(c.a));
@@ -832,10 +843,11 @@ void main() {
     c.rgb *= 1.0 - 0.45 * exp(dd / 3.0);                // (down into the shadow of the moulding)
     // (the lamp on the table, and the book's shadow from it: as the reader's, flat, square over it)
     if (lampS.w > 0.5) c.rgb *= lampTable(vec3(vP, tableZ * (1.0 - camK)), seen);
+    else c.rgb *= studyTint;
     gl_FragColor = vec4(min(c.rgb * expo, vec3(1.0)), c.a) * opacity;
     return;
   }
-  // the mahogany desk about it: the grain along each side of the moulding, mitred at its corners;
+  // the walnut desk about it: the grain along each side of the moulding, mitred at its corners;
   // beyond it the top's boards run across
   bool side = q.x > q.y, frame = dd < 38.0;
   vec2 g = frame ? vec2(side ? vP.y : vP.x, d) : vec2(vP.x, vP.y + 137.0 * unit);
@@ -850,7 +862,7 @@ void main() {
   if (lampS.w > 0.5) {
     vec3 here = lampLight(at, vec3(n.x, -n.y, n.z), seen);
     col *= min(max(here + lampRoom() * (mix(1.0, s, caseU) - 1.0), vec3(0.0)), vec3(1.2));
-  } else col *= s;
+  } else col *= s * studyTint;
   col = min(col * expo, vec3(1.0));
   vec3 F, add;
   add = sheen(wp, n, mix(vec3(0.05), vec3(0.74, 0.56, 0.3), brass), mix(0.2, 0.34, brass), F);
@@ -885,8 +897,8 @@ function tableTiles() {
 // perspective from a point above the book (eye), the table and the book smaller towards it. In
 // between, the two projections mixed: both put the table's plane where the reader has it.
 const EYE = { x: 0, y: 0 };
-function project(cam, zoom, k, eye = [EYE.x, EYE.y]) {
-  const Wv = innerWidth, Hv = innerHeight, D = Hv * 2.6, zr = 6000;
+function project(cam, zoom, k, eye = [EYE.x, EYE.y], D = innerHeight * 2.6) {
+  const Wv = innerWidth, Hv = innerHeight, zr = 6000;
   const ax = 2 * eye[0] / Wv - 1, ay = 1 - 2 * eye[1] / Hv;
   const P = [
     2 / Wv, 0, -ax / D, ax * zoom - (ax + 1),
@@ -1030,12 +1042,16 @@ function block(g, side, pics, o) {
   und.renderOrder = o.order + 1;
   // under them both, the paper of the leaves beneath: what shows through the page's worn edge where
   // the picture of the pages beneath shows nothing either, as the reader lays its stack's paper
-  // under the page (its .under polygon, in its colour)
-  const pap = strip(left, left + (side > 0 ? W : -g.vx), 0, H, () => [.5, .5],
-    litMat(solidTex(o.paper || [170, 148, 112]), { relative: true, behind: true }));
-  pap.material.polygonOffsetFactor = 2; pap.material.polygonOffsetUnits = 4;
-  pap.renderOrder = o.order + .8;
-  grp.add(pap, und, top);
+  // under the page (its .under polygon, in its colour). No pages that side (the first page's left):
+  // none, and the board shows through, as in the reader
+  grp.add(und, top);
+  if (o.paper) {
+    const pap = strip(left, left + (side > 0 ? W : -g.vx), 0, H, () => [.5, .5],
+      litMat(solidTex(o.paper), { relative: true, behind: true }));
+    pap.material.polygonOffsetFactor = 2; pap.material.polygonOffsetUnits = 4;
+    pap.renderOrder = o.order + .8;
+    grp.add(pap);
+  }
   // its stack: the bevel the reader draws, as the sloping sides of the block. The outline's points:
   // 0 the page's outer top corner, 1 the stack's outer top, 2 its outer bottom, 3 its foot's outer
   // end, 4 the foot's middle, 5 the spine's foot, 6 the page's outer bottom corner.
@@ -1621,57 +1637,100 @@ let waiting = false, rushed = false;               // (a book to be put away awa
 function frame() {
   if (!R) return;
   if (scene) scene.root.updateMatrixWorld(true);
-  LU.expo.value = 1 + cam.u * (window.Lamp?.on?.() ? .78 : .32);   // (the eye taking to the case's dimness)
-  LU.caseU.value = cam.u;
-  if (shelf?.grp.parent) shelf.showCase(cam.u > 1e-3);
-  LU.shelfFold.value.set(...(shelf?.grp.parent ? shelf.fold() : [0, 0]));
-  lampUniforms(scene);
+  const now = performance.now(), u = cam.u, study = !!shelf?.grp.parent;
+  // (the study at its hour as the camera lifts to it; over the book, as the reader has it)
+  const ph = phase(now), lampOn = window.Lamp?.on?.();
+  if (study && u > 1e-3) crystalViews(ph, lampOn, now);
+  studyLights(u, ph, lampOn, now);
   if (scene) { castShadow(scene); scene.cast.visible = LU.lampS.value.w < .5; }   // (its own, worked out by the lamp)
   ensureLamp();
   const view = pose();
-  project(R.cam, view.zoom, cam.k, view.eye);
+  project(R.cam, view.zoom, cam.k, view.eye, view.D);
   closer();
   R.cam.matrixWorldInverse.copy(_v);
   // (where the eye is: the point the projection's rays meet at; square over the book, none)
-  LU.camPos.value.set(view.eye[0], -view.eye[1], view.zoom * innerHeight * 2.6).applyMatrix4(_t.copy(_v).invert());
+  LU.camPos.value.set(view.eye[0], -view.eye[1], view.zoom * view.D).applyMatrix4(_t.copy(_v).invert());
   LU.camOrtho.value = cam.k;
+  if (tableMesh) {                                    // (a desk in a room now: what is nearer than it in front)
+    const m = tableMesh.material, deep = study && u > 1e-3;
+    if (m.depthTest !== deep) m.depthTest = m.depthWrite = deep;
+  }
   R.vig.visible = cam.u > 1e-3;
   R.vig.material.uniforms.k.value = smooth(0, 1, cam.u);
   R.gl.getDrawingBufferSize(R.vig.material.uniforms.view.value);
+  if (study && u > 1e-3) shelf.crystals.caustics(R.gl);
   R.gl.render(R.scene, R.cam);
+  if (study) shelf.crystals.glare(R.gl, R.cam, smooth(.8, 1, u));   // (their flashes, spread by the eye)
   if (PROBE) probe();
+}
+// the room's light for a frame at u of the way up to the study, at the hour ph
+function studyLights(u, ph, lampOn, now) {
+  const study = !!shelf?.grp.parent;
+  LU.studyTint.value.set(...roomLight(ph)).multiplyScalar(u).addScalar(1 - u);
+  LU.envSky.value.set(...windowLight(ph)).multiplyScalar(u);
+  // (the eye taking to the room's dimness: more at night, most under the lamp)
+  LU.expo.value = 1 + u * (lampOn ? along(ph, .8, .62, .34) : along(ph, .5, .36, .2));
+  LU.caseU.value = u;
+  if (study) { shelf.showCase(u > 1e-3); if (u > 1e-3) shelf.hours(ph, now / 1000); }
+  LU.shelfFold.value.set(...(study ? shelf.fold() : [0, 0]));
+  lampUniforms(scene);
+  if (lampOn && u > 0) {                              // (by day the window fills the room, lamp or no)
+    LU.roomTint.value.multiply(LU.studyTint.value);
+    const k = LU.lampK.value;
+    k.w += (Math.max(k.w, .8) - k.w) * u * along(ph, 0, .3, 1);
+  }
+}
+// what the crystals (crystal.js) see about them, taken again when the room has changed: as the study
+// has it, looked at from where each stands
+function crystalViews(ph, lampOn, now) {
+  const todo = shelf.crystals.pending(ph);
+  if (!todo) return;
+  ensureLamp();
+  studyLights(1, ph, lampOn, now);
+  const m = tableMesh?.material, was = m && [m.depthTest, m.depthWrite], vig = R.vig.visible;
+  if (m) m.depthTest = m.depthWrite = true;
+  R.vig.visible = false;
+  LU.camOrtho.value = 0; LU.camK.value = 0;
+  shelf.crystals.capture(R.gl, R.scene, todo, LU.camPos.value);
+  if (m) [m.depthTest, m.depthWrite] = was;
+  R.vig.visible = vig;
 }
 // where the camera is: over the desk (about the middle of the book on the table: where it is, it
 // stays; risen, tilted, and moved over a little, the table to the left of it in sight, where the
-// lamp stands), or lifted from there to look square at the bookcase (cam.u), the eye moved with it
+// lamp stands), or lifted from there to look about the study (cam.u): the eye carried, turned and
+// its lens changed, from the one to the other, the horizon level all the way
+const _h = new THREE.Matrix4(), _q = new THREE.Quaternion(), _qx = new THREE.Quaternion(), X_AXIS = new THREE.Vector3(1, 0, 0);
+// the turn of a level look heading h (0 at the window, a quarter turn right to the cases)
+const level = (h) => _h.set(Math.cos(h), -Math.sin(h), 0, 0, 0, 0, 1, 0, -Math.sin(h), -Math.cos(h), 0, 0, 0, 0, 0, 1);
 function pose() {
   const up = clamp01((cam.zoom - 1) / (ZOOM - 1));
-  let th = -TILT * up * (1 - cam.k * .6);
+  const th = -TILT * up * (1 - cam.k * .6);
   // (as far as the room right of the book allows, in a narrow window)
   const px = Math.min(innerHeight * .2, innerWidth * .15) * up * (1 - cam.k), py = innerHeight * .08 * up * (1 - cam.k);
   // (the window's middle: one pivot whatever book is on the table, so that nothing about it jumps as
   // one is put down and the next taken up)
-  const cx = innerWidth / 2, cy = -innerHeight / 2;
-  let zoom = cam.zoom, eye = [EYE.x, EYE.y], at = [cx + px, cy - py], piv = [cx, cy, 0];
+  const cx = innerWidth / 2, cy = -innerHeight / 2, D = innerHeight * 2.6;
+  const zoom = cam.zoom, eye = [EYE.x, EYE.y], piv = [cx, cy, 0];
+  let at = [cx + px, cy - py];
   if (cam.p > 0 && shelf?.grp.parent) {                // (toward those on the desk beside it)
     const sx = EYE.x + (shelf.midX - EYE.x + px) / zoom;
     const gx = Math.max(-innerWidth * .1, Math.min(innerWidth * .26, (sx - innerWidth * .56) * .75));
     at = [at[0] - cam.p * gx * zoom, at[1] - cam.p * innerHeight * .16 * zoom];
   }
-  const st = cam.u > 0 && shelf?.grp.parent ? shelf.station() : null;
-  if (st) {
-    const e = cam.u, mix = (a, b) => a + (b - a) * e;
-    // (the pivot carried on the window from where it shows now to where it shows before the case)
-    const from = [eye[0] + (at[0] - eye[0]) / zoom, eye[1] + (-at[1] - eye[1]) / zoom];
-    const to = [mix(from[0], st.screen[0]), mix(from[1], st.screen[1])];
-    eye = [mix(eye[0], st.eye[0]), mix(eye[1], st.eye[1])];
-    zoom = Math.exp(mix(Math.log(zoom), Math.log(st.zoom)));
-    at = [eye[0] + (to[0] - eye[0]) * zoom, -(eye[1] + (to[1] - eye[1]) * zoom)];
-    piv = piv.map((v, i) => mix(v, st.pivot[i]));
-    th = mix(th, -Math.PI / 2);
+  const st = cam.u > 0 && shelf?.grp.parent ? shelf.camera() : null;
+  if (!st) {
+    _v.makeTranslation(at[0], at[1], 0).multiply(_t.makeRotationX(th)).multiply(_t.makeTranslation(-piv[0], -piv[1], -piv[2]));
+    return { zoom, eye, D };
   }
-  _v.makeTranslation(at[0], at[1], 0).multiply(_t.makeRotationX(th)).multiply(_t.makeTranslation(-piv[0], -piv[1], -piv[2]));
-  return { zoom, eye };
+  const u = cam.u, mix = (a, b) => a + (b - a) * u;
+  // (as one sits at the desk: where the eye is, looking down so far)
+  const E0 = new THREE.Vector3(eye[0] - at[0], -eye[1] - at[1], zoom * D).applyQuaternion(_qx.setFromAxisAngle(X_AXIS, -th)).add(new THREE.Vector3(...piv));
+  const down = mix(Math.PI / 2 + th, 0);                // (how far below level it looks)
+  _q.setFromAxisAngle(X_AXIS, down).multiply(_qx.setFromRotationMatrix(level(st.h * u)));
+  const E = E0.lerp(st.eye, u), c = [mix(eye[0], st.c[0]), mix(eye[1], st.c[1])];
+  const f = Math.exp(mix(Math.log(D), Math.log(st.f))), z = Math.exp(mix(Math.log(zoom), 0));
+  _v.makeTranslation(c[0], -c[1], z * f).multiply(_t.makeRotationFromQuaternion(_q)).multiply(_t.makeTranslation(-E.x, -E.y, -E.z));
+  return { zoom: z, eye: c, D: f };
 }
 function tween(ms, f, run) {
   return new Promise((res) => {
@@ -1707,10 +1766,10 @@ function ensureLamp() {
   R.lamp.glow.visible = LU.lampS.value.w > .5;
 }
 document.addEventListener('lampchange', () => { if (mounted && R) frame(); });
-// the desk's mahogany, grown once
+// the desk's walnut, grown once
 let deskTex = null;
 function deskWood() {
-  if (!deskTex) { deskTex = texOf(woodCanvas(1024, 256, [90, 40, 23], 61, { figure: 0.75, rings: 26 }), { repeat: true }); deskTex.keep = true; deskTex.anisotropy = 8; }
+  if (!deskTex) { deskTex = texOf(woodCanvas(1024, 256, [76, 49, 33], 61, { figure: 0.75, rings: 26 }), { repeat: true }); deskTex.keep = true; deskTex.anisotropy = 8; }
   return deskTex;
 }
 async function makeTable() {
@@ -1722,7 +1781,8 @@ async function makeTable() {
       vp: { value: new THREE.Vector2(innerWidth, innerHeight) }, opacity: { value: 1 },
       deskWood: { value: deskWood() }, inset: { value: new THREE.Vector4() }, unit: { value: 1 }, keyL: { value: SHELF_LIGHT() }, ...LU },
     vertexShader: TABLE_VS, fragmentShader: tableFS(), depthWrite: false, depthTest: false,
-  }) : new THREE.MeshBasicMaterial({ color: 0x241216, depthWrite: false, depthTest: false });
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4,
+  }) : new THREE.MeshBasicMaterial({ color: 0x241216, depthWrite: false, depthTest: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
   for (const t of tiles || []) t.tex.keep = true;
   // (far wider than the window: the camera rises off it; z 0: where the reader's window is)
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
@@ -1731,9 +1791,15 @@ async function makeTable() {
   return m;
 }
 function fitTable() {
-  const Wv = innerWidth, Hv = innerHeight, wall = shelf?.grp.parent ? shelf.yWall : null, k = wall === null ? 4 : 8;
-  tableMesh.scale.set(Wv * k, Hv * k, 1);
-  tableMesh.position.set(Wv / 2, wall === null ? -Hv / 2 : wall - Hv * k / 2, scene ? scene.zt : TABLE_Z);
+  const Wv = innerWidth, Hv = innerHeight, zt = scene ? scene.zt : TABLE_Z;
+  if (shelf?.grp.parent) {                           // (the desk's top, as the study has it: chamber.js)
+    const S_ = worldMm(), d = ROOM.desk;
+    tableMesh.scale.set((d.x1 - d.x0) * S_, (d.y1 - d.y0) * S_, 1);
+    tableMesh.position.set(Wv / 2 + (d.x0 + d.x1) / 2 * S_, -Hv / 2 + (d.y0 + d.y1) / 2 * S_, zt);
+  } else {
+    tableMesh.scale.set(Wv * 4, Hv * 4, 1);
+    tableMesh.position.set(Wv / 2, -Hv / 2, zt);
+  }
   const u = tableMesh.material.uniforms;
   if (!u) return;
   u.vp.value.set(Wv, Hv);
@@ -2101,6 +2167,7 @@ async function ensureShelf(slide = true, deskList = null) {
   if (!es.length) return null;
   await F.ready.catch(() => {});
   await document.fonts.ready;
+  await Promise.all([viewReady, galleryReady]);       // (the photograph out of the window, the paintings)
   const positions = { ...(F.state?.progress || {}) };
   // (made again when the library, the window or the lamp's place changes; where reading stopped only
   // moves a card)
@@ -2110,13 +2177,17 @@ async function ensureShelf(slide = true, deskList = null) {
   if (!renderer()) return null;
   const next = makeShelf({ litMat, texOf, canvas, grain, gold, leatherOf, ribbonHue, hash, rng, spineArt, cover, backCover, pageH: pageH(),
     edgeTex, solidTex, leafEdgeTex, markPath, markTex, BANDS, BANDW, S: worldMm(), tableZ: TABLE_Z, positions, desk: window.Desk, LU,
-    D: innerHeight * 2.6, focus: S.book?.id, prime: primeSome }, es, { Wv: innerWidth, Hv: innerHeight });
+    focus: S.book?.id, prime: primeSome }, es, { Wv: innerWidth, Hv: innerHeight });
   if (deskList) next.setDesk(deskList);
   const old = shelf;
   if (old?.grp.parent) {                              // (looked at as it changes: the books slide to their new places)
     R.scene.remove(old.grp);
-    const lead = next.byKey.get(old.lead());
-    if (slide) next.from(old); else if (lead) next.show(lead, true);
+    if (slide) next.from(old);
+    else {
+      const lead = next.byKey.get(old.lead());
+      if (lead) next.slideTo(lead.bay, true);
+      next.go(old.view(), true);
+    }
     shelf = next; attachShelf();
   } else shelf = next;
   old?.dispose();
@@ -2130,22 +2201,27 @@ function present(id) {
   for (const it of shelf.items) if (it.gone && !it.stand && it.e.id !== id) shelf.hide(it.e.id, false);
   if (id) shelf.hide(id);
 }
-// (the books of a case just made, put on the card before the case is rolled in)
+// (the books of a case just made, put on the card before it is come to)
+const upload = (g) => g.traverse((m) => { for (const mt of [].concat(m.material || [])) for (const u of Object.values(mt.uniforms || {})) if (u.value?.isTexture) R.gl.initTexture(u.value); });
 function primeSome(groups) {
-  if (!R) return;
-  for (const g of groups) g.traverse((m) => { for (const mt of [].concat(m.material || [])) { const t = mt.uniforms?.map?.value; if (t) R.gl.initTexture(t); } });
+  if (R) for (const g of groups) upload(g);
 }
-// (all of it uploaded before it is first seen moving)
+// (all of it uploaded before it is first seen moving; and the room as the crystals see it taken now,
+// while nothing moves yet, with what they cast: a tenth of a second not to be had as the camera lifts)
 function primeShelf() {
   shelf.showCase(true);
-  shelf.grp.traverse((m) => { for (const mt of [].concat(m.material || [])) { const t = mt.uniforms?.map?.value; if (t) R.gl.initTexture(t); } });
+  upload(shelf.grp);
   R.gl.compile(R.scene, R.cam);
+  const now = performance.now();
+  crystalViews(phase(now), window.Lamp?.on?.(), now);
+  shelf.crystals.caustics(R.gl);
 }
 function attachShelf() {
   if (!shelf || !R) return;
   const first = !shelf.grp.parent;
   if (first) R.scene.add(shelf.grp);
   const u = shelf.uniforms;
+  LU.shelfInv.value.copy(u.inv);
   LU.shelfBox.value.set(...u.box);
   u.rows.slice(0, 16).forEach((r, i) => LU.shelfRows.value[i].set(...r));
   LU.shelfN.value = Math.min(16, u.rows.length);
@@ -2191,10 +2267,10 @@ function flight(sc, it) {
   const c0 = slot.mid.clone().applyMatrix4(new THREE.Matrix4().compose(sc.root.position, sc.root.quaternion, sc.root.scale));
   const H = sc.H, path = new THREE.CurvePath();
   path.add(new THREE.CubicBezierCurve3(c0, c0.clone().add(new THREE.Vector3(0, -.05 * H, .95 * H)),
-    drawn.c.clone().add(new THREE.Vector3(0, -.8 * H, -.12 * H)), drawn.c));
+    drawn.c.clone().addScaledVector(shelf.out, .8 * H).add(new THREE.Vector3(0, 0, -.12 * H)), drawn.c));
   path.add(new THREE.LineCurve3(drawn.c, slot.c));
   const lens = path.getCurveLengths(), join = lens[0] / lens[1];
-  const q0 = new THREE.Quaternion(), L0 = light(), L1 = SHELF_LIGHT();
+  const q0 = new THREE.Quaternion(), L0 = light(), L1 = shelf.light();
   return {
     join,
     at(u) {
@@ -2350,6 +2426,7 @@ async function openShelf() {
   const got = await ensureShelf(true, window.Desk.list()).catch((e) => { console.warn('shelf', e); return null; });
   if (cur !== run) return false;
   if (!got || !renderer()) { cur = null; return false; }
+  got.go('desk', true);                               // (up from the book to the window before the desk)
   const g = ok() ? spread() : null, p = g ? S.units[S.ui][0] : 0;
   const pics = g ? await Faces.need(p, 12000, SIDES, undefined, () => cur === run) : null;
   if (cur !== run) return false;
@@ -2446,6 +2523,7 @@ function shelfZoom(f, cx, cy) {
   let z = Math.max(1, Math.min(2.4, look.z * f));
   if (f < 1 && z < 1.03) z = 1;
   look.x = cx - (cx - look.x) * z / look.z; look.y = cy - (cy - look.y) * z / look.z; look.z = z;
+  if (look.z > 1) shelf?.lean(0, 0);                  // (looked at closer: the head still)
   keepLook(); point(null); wake();
 }
 function easeLook() {                                  // back to the whole study, in a quarter second
@@ -2476,13 +2554,24 @@ function startBrowsing() {
     e.stopPropagation(); if (window.closeCatalog?.()) return;
     const it = itemAt(e.clientX, e.clientY);
     if (it) { point(it); take(it); return; }
-    const k = bayAt(e.clientX, e.clientY);              // (a case showing at a side: rolled to the middle)
-    if (k !== null) roll(k - shelf.bay());
+    roomAt(e.clientX, e.clientY)?.go();
   };
-  // (two fingers' press, or the right button: a book moved between the case and the desk)
+  // (two fingers' press, or the right button: a book moved between its case and the desk)
   R.c.oncontextmenu = (e) => { e.preventDefault(); const it = itemAt(e.clientX, e.clientY); if (it) { point(it); shift(it); } };
-  R.c.onpointermove = (e) => { const it = itemAt(e.clientX, e.clientY); point(it); if (!it && bayAt(e.clientX, e.clientY) !== null) R.c.classList.add('over'); };
-  R.c.onpointerleave = () => point(null);
+  R.c.onpointermove = (e) => {
+    // (the head after the pointer; held still while the picture is looked at closer, or motion reduced)
+    if (shelf && e.pointerType !== 'touch') {
+      if (look.z > 1 || reduce()) shelf.lean(0, 0); else shelf.lean(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1);
+      wake();
+    }
+    const it = itemAt(e.clientX, e.clientY);
+    point(it);
+    const there = it ? null : roomAt(e.clientX, e.clientY);
+    if (there) R.c.classList.add('over');
+    R.c.title = there?.tip || '';
+  };
+  // (gone out of the window altogether: sat back)
+  R.c.onpointerleave = (e) => { if (!e.relatedTarget) shelf?.lean(0, 0); wake(); point(null); };
   R.c.onwheel = (e) => {
     if (e.ctrlKey) return;                              // (a pinch: zoom.js, to shelfZoom)
     e.preventDefault();
@@ -2491,32 +2580,89 @@ function startBrowsing() {
       look.x -= e.deltaX * k; look.y -= e.deltaY * k; keepLook(); wake();
       return;
     }
-    if (shelf.bays > 1) page((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * k, e.timeStamp);
+    page((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * k, e.timeStamp);
   };
   clearInterval(poll); poll = setInterval(refreshShelf, 10000);
-  frame(); wake();
+  frame(); wake(); ambient();
 }
 function stopBrowsing(keep) {
-  browsing = false; clearInterval(poll);
+  browsing = false; clearInterval(poll); clearTimeout(ambT);
+  shelf?.lean(0, 0);                                   // (sat back as the camera leaves)
   window.closeCatalog?.();
   document.body.classList.remove('shelf');
   hud(false);
   if (R) {
-    R.c.classList.remove('shelf', 'over');
+    R.c.classList.remove('shelf', 'over'); R.c.title = '';
     R.c.onpointermove = R.c.onpointerleave = R.c.onwheel = R.c.oncontextmenu = null;
     R.c.onclick = (e) => { e.stopPropagation(); if (cur) cur.skip = true; };
   }
   if (!keep) shelf?.hover(null);
 }
 function wake() { if (!raf) raf = requestAnimationFrame(tick); }
-function roll(d) { if (browsing && shelf.roll(d)) { hudBays(); wake(); } }
-function bayAt(x, y) {
-  if (!shelf?.grp.parent || shelf.bays < 2) return null;
-  const [a, d] = ray(x, y);
-  return shelf.pickBay(a, d);
+// while the study is looked at, what moves in it of itself drawn now and then: the clouds in the
+// window, the fire, the clock; as often as it shows (not when the page is hidden, nor with motion
+// reduced)
+let ambT = 0;
+function ambient() {
+  clearTimeout(ambT);
+  if (!browsing || document.hidden || reduce() || !shelf?.grp.parent) return;
+  const v = shelf.view(), ph = phase(performance.now());
+  const every = v === 'hearth' ? (ph < .75 ? 55 : 220) : v === 'desk' ? 90 : 1000;
+  ambT = setTimeout(() => { if (browsing && !raf && !cur) frame(); ambient(); }, every);
 }
-// the run of cases paged by two fingers' stroke or the wheel: one case a stroke (what the fingers'
-// momentum carries on after it not taken; a new, stronger stroke is)
+document.addEventListener('visibilitychange', () => { if (browsing && !document.hidden) { wake(); ambient(); } });
+// the places one looks to, left to right: the fire, the window across the desk, the cases
+const placeNow = () => ({ hearth: 0, desk: 1 })[shelf.view()] ?? 2 + shelf.bay();
+const placeName = (i) => (i === 0 ? '壁炉' : i === 1 ? '书桌' : shelf.bays > 1 ? `书架 ${roman(i - 1)}` : '书架');
+function turnTo(i) {
+  if (!browsing || !shelf) return;
+  i = Math.max(0, Math.min(1 + shelf.bays, i));
+  point(null);
+  let moved;
+  if (i < 2) moved = shelf.go(i ? 'desk' : 'hearth');
+  else { moved = shelf.slideTo(i - 2); moved = shelf.go('case') || moved; }
+  if (moved) { hudWhere(); wake(); ambient(); }
+}
+const turn = (d) => { if (shelf) turnTo(placeNow() + d); };
+// the book lying open on the desk under a point of the window (its case's outline, at its pages)
+function openAt(x, y) {
+  if (!scene?.cs || !scene.root.visible) return false;
+  const [a, d] = ray(x, y), inv = scene.root.matrixWorld.clone().invert();
+  const p = a.clone().applyMatrix4(inv), q = a.clone().add(d).applyMatrix4(inv), r = q.sub(p);
+  if (r.z > -1e-6) return false;
+  p.addScaledVector(r, -p.z / r.z);
+  return Math.abs(p.x) <= scene.cs.XO && -p.y >= scene.cs.Y0 && -p.y <= scene.cs.Y1;
+}
+// where on the window it lies (tests, tools/bookcheck)
+const openSpot = () => (scene?.cs ? scr(new THREE.Vector3(scene.cs.XO * .45, -(scene.cs.Y0 + scene.cs.Y1) / 2, 0).applyMatrix4(scene.root.matrixWorld)) : null);
+// what a click on the room itself does there (not on a book of the shelves or the desk): back to the
+// book lying open, the cases come to, the fire turned to, the hour out of the window changed
+function roomAt(x, y) {
+  if (!shelf?.grp.parent) return null;
+  if (openAt(x, y)) return { go: leaveShelf, tip: '回到阅读（Esc）' };
+  const [a, d] = ray(x, y), v = shelf.view();
+  if (v === 'case') {
+    const k = shelf.pickBay(a, d);
+    return k === null ? null : { go: () => turnTo(2 + k), tip: placeName(2 + k) };
+  }
+  const w = shelf.whereAt(a, d);
+  if (v === 'desk') {
+    if (w?.at === 'crystal') return { go: () => { shelf.crystals.spin(w.i); wake(); }, tip: '水晶星（点一下，让它转起来）' };
+    if (w?.at === 'case') return { go: () => turnTo(2 + w.bay), tip: placeName(2 + w.bay) };
+    if (w?.at === 'hearth') return { go: () => turnTo(0), tip: '壁炉' };
+    if (w?.at === 'window') return { go: nextSky, tip: '换窗外的时辰（现在：' + SKY_NAMES[skyMode()] + '）' };
+  } else if (w?.at === 'window') return { go: () => turnTo(1), tip: '书桌' };
+  return null;
+}
+const SKY_NAMES = { auto: '随时', day: '昼', dusk: '暮', night: '夜' };
+function sky(m) {
+  setSkyMode(m);
+  for (const b of hudEl?.querySelectorAll('.sh-sky button') || []) b.classList.toggle('on', b.dataset.sky === skyMode());
+  wake(); ambient();
+}
+const nextSky = () => sky(skyMode() === 'day' ? 'dusk' : skyMode() === 'dusk' ? 'night' : 'day');
+// two fingers' stroke or the wheel: one place a stroke (what the fingers' momentum carries on after
+// it not taken; a new, stronger stroke is)
 let stroke = { t: -1e9, sum: 0, done: false, avg: 0, at: 0 };
 function page(d, now) {
   const a = Math.abs(d);
@@ -2524,20 +2670,21 @@ function page(d, now) {
   stroke.t = now; stroke.avg = stroke.avg * .7 + a * .3;
   if (stroke.done) return;
   stroke.sum += d;
-  if (Math.abs(stroke.sum) >= 40) { stroke.done = true; stroke.at = now; point(null); roll(Math.sign(stroke.sum)); }
+  if (Math.abs(stroke.sum) >= 40) { stroke.done = true; stroke.at = now; turn(Math.sign(stroke.sum)); }
 }
 function tick(now) {
   raf = 0;
   if (!browsing || !shelf?.grp.parent) return;
-  const moving = shelf.step(now);
+  const moving = shelf.step(now) || phaseMoving();
   frame(); tip();
-  if (moving) wake();
+  if (moving || shelf.crystals.busy()) wake();        // (their view of the room taken a way a frame)
 }
-// the line of sight through a point of the window: from where, which way
+// the line of sight through a point of the window: from where, which way (two depths near the pivot:
+// the camera's clip depth runs only to a little past it, project)
 function ray(x, y) {
   const inv = new THREE.Matrix4().multiplyMatrices(R.cam.projectionMatrix, R.cam.matrixWorldInverse).invert();
   const at = (z) => { const v = new THREE.Vector4(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2, z, 1).applyMatrix4(inv); return new THREE.Vector3(v.x / v.w, v.y / v.w, v.z / v.w); };
-  const a = at(-.5), b = at(.2);
+  const a = at(-.02), b = at(.02);
   return [a, b.sub(a).normalize()];
 }
 function itemAt(x, y) { return shelf?.grp.parent ? shelf.pick(...ray(x, y)) : null; }
@@ -2564,10 +2711,10 @@ function choose(id) {
   if (!browsing) return false;
   const it = shelf.byId.get(id);
   if (!it) return false;
-  if (shelf.show(it)) { hudBays(); wake(); }
-  const come = () => {                                 // (its case rolled into the middle first)
+  if (shelf.show(it)) { hudWhere(); wake(); ambient(); }
+  const come = () => {                                 // (come to it first)
     if (!browsing || shelf.byId.get(id) !== it) return;
-    if (!it.desk && !shelf.settled()) { setTimeout(come, 60); return; }
+    if (!shelf.settled()) { wake(); setTimeout(come, 60); return; }
     point(it);
     setTimeout(() => { if (browsing && shelf.byId.get(id) === it) take(it); }, 560);
   };
@@ -2601,10 +2748,14 @@ function shelfKey(e) {
   if ((k === 'Escape' || k === '0') && look.z > 1) { easeLook(); return true; }
   if (k === 'c' || k === 'C' || k === '/') window.openCatalog?.();
   else if (k === 'Escape' || k === 's' || k === 'S') leaveShelf();
-  else if (k === 'PageDown' || k === 'PageUp') { point(null); roll(k === 'PageDown' ? 1 : -1); }
+  else if (k === 'PageDown' || k === 'PageUp') turn(k === 'PageDown' ? 1 : -1);
   else if (k.startsWith('Arrow')) {
-    const it = shelf.neighbour(shelf.hovered || (shelf.byId.get(S.book?.id)?.bay === shelf.bay() ? shelf.byId.get(S.book?.id) : null), k);
-    point(it); if (it && shelf.show(it)) { hudBays(); wake(); }
+    // (along the books; past the last, or with none there, to the next place that way)
+    const sideways = k === 'ArrowLeft' || k === 'ArrowRight', own = S.book && shelf.byId.get(S.book.id);
+    const from = shelf.hovered || (shelf.view() === 'case' && own && !own.desk && own.bay === shelf.bay() ? own : null);
+    const it = shelf.view() === 'hearth' ? null : shelf.neighbour(from, k);
+    if (!it) { if (sideways) turn(k === 'ArrowRight' ? 1 : -1); }
+    else { point(it); if (shelf.show(it)) { hudWhere(); wake(); ambient(); } }
   } else if (k === 'Enter' || k === ' ') take(shelf.hovered);
   else if (/^[pP]$/.test(k) || k === 'Delete' || k === 'Backspace') shift(shelf.hovered);
   else if (/^[fF]$/.test(k)) return false;
@@ -2650,55 +2801,52 @@ function hud(on) {
       + window.Desk.SIZES.map((v) => `<button data-v="${v}" title="${v ? `最近读过的书在桌上最多留 ${v} 本` : '读完的书直接放回书架'}">${v || '不留'}</button>`).join('')
       + '</span></div><button class="sh-cat" title="书目：按书名找书，看翻译进度（C）">书目 <kbd>C</kbd></button><button class="sh-back" title="回到书桌上翻开的书（Esc）">回到阅读 <kbd>Esc</kbd></button></div>'
       + '<div class="sh-tip" hidden><div class="sh-name"></div><div class="sh-orig"></div><div class="sh-sub"></div></div>'
-      + '<div class="sh-hint">点书取阅 · 右键或 <kbd>P</kbd> 在书架与书桌间挪动 · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>Enter</kbd> · 双指缩放细看<span class="sh-roll"> · 左右滑动换书柜</span></div>'
-      + '<div class="sh-bays" hidden role="group" aria-label="书柜"></div>';
+      + '<button class="sh-turn left" data-d="-1"><i>‹</i><span></span></button><button class="sh-turn right" data-d="1"><span></span><i>›</i></button>'
+      + '<div class="sh-places" role="group" aria-label="看向"></div>'
+      + '<div class="sh-sky" title="窗外的时辰：按现在的钟点，或停在白天、黄昏、夜里"><span>窗外</span><span class="sh-seg" role="group">'
+      + Object.entries(SKY_NAMES).map(([m, n]) => `<button data-sky="${m}"${m === skyMode() ? ' class="on"' : ''}>${n}</button>`).join('')
+      + '</span></div>'
+      + '<div class="sh-hint">点书取阅 · 右键或 <kbd>P</kbd> 在书架与书桌间挪动 · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>Enter</kbd> · 左右滑动转身 · 双指缩放细看</div>';
     document.body.append(hudEl);
     hudEl.querySelector('.sh-back').onclick = () => leaveShelf();
     hudEl.querySelector('.sh-cat').onclick = (e) => { e.currentTarget.blur(); if (!window.closeCatalog?.()) window.openCatalog?.(); };
-    for (const btn of hudEl.querySelectorAll('.sh-seg button')) {
-      btn.onclick = (e) => { e.currentTarget.blur(); window.Desk.setMax(+btn.dataset.v); arrange(); };
-    }
-    hudEl.querySelector('.sh-bays').onclick = (e) => {
+    for (const btn of hudEl.querySelectorAll('.sh-desk button')) btn.onclick = (e) => { e.currentTarget.blur(); window.Desk.setMax(+btn.dataset.v); arrange(); };
+    for (const btn of hudEl.querySelectorAll('.sh-sky button')) btn.onclick = (e) => { e.currentTarget.blur(); sky(btn.dataset.sky); };
+    for (const btn of hudEl.querySelectorAll('.sh-turn')) btn.onclick = (e) => { e.currentTarget.blur(); turn(+btn.dataset.d); };
+    hudEl.querySelector('.sh-places').onclick = (e) => {
       const btn = e.target.closest('button');
       if (!btn) return;
-      btn.blur(); point(null);
-      roll(btn.dataset.d ? +btn.dataset.d : +btn.dataset.k - shelf.bay());
+      btn.blur();
+      if (btn.dataset.d) turn(+btn.dataset.d); else turnTo(+btn.dataset.i);
     };
   }
   if (on && shelf) {
     const b = shelf.items.filter((it) => it.type === 'book').length, n = shelf.items.length - b;
     hudEl.querySelector('.sh-count').textContent = `${b} 本可读${n ? ` · ${n} 本待译` : ''}`;
     deskControl();
-    hudBays();
+    hudWhere();
   }
   hudEl.classList.toggle('on', on);
   if (!on) hudEl.querySelector('.sh-tip').hidden = true;
 }
-// a run of cases: their numbers in brass, the one in the middle lit (very many: its number of them)
-function hudBays() {
-  const el = hudEl?.querySelector('.sh-bays');
-  if (!el || !shelf) return;
-  const n = shelf.bays, at = shelf.bay();
-  el.hidden = n < 2;
-  hudEl.querySelector('.sh-roll').hidden = n < 2;
-  if (n < 2) return;
-  const tab = (k) => `<button data-k="${k}"${k === at ? ' class="on"' : ''} title="第 ${k + 1} 个书柜：${shelf.bayName(k).replace(/"/g, '”') || '空着'}">${roman(k + 1)}</button>`;
-  const step = (d, g) => `<button data-d="${d}" class="step"${at + d < 0 || at + d >= n ? ' disabled' : ''} title="${d < 0 ? '左' : '右'}边的书柜（PageUp / PageDown，或左右滑动）">${g}</button>`;
-  const lay = (all) => { el.innerHTML = step(-1, '‹') + (all ? Array.from({ length: n }, (_, k) => tab(k)).join('') : `<span>${roman(at + 1)} / ${roman(n)}</span>`) + step(1, '›'); };
-  // (between the study's plate and its controls; where their numbers do not fit there, the one in
-  // the middle of how many; where not even that, a line lower)
-  const clear = () => {
-    const r = el.getBoundingClientRect(), a = hudEl.querySelector('.sh-head').getBoundingClientRect(), b = hudEl.querySelector('.sh-top').getBoundingClientRect();
-    return r.left > a.right + 8 && r.right < b.left - 8;
-  };
-  el.classList.remove('low');
-  lay(n <= 12);
-  if (clear()) return;
-  lay(false);
-  el.classList.toggle('low', !clear());
+// where one looks, in brass along the foot: the fire, the desk, the cases of the run by their numbers
+// (very many: the one before you of how many); at the window's sides, what is next that way
+function hudWhere() {
+  if (!hudEl || !shelf?.grp.parent) return;
+  const n = shelf.bays, at = placeNow(), el = hudEl.querySelector('.sh-places');
+  const tab = (i, text, title) => `<button data-i="${i}"${i === at ? ' class="on"' : ''}${title ? ` title="${title.replace(/"/g, '”')}"` : ''}>${text}</button>`;
+  const cases = n < 2 ? tab(2, '书架') : n <= 12
+    ? '<span>书架</span>' + Array.from({ length: n }, (_, k) => tab(2 + k, roman(k + 1), shelf.bayName(k) || '空着')).join('')
+    : `<span>书架</span><button data-d="-1" class="step">‹</button>${tab(2 + shelf.bay(), `${roman(shelf.bay() + 1)} / ${roman(n)}`)}<button data-d="1" class="step">›</button>`;
+  el.innerHTML = tab(0, '壁炉') + tab(1, '书桌') + cases;
+  for (const btn of hudEl.querySelectorAll('.sh-turn')) {
+    const i = at + +btn.dataset.d;
+    btn.hidden = i < 0 || i > 1 + n;
+    if (!btn.hidden) { btn.querySelector('span').textContent = placeName(i); btn.title = `转向${placeName(i)}（PageUp / PageDown，或左右滑动）`; }
+  }
 }
 function deskControl() {
-  for (const btn of hudEl?.querySelectorAll('.sh-seg button') || []) btn.classList.toggle('on', +btn.dataset.v === window.Desk.max());
+  for (const btn of hudEl?.querySelectorAll('.sh-desk button') || []) btn.classList.toggle('on', +btn.dataset.v === window.Desk.max());
 }
 function about(it) {
   const e = it.e;
@@ -2716,7 +2864,7 @@ function about(it) {
 function tip() {
   const el = hudEl?.querySelector('.sh-tip'), it = shelf?.hovered;
   if (!el) return;
-  el.hidden = !(browsing && it && (it.desk || shelf.settled()));
+  el.hidden = !(browsing && it && shelf.settled());
   if (el.hidden) return;
   // (its name in Chinese first, as the library has it; as the book itself is titled, below)
   const zh = window.titleZh?.(it.e.title), orig = nameOf(it.e.title);
@@ -2724,10 +2872,10 @@ function tip() {
   el.querySelector('.sh-orig').textContent = zh ? orig : '';
   el.querySelector('.sh-sub').textContent = about(it);
   // (above it; above the whole of its stack, a bundle's or the desk's: the others in it left seen)
-  const b = shelf.boxAt(it), mx = (b.min.x + b.max.x) / 2, top = scr(new THREE.Vector3(mx, b.min.y, shelf.topOf(it)));
+  const [top, foot] = shelf.anchor(it).map(scr);
   const w = el.offsetWidth, h = el.offsetHeight;
   el.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, top[0] - w / 2))}px`;
-  el.style.top = `${top[1] - h - 14 > 56 ? top[1] - h - 14 : scr(new THREE.Vector3(mx, b.min.y, b.min.z))[1] + 14}px`;
+  el.style.top = `${top[1] - h - 14 > 56 ? top[1] - h - 14 : foot[1] + 14}px`;
 }
 
 // ------------------------------------------------------------------ for the reader
@@ -2878,6 +3026,12 @@ function probe() {
   r.spine = [scr(L2W(0, 0, 0)), scr(L2W(0, sc.H, 0))].map((q) => q.map((v) => +v.toFixed(1)));
   const cs = sc.cs, bb = [[-cs.XO, cs.Y0], [cs.XO, cs.Y0], [cs.XO, cs.Y1], [-cs.XO, cs.Y1]].map(([x, y]) => scr(L2W(x, y, 0)));
   r.box = [Math.min(...bb.map((q) => q[0])), Math.min(...bb.map((q) => q[1])), Math.max(...bb.map((q) => q[0])), Math.max(...bb.map((q) => q[1]))].map((v) => +v.toFixed(1));
+  // (the camera turned away from it, in the study: part of it behind the eye, or all off the window)
+  const behind = [[-cs.XO, cs.Y0], [cs.XO, cs.Y0], [cs.XO, cs.Y1], [-cs.XO, cs.Y1]].some(([x, y]) => {
+    const v = new THREE.Vector4().copy(L2W(x, y, 0)).setComponent(3, 1).applyMatrix4(R.cam.matrixWorldInverse).applyMatrix4(R.cam.projectionMatrix);
+    return v.w < .15;
+  });
+  if (behind || r.box[1] > innerHeight || r.box[3] < 0 || r.box[0] > innerWidth || r.box[2] < 0) r.away = true;
   // the bookmark: none of it inside the book (below the book's top where it is over it), nor under the table
   const card = sc.mark.card, mu = sc.markU;
   if (mu > 0) {
@@ -2962,7 +3116,7 @@ function probe() {
       ws.push(Math.min(d0, d1) / du); tw.push(Math.abs(pl[j][0]) > bendReach(sc.W, b.Tz) + 1 ? Math.min(d0, d1) / du : null); dus.push(du / sc.W);
     }
     const flat = tw.filter((v) => v != null).sort((a, b) => a - b), med = flat[flat.length >> 1] || 1;
-    if (med > .05) {
+    if (med > .05 && !r.away) {
       r['sq' + nm] = +Math.min(...ws.filter((v) => v != null).map((v) => v / med)).toFixed(3);
       r['sqw' + nm] = +ws.reduce((a, v, j) => a + (v != null && v / med < .12 ? dus[j] : 0), 0).toFixed(4);   // (how much of the page's width)
       // (and the widest: paper does not stretch, so seen from straight above none is wider than flat)
@@ -3021,7 +3175,7 @@ function probe() {
     const p0 = probePrev?.[k];
     if (p0 && p0.length === q.length) jump[k] = +Math.max(...q.map((v, i) => Math.hypot(v[0] - p0[i][0], v[1] - p0[i][1]))).toFixed(2);
   }
-  r.jump = jump; now.sc = sc; probePrev = now;
+  r.jump = r.away ? {} : jump; now.sc = sc; probePrev = r.away ? null : now;
   // (handing over: where each page's corners are on the window, against the reader's pages)
   if (r.st === 'handoff' || r.st === 'zoom') {
     for (const [nm, b, sel] of [['R', sc.right, '#trans > .row:not(.turning) .sheet.recto:not(.blank)'], ['L', sc.left, '#pagebox > .row:not(.turning) .sheet.verso:not(.blank)']]) {
@@ -3053,11 +3207,12 @@ window.BookAnim = { open, close, reach, ok, markLook, caseLook, bendLook, lampLo
 window.__bkState = () => ({ busy: !!cur, browsing, u: cam.u, shelf: !!shelf?.grp.parent, stage: cur?.stage, mounted, scene: !!scene, phi: scene?.phi, pr: scene?.pr, place: scene?.place,
   pos: scene?.root.position.toArray(), nan: scene && (() => { const o = []; scene.root.traverse((m) => { const a = m.geometry?.attributes?.position?.array; if (a && a.some((v) => !Number.isFinite(v))) o.push(m.renderOrder + ':' + a.length); }); return o; })(), quat: scene?.root.quaternion.toArray(), cam: { ...cam }, Tz: scene && [scene.left.Tz, scene.right.Tz], B });
 // (for tests: the study's measures, the lamp's)
-window.__studyLook = () => (shelf?.grp.parent ? { st: shelf.station(), caseLeft: shelf.caseLeft, yFront: shelf.yFront, yWall: shelf.yWall, S: worldMm(), scale: shelf.scale, midX: shelf.midX, zt: scene ? scene.zt : TABLE_Z,
-  rig: window.Lamp ? (({ S: s, A, u, size }) => ({ S: s, A, u, size }))(window.Lamp.rig()) : null } : null);
+window.__studyLook = () => (shelf?.grp.parent ? { cam: (({ eye, h, c, f }) => ({ eye: eye.toArray(), h, c, f }))(shelf.camera()), view: shelf.view(), bay: shelf.bay(), bays: shelf.bays,
+  settled: shelf.settled(), S: worldMm(), scale: shelf.scale, midX: shelf.midX, zt: scene ? scene.zt : TABLE_Z, phase: phase(),
+  rig: window.Lamp ? (({ S: s, A, u, size }) => ({ S: s, A, u, size }))(window.Lamp.rig()) : null, open: openSpot() } : null);
 // (for tests: the books of the case, where each is on the window)
 window.__shelfItems = () => (shelf?.grp.parent ? shelf.items.map((it) => {
-  const b = shelf.boxAt(it), c = scr(new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2));
+  const b = shelf.boxAt(it), [p, q] = shelf.anchor(it), c = scr(new THREE.Vector3(p.x, p.y, (b.min.z + b.max.z) / 2));
   return { key: it.e.key, id: it.e.id, type: it.type, done: it.e.done, gone: !!it.gone, desk: it.desk ? it.desk.s : -1, level: it.desk?.level, bay: it.bay, x: c[0], y: c[1] };
 }) : null);
 window.__bookAnimReady?.();

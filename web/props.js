@@ -351,5 +351,51 @@ export function deskProps(kit) {
     return g;
   }
 
-  return { letter, compass, dividers, inkwell, lens, shadows };
+  // -------------------------------------------------------------- tea: a bone-china cup, banded cobalt
+  // and gilt, in its saucer, a silver spoon laid in it (chamber.js: its steam)
+  function teacup() {
+    const g = new THREE.Group();
+    const china = (key, rows, paint) => once('china|' + key, () => {
+      const [c, x] = canvas(512, rows, 1), r = rng(1840 + rows);
+      x.fillStyle = 'rgb(231,227,216)'; x.fillRect(0, 0, 512, rows);
+      paint(x, r, (j, n) => j / (n - 1) * rows);        // (row of a profile's point j of n: v down)
+      grain(x, 512, rows, 4);
+      return mat(T(c, { repeat: true }), { k: .42, lo: .52, gloss: 1, rough: .07, f0: .045 });
+    });
+    const band = (x, y0, y1, fill) => { x.fillStyle = fill; x.fillRect(0, y0, 512, y1 - y0); };
+    const gilt = 'rgb(190,148,72)', blue = 'rgb(34,52,112)';
+    const saucer = [[0, 2.5], [34, 2.5], [37, 1], [41, .5], [43, 3], [56, 6], [70, 11], [76, 13.4], [75, 15], [72, 14], [60, 9], [46, 5.6], [40, 4.6], [30, 5.4], [0, 5.4]];
+    mesh(g, lathe(saucer, 64), china('saucer', 280, (x, r, at) => {
+      band(x, at(6.7, 15), at(9.1, 15), gilt); band(x, at(9.5, 15), at(10.5, 15), blue); band(x, at(10.55, 15), at(10.75, 15), gilt); band(x, at(11.9, 15), at(12.15, 15), gilt);
+      for (let i = 0; i < 46; i++) { x.fillStyle = 'rgba(224,196,120,.9)'; x.beginPath(); x.arc(i * 512 / 46 + 5, at(10, 15), 1.9, 0, 7); x.fill(); }
+    }));
+    const cup = [[0, 4.5], [20, 4.5], [21, 5.5], [22.5, 8], [21.5, 10], [28, 13], [35, 21], [41, 34], [44, 48], [45.5, 62], [46.6, 66], [45.6, 67], [44, 66], [43, 60], [39.5, 44], [35, 30], [27, 20], [16, 15], [0, 14]];
+    mesh(g, lathe(cup, 64).translate(0, 0, 4.5), china('cup', 360, (x, r, at) => {
+      band(x, at(7.65, 19), at(8.55, 19), blue); band(x, at(7.45, 19), at(7.6, 19), gilt); band(x, at(8.6, 19), at(8.75, 19), gilt); band(x, at(9.45, 19), at(11.4, 19), gilt);
+      for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(224,196,120,.95)'; x.beginPath(); x.arc(i * 12.8 + 4, at(8.1, 19), 2.2, 0, 7); x.fill(); }
+      band(x, at(2.6, 19), at(2.9, 19), gilt);
+      // (a sprig of forget-me-nots, five times round)
+      for (let k = 0; k < 5; k++) {
+        const cx = (k + .5) * 102.4, cy = at(6.35, 19);
+        x.strokeStyle = 'rgba(66,104,70,.9)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(cx - 20, cy + 10); x.quadraticCurveTo(cx, cy - 4, cx + 22, cy - 8); x.stroke();
+        for (let i = 0; i < 9; i++) { x.fillStyle = 'rgba(74,112,76,.85)'; x.beginPath(); x.ellipse(cx - 18 + r() * 40, cy - 8 + r() * 18, 4.4, 1.7, r() * 3, 0, 7); x.fill(); }
+        for (const [dx, dy] of [[-8, -2], [6, -9], [17, -3], [2, 5]]) { x.fillStyle = 'rgb(92,124,196)'; for (let q = 0; q < 5; q++) { const a = q / 5 * Math.PI * 2; x.beginPath(); x.arc(cx + dx + Math.cos(a) * 2.7, cy + dy + Math.sin(a) * 2.2, 1.9, 0, 7); x.fill(); } x.fillStyle = 'rgb(232,198,92)'; x.beginPath(); x.arc(cx + dx, cy + dy, 1.3, 0, 7); x.fill(); }
+      }
+    }));
+    const plain = china('plain', 16, () => {}), gold_ = flat('chinaGilt', '188,148,74', { k: .45, lo: .4, gloss: 1, rough: .18, metal: 1 });
+    const handle = new THREE.CatmullRomCurve3([[44, 0, 60], [59, 0, 64.5], [67.5, 0, 52], [60.5, 0, 36], [38, 0, 27]].map((p) => new THREE.Vector3(...p)));
+    mesh(g, new THREE.TubeGeometry(handle, 40, 3.5, 12), plain);
+    mesh(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(handle.getPoints(20).map((p, i) => { const t = handle.getTangent(i / 20); return p.clone().add(new THREE.Vector3(t.z, 0, -t.x).normalize().multiplyScalar(3.5)); })), 40, .7, 6), gold_);
+    mesh(g, new THREE.CircleGeometry(42.7, 56).translate(0, 0, 62.5), flat('tea', '104,42,10', { k: .35, lo: .5, gloss: 1.4, rough: .03, f0: .04 }));
+    mesh(g, new THREE.TorusGeometry(42.2, .9, 6, 64).translate(0, 0, 62.9), flat('teaEdge', '150,72,22', { k: .35, lo: .55, gloss: .8, rough: .1 }));   // (the meniscus, amber at the wall)
+    // (the spoon laid in the saucer before it)
+    const silver = flat('silver', '178,176,170', { k: .5, lo: .35, gloss: 1, rough: .16, metal: 1 });
+    const stem = new THREE.CatmullRomCurve3([[-16, -55, 10.5], [10, -59, 10], [34, -57, 12.4], [60, -48, 16.8]].map((p) => new THREE.Vector3(...p)));
+    mesh(g, new THREE.TubeGeometry(stem, 30, 1.5, 8), silver);
+    mesh(g, new THREE.SphereGeometry(1, 28, 14).scale(13, 8.5, 2.6).rotateZ(-.15).translate(-27, -53.6, 10.2), silver);
+    mesh(g, new THREE.SphereGeometry(1, 16, 10).scale(6.5, 3.8, 1.3).rotateZ(.34).translate(63, -46.8, 17), silver);
+    return g;
+  }
+
+  return { letter, compass, dividers, inkwell, lens, teacup, shadows };
 }

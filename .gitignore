@@ -19,3 +19,6 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# Pictures for the study fetched by tools/study_assets (a photograph, paintings): for this machine only
+web/assets/

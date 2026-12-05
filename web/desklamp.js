@@ -1,4 +1,4 @@
-// The desk lamp as a thing on the table (book.js's scene): a turned brass foot on a mahogany plinth
+// The desk lamp as a thing on the table (book.js's scene): a turned brass foot on a walnut plinth
 // (beaded, its bell gadrooned), a stem with its collars, reeded above them, a curved arm with a
 // scroll under it to the swivel behind the shade, an enamelled shade with a beaded brass rim and
 // gilt lines, lit inside by its bulb, a pull chain under it. Built where lamp.js stands it (Lamp.rig()):
@@ -8,7 +8,7 @@
 // World coordinates are three's: x the window's x, y its y turned up, z up off the pages. U: the
 // scene's light uniforms, shared (lampS.w 1 when the lamp is lit).
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1796700020';
+import { ROOM_GLSL } from './room.js?v=1796980000';
 
 const W = ([x, y, z]) => new THREE.Vector3(x, -y, z);
 
@@ -20,7 +20,7 @@ void main() {
   vN = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
-// brass, enamel, mahogany and the reflector: lit by the room (a soft key from above left), the room
+// brass, enamel, walnut and the reflector: lit by the room (a soft key from above left), the room
 // mirrored in them (room.js); the brass mottled a little with age; with the lamp lit the room is dim,
 // the undersides catch its light thrown back off the book, inside the shade is bright with the bulb,
 // and the green of its cased glass glows about the mouth
@@ -43,7 +43,7 @@ void main() {
   float on = lampS.w, nl = max(dot(n, L), 0.0), age = patina * (0.7 * mottle(vP / 46.0) + 0.3 * mottle(vP / 13.0));
   vec3 base = col * mix(vec3(1.0), vec3(0.74, 0.68, 0.56), smoothstep(0.45, 0.95, age));
   float ro = rough * (1.0 + 0.7 * smoothstep(0.45, 0.95, age));
-  vec3 room = mix(vec3(1.0), lampK.w * roomTint * 0.6 + 0.4, on);
+  vec3 room = mix(studyTint, lampK.w * roomTint * 0.6 + 0.4 * mix(vec3(1.0), studyTint, 0.7), on);
   vec3 c = base * (0.28 + 0.72 * nl) * (1.0 - metal) * room;
   vec3 f0 = mix(vec3(0.045), base, metal);
   c += polish(vP, n, f0, ro) * mix(1.0, 1.2, metal) * mix(1.0, 0.8, on * (1.0 - metal)) * mix(1.0, 2.6, glow);   // (glass: the window sharp in it)
@@ -88,7 +88,7 @@ export function deskLamp(U, rig, shade, zt) {
   const enamel = mat({ col: [0.035, 0.15, 0.1], rough: 0.08, glow: true, reach: shade.ru * 2.2 });
   const reflector = mat({ col: [0.88, 0.82, 0.68], inner: true, reach: shade.ru * 1.15, side: THREE.BackSide });
   const bulb = mat({ col: [0.9, 0.88, 0.82], glass: true });
-  const mahogany = mat({ col: [0.2, 0.06, 0.028], rough: 0.2 });
+  const walnut = mat({ col: [0.12, 0.068, 0.04], rough: 0.2 });
   const add = (geo, m, order = 0) => { const x = new THREE.Mesh(geo, m); x.frustumCulled = false; x.renderOrder = order; grp.add(x); return x; };
   // a turned piece: its profile [r, h] round an upright axis at c (window x, y), from height z0
   const turned = (profile, c, z0, m) => {
@@ -128,10 +128,10 @@ export function deskLamp(U, rig, shade, zt) {
   };
   const tube = (pts, r, m, seg = 64) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), seg, r * u, 10), m);
 
-  // the base, off to the shade's side and back: a mahogany plinth, a brass foot on it, its edge
+  // the base, off to the shade's side and back: a walnut plinth, a brass foot on it, its edge
   // beaded, its bell gadrooned
   const ph = 13, B = [S[0] - 0.24 * H, S[1] - 0.13 * H];
-  turned([[0, 0], [103, 0], [105, 2], [105, 5], [101, 6.5], [101, 9], [104, 10], [103, 12], [99, ph], [0, ph]], B, zt, mahogany);
+  turned([[0, 0], [103, 0], [105, 2], [105, 5], [101, 6.5], [101, 9], [104, 10], [103, 12], [99, ph], [0, ph]], B, zt, walnut);
   const zf = zt + ph * u;
   turned([[0, 0], [93, 0], [95, 3], [93, 7], [88, 9], [76, 10], [71, 13], [74, 16], [72, 17], [0, 17]], B, zf, brass);
   beads(Array.from({ length: 64 }, (_, i) => { const a = i / 64 * Math.PI * 2; return W([B[0] + Math.cos(a) * 84 * u, B[1] + Math.sin(a) * 84 * u, zf + 10.5 * u]); }), 2.9, brass);
