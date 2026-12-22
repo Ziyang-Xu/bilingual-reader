@@ -20,23 +20,23 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797955718';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797955718';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797955718';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797955718';
-import { viewReady } from './outdoor.js?v=1797955718';
-import { galleryReady } from './chamber.js?v=1797955718';
-import { ROOM, MAP_ON } from './chamber.js?v=1797955718';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797955718';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797955718';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797955718';
-import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797955718';
+import { deskLamp } from './desklamp.js?v=1797956248';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797956248';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797956248';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797956248';
+import { viewReady } from './outdoor.js?v=1797956248';
+import { galleryReady } from './chamber.js?v=1797956248';
+import { ROOM, MAP_ON } from './chamber.js?v=1797956248';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797956248';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797956248';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797956248';
+import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797956248';
 await Promise.race([bindingReady, new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797955718';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797955718';
-import { createWorldMap } from './worldmap.js?v=1797955718';
-import { deskWatch } from './deskwatch.js?v=1797955718';
-import { makePost } from './post.js?v=1797955718';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797956248';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797956248';
+import { createWorldMap } from './worldmap.js?v=1797956248';
+import { deskWatch } from './deskwatch.js?v=1797956248';
+import { makePost } from './post.js?v=1797956248';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 

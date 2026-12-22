@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797955718';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797955718';
+import { loadGLB } from './glb.js?v=1797956248';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797956248';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -93,15 +93,16 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
   }
   const load = () => (started ||= (async () => {
     const L = ROOM.left, F = ROOM.floor, EAST = Math.PI / 2;
+    // (moved anything here: tools/dev/furniture_gap.py measures that no two pieces, nor a picture's frame, meet)
     const set = [
       // (the clock against the left wall, between the picture and the bust: seen from the back of the room it hides neither)
       (async () => {
         const wood = pbr('vintage_grandfather_clock_01', { tint: [.74, .68, .62], aoStr: .9 });
-        const got = await piece('vintage_grandfather_clock_01', [L + 205, -1250, F], EAST, [wood, glass(), wood, wood], .96);
+        const got = await piece('vintage_grandfather_clock_01', [L + 205, -1080, F], EAST, [wood, glass(), wood, wood], .96);
         hands = got.slice(-2); hands.M = hands[0].matrix.clone(); tick();
-        shade(L + 10, -1610, L + 520, -890);
+        shade(L + 10, -1440, L + 520, -720);
       })(),
-      (async () => { await piece('ArmChair_01', [-800, -1340, F + 6], EAST - .35, [pbr('ArmChair_01', { sheen: .25 })], 1); shade(-1300, -1840, -300, -840); })(),
+      (async () => { await piece('ArmChair_01', [-480, -1340, F + 6], EAST - .3, [pbr('ArmChair_01', { sheen: .25 })], 1); shade(-980, -1840, 20, -840); })(),
       (async () => {
         await piece('side_table_tall_01', [L + 260, -1830, F], EAST, [pbr('side_table_tall_01', { tint: [.7, .62, .55] })], 1);
         await piece('marble_bust_01', [L + 260, -1830, F + 761 + 28], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
