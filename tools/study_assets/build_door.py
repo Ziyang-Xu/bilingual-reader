@@ -1,9 +1,10 @@
 # The study's door as one stands before it in the passage: web/assets/door/door.webp and door.json. The page's first picture, and then,
 # thrown from the same eye onto the door in three dimensions (web/door.js), the door that is pushed open.
+# (env SRC: where the paintings' photographs are kept; OUT: where to write, web/assets/door)
 #   blender -b --factory-startup -P tools/study_assets/build_door.py -- [height in px, 2000] [samples, 160]
 # Its wood, paper and floor are the room's own scans (web/assets/pbr), its lock plates the gilt bronze one of the cases (web/assets/iron).
 # Metres: x to the right from between its leaves, y away from one into the room (0: the passage's side of the wall), z up from the floor.
-import bpy, json, math, os, random, sys
+import bpy, json, math, os, random, subprocess, sys, tempfile, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 A = os.path.join(ROOT, 'web', 'assets')
@@ -204,6 +205,41 @@ def plate(x, z, y, w):
     mesh('plate', v, f, [[((q % (nx + 1)) / nx, 1 - (q // (nx + 1)) / ny) for q in p] for p in f], m, True)
 
 
+# a pair by Bernardo Bellotto, Schönbrunn from its court and from its garden (1759-61, Kunsthistorisches Museum, GG 1666 and 1667;
+# public domain, via Wikimedia Commons), in the study's own carved frames (web/frame.js draws their shape)
+SRC = os.environ.get('SRC') or os.path.join(tempfile.gettempdir(), 'study-door')
+CANVAS = (.92, .52)
+
+
+def hung(file, x, z):
+    path = os.path.join(SRC, file.replace(' ', '_'))
+    if not os.path.exists(path):
+        os.makedirs(SRC, exist_ok=True)
+        q = urllib.request.Request('https://commons.wikimedia.org/wiki/Special:FilePath/' + urllib.parse.quote(file) + '?width=1920', headers={'User-Agent': 'study-assets-fetch/1.0'})
+        open(path, 'wb').write(urllib.request.urlopen(q, timeout=60).read())
+    js = """import fs from 'node:fs'; const [root, w, h] = process.argv.slice(1);
+globalThis.fetch = async (p) => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(root + '/web/' + p)) });
+const F = await import('file://' + root + '/web/frame.js'); await F.frameReady; const g = F.frameGeo(+w, +h);
+console.log(JSON.stringify({ p: [...g.attributes.position.array], t: [...g.attributes.uv.array], i: [...g.index.array] }));"""
+    w, h = CANVAS
+    g = json.loads(subprocess.run(['node', '--input-type=module', '-e', js, ROOT, str(w * 1000), str(h * 1000)], capture_output=True, text=True, check=True).stdout)
+    v = [(x + g['p'][k] / 1000, g['p'][k + 1] / 1000 - .004, z + g['p'][k + 2] / 1000) for k in range(0, len(g['p']), 3)]
+    f = [tuple(g['i'][k:k + 3]) for k in range(0, len(g['i']), 3)]
+    m, n, l, b = principled('frame'); t = picture(n, 'iron/frame.webp')
+    x_ = n.new('ShaderNodeMix'); x_.data_type = 'RGBA'; x_.blend_type = 'MULTIPLY'; x_.inputs['Factor'].default_value = 1; x_.inputs['B'].default_value = (.66, .60, .52, 1)
+    l.new(t.outputs['Color'], x_.inputs['A']); l.new(x_.outputs['Result'], b.inputs['Base Color'])
+    q = picture(n, 'iron/frame_n.jpg', True); nm = n.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = .8
+    l.new(q.outputs['Color'], nm.inputs['Color']); l.new(nm.outputs['Normal'], b.inputs['Normal'])
+    b.inputs['Metallic'].default_value = .45; b.inputs['Roughness'].default_value = .42
+    mesh('frame', v, f, [[(g['t'][2 * k], 1 - g['t'][2 * k + 1]) for k in p] for p in f], m, True)
+    m, n, l, b = principled('canvas'); t = n.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(path); l.new(t.outputs['Color'], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = .5; b.inputs['Specular IOR Level'].default_value = .25
+    W_, H_ = t.image.size; k = (W_ / H_) / (w / h); u, c = (.988 / k, .988) if k > 1 else (.988, .988 * k)   # (its middle, clear of the photograph's rim)
+    mesh('canvas', [(x + a * w / 2, -.012, z + e * h / 2) for a, e in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)],
+         [[(.5 + a * u / 2, .5 + e * c / 2) for a, e in ((-1, -1), (1, -1), (1, 1), (-1, 1))]], m)
+
+
+hung('Canaletto (I) 059.jpg', -1.53, 1.65); hung('Canaletto (I) 059b.jpg', 1.53, 1.65)
 pap, gilt = paper(), bronze()
 leaf(-LEAF + .002, -.0012, SET, 1); leaf(.0012, LEAF - .002, SET, -1)
 # the bead over their joint
@@ -270,7 +306,7 @@ try:
     scene.cycles.device = 'GPU'
 except Exception as e: print('gpu', e)
 scene.view_settings.view_transform = 'AgX'; scene.view_settings.look = 'AgX - Medium High Contrast'; scene.view_settings.exposure = -.22
-out_dir = os.path.join(A, 'door'); os.makedirs(out_dir, exist_ok=True)
+out_dir = os.environ.get('OUT') or os.path.join(A, 'door'); os.makedirs(out_dir, exist_ok=True)
 r.image_settings.file_format = 'WEBP'; r.image_settings.quality = 86; r.filepath = os.path.join(out_dir, 'door.webp')
 bpy.ops.render.render(write_still=True)
 # (its two ends gone into the dark the page has beyond them, index.html: a window wider than the picture shows no edge)
