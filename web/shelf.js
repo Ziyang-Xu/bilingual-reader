@@ -14,20 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797956248';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797957389';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797957389';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797956248';
-import { deskProps } from './props.js?v=1797956248';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797956248';
-import { makeChamber, ROOM } from './chamber.js?v=1797956248';
-import { flicker } from './flame.js?v=1797956248';
-import { makeCrystals } from './crystal.js?v=1797956248';
-import { pbrCanvas } from './pbr.js?v=1797956248';
-import { make3DNoteStack } from './notepaper.js?v=1797956248';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797956248';
-import { noteCovers } from './binding.js?v=1797956248';
-import { makeParrot } from './parrot.js?v=1797956248';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797956248';
+import { LEATHER } from './room.js?v=1797957389';
+import { deskProps } from './props.js?v=1797957389';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797957389';
+import { makeChamber, ROOM } from './chamber.js?v=1797957389';
+import { flicker } from './flame.js?v=1797957389';
+import { makeCrystals } from './crystal.js?v=1797957389';
+import { pbrCanvas } from './pbr.js?v=1797957389';
+import { make3DNoteStack } from './notepaper.js?v=1797957389';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797957389';
+import { noteCovers } from './binding.js?v=1797957389';
+import { makeParrot } from './parrot.js?v=1797957389';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797957389';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -644,7 +645,7 @@ export function makeShelf(kit, es, win) {
     // fine gilt cornice bead along the grand crown
     add(Quads().box([-SIDE - 18, W + SIDE + 18], [-20.8, -19.6], [top + 47.6, top + 49.6], ['y0', 'z0', 'z1']).geo(), brass, 3);
     // the cupboard it stands on, down to the floor: a moulded ledge at the desk's height, doors of
-    // raised panels with brass knobs, a skirting
+    // raised panels with gilt lock plates (mounts.js), a skirting
     {
       const floor = ROOM.floor, round4 = [[-SIDE - 2, D], [-SIDE - 2, -18], [W + SIDE + 2, -18], [W + SIDE + 2, D]];
       const ledge = profile([0, -26], [7, -24], 0, bead([7, -24], [7, -13], 5), 0, [9, -11], 0, ogee([9, -11], [17, -2]), 0, [17, 0], 0, [0, 0]);
@@ -660,15 +661,23 @@ export function makeShelf(kit, es, win) {
       const spans = cols.flatMap((c, i) => (c.w > SIDE_W + 1 ? [[ends[i], (ends[i] + ends[i + 1]) / 2], [(ends[i] + ends[i + 1]) / 2, ends[i + 1]]] : [[ends[i], ends[i + 1]]]));
       const doorT = once('door', () => T(pbrCanvas('walnut', { w: 512, h: 1024, band: [.1, .3], tone: [82, 52, 34], contrast: 1, rotate: true }) || plankOf(256, 1024, [84, 56, 38], 17, true), { repeat: true }));
       const bolt = profile([0, 0], [0, 2.4], 0, round([0, 2.4], [4, 5.4]), ogee([4, 5.4], [13, 2]), 0, [15, 2], 0, [15, 0]);
+      const plate = lockPlate(), STILE = plate ? 88 : 40;
+      const plateGold = plate && once('lockPlate', () => { const m = mat(T(plate.face), { k: .3, lo: .7, gloss: .8, rough: .3, metal: .4, lift: .1 }); m.uniforms.tint.value.set(1.5, 1.45, 1.35); return m; });
+      const plateShade = plate && once('lockShade', () => mat(T(plate.shadow), { k: 0, lo: 1 }));
       const doors = Quads(), panels = Quads(), uvD = (a, b, c_, d) => [[a / 300, d / 1200], [b / 300, d / 1200], [b / 300, c_ / 1200], [a / 300, c_ / 1200]];
       for (const [i, [s0, s1]] of spans.entries()) {
         const a = s0 + 3, b = s1 - 3;
         doors.add([[a, -21, z1], [b, -21, z1], [b, -21, z0], [a, -21, z0]], uvD(a, b, -z1, -z0));
-        const ia = a + 40, ib = b - 40, za = z0 + 52, zz = z1 - 52;
+        const ia = a + STILE, ib = b - STILE, za = z0 + 58, zz = z1 - 58;
         const rect = [[ia, za], [ia, zz], [ib, zz], [ib, za]];
         add(moulding(rect, bolt, (x, z, o, h, m) => [x + o * m[0], -21 - h, z + o * m[1]], { closed: true, uvL: 300 }), mouldM('bolt', bolt, { rough: .3 }), -12);
         panels.add([[ia + 34, -23.4, zz - 34], [ib - 34, -23.4, zz - 34], [ib - 34, -23.4, za + 34], [ia + 34, -23.4, za + 34]], uvD(ia, ib, -zz, -za));
-        const kx = i < spans.length / 2 ? b - 20 : a + 20, kz = z1 - (z1 - z0) * .42;
+        const kx = i < spans.length / 2 ? b - STILE / 2 : a + STILE / 2, kz = z1 - (z1 - z0) * .4;
+        if (plate) {
+          const { face, shadow } = lockPlateGeo(plate, STILE - 6, kx, -21, kz);
+          add(shadow, plateShade, -12); add(face, plateGold, -11);
+          continue;
+        }
         add(new THREE.SphereGeometry(8.5, 20, 14).translate(kx, -30, kz), brass, -12);
         add(new THREE.CylinderGeometry(3.4, 5.5, 9, 16).translate(kx, -25, kz), brass, -12);
       }
