@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const PORT = +(process.env.PORT || 9334);
 const OUT = process.env.OUT || '/tmp/studycheck';
-const BASE = process.env.BASE || 'http://127.0.0.1:8765';
+const BASE = process.env.BASE || 'http://127.0.0.1:8766';
 const SUITE = (process.env.SUITE || 'all').split(',').map((s) => s.trim()).filter(Boolean);
 const has = (k) => SUITE.includes('all') || SUITE.includes(k);
 const W = +(process.env.W || 1500), H = +(process.env.H || 950);

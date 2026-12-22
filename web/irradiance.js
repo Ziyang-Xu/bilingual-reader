@@ -17,7 +17,6 @@
 //
 // GLSL (add IRR_GLSL to a shader; THREE needs `precision highp sampler3D`, it is in the string):
 //   vec3 irrSky(vec3 mm, vec3 n)   irradiance/pi from the window's pane, red green blue
-//   vec3 irrRest(vec3 mm, vec3 n)  irradiance/pi of (candles, picture lamps, fill)
 // mm: the point in room mm (world: (p - roomOrg.xyz) * roomOrg.w as room.js has it), n: its normal.
 // Both are 0 while irrOn is 0. The lookup is pushed 0.6 cell along n, off the surface and out of
 // what is behind it.
@@ -63,11 +62,6 @@ vec3 irrSky(vec3 mm, vec3 n) {
   if (irrOn < 0.5) return vec3(0.0);
   vec3 uvw = irrAt(mm, n);
   return vec3(irrEval(texture(irrT0, uvw), n), irrEval(texture(irrT1, uvw), n), irrEval(texture(irrT2, uvw), n));
-}
-vec3 irrRest(vec3 mm, vec3 n) {
-  if (irrOn < 0.5) return vec3(0.0);
-  vec3 uvw = irrAt(mm, n);
-  return vec3(irrEval(texture(irrT3, uvw), n), irrEval(texture(irrT4, uvw), n), irrEval(texture(irrT5, uvw), n));
 }
 `;
 

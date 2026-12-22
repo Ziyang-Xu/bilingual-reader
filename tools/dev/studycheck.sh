@@ -28,7 +28,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-BASE="${BASE:-http://127.0.0.1:8765}"
+BASE="${BASE:-http://127.0.0.1:8766}"          # (a test server, on a copy of the notes: never the reader's own 8765)
+case "$BASE" in *:8765*) echo "studycheck.sh: set BASE to a test server (not the user's 8765)" >&2; exit 2 ;; esac
 if [ "${SPAWN_SERVER:-0}" = "1" ]; then
   SPORT="${SPORT:-8766}"
   python3 -E "$root/serve.py" "$SPORT" >/dev/null 2>&1 &

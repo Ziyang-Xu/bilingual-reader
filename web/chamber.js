@@ -16,19 +16,19 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797957780';
-import { pbrCanvas } from './pbr.js?v=1797957780';
-import { roseFace } from './mounts.js?v=1797957780';
-import { furnish } from './furnish.js?v=1797957780';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797957780';
-import { makeOutdoor, crown } from './outdoor.js?v=1797957780';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797957780';
-import { along, windowLight } from './daytime.js?v=1797957780';
-import { loadGLB } from './glb.js?v=1797957780';
-import { makeCrest } from './crest.js?v=1797957780';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797957780';
-import { makeFlame, flicker } from './flame.js?v=1797957780';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797957780';
+import { ROOM_GLSL } from './room.js?v=1797958860';
+import { pbrCanvas } from './pbr.js?v=1797958860';
+import { roseFace } from './mounts.js?v=1797958860';
+import { furnish } from './furnish.js?v=1797958860';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797958860';
+import { makeOutdoor, crown } from './outdoor.js?v=1797958860';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797958860';
+import { along, windowLight } from './daytime.js?v=1797958860';
+import { loadGLB } from './glb.js?v=1797958860';
+import { makeCrest } from './crest.js?v=1797958860';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797958860';
+import { makeFlame, flicker } from './flame.js?v=1797958860';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797958860';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -183,22 +183,6 @@ void main() {
     add_ += lampTint * (exp(-d2 / 0.0007) * 0.7 + exp(-d2 / 0.012) * 0.07) * step(0.0, t) * (1.0 - 0.92 * dayK) * into;
   }
   gl_FragColor = vec4(add_, 0.0) * opacity;
-}`;
-// flames: tongues of noise rising, hot at their foot
-const FIRE_FS = `
-uniform float time, k, seed;
-varying vec2 vUv; varying vec3 vN, vP;
-float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-void main() {
-  vec2 p = vUv;
-  float x = p.x - 0.5;
-  float w = n(vec2(p.x * 5.0 + seed, p.y * 3.0 - time * 2.6)) * 0.65 + n(vec2(p.x * 11.0 + seed * 3.0, p.y * 7.0 - time * 4.4)) * 0.35;
-  float body = 1.0 - smoothstep(0.1, 0.52, abs(x) * (1.0 + p.y * 0.9) + p.y * 0.52 - w * 0.55);
-  float f = body * smoothstep(0.0, 0.08, p.y) * (1.0 - smoothstep(0.55, 1.0, p.y));
-  vec3 c = mix(vec3(0.75, 0.12, 0.02), vec3(1.0, 0.55, 0.08), smoothstep(0.15, 0.7, f));
-  c = mix(c, vec3(1.0, 0.9, 0.55), smoothstep(0.7, 1.0, f) * (1.0 - p.y));
-  gl_FragColor = vec4(c * f * k, f * k * 0.35);
 }`;
 const VS_UV = `
 varying vec2 vUv; varying vec3 vN, vP;

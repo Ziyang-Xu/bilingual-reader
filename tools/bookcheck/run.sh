@@ -1,6 +1,6 @@
 #!/bin/bash
 # The book scenario, played and checked: tools/bookcheck/run.sh [OUT]
-# (the reader's server must be running on 127.0.0.1:8765). A headless Chrome of its own on
+# (a test server must be running at BASE: never the user's 8765). A headless Chrome of its own on
 # port 9333, its own profile, both gone after; the frames deleted after (KEEP=1 keeps them):
 # OUT keeps report.md, the contact sheets and the handoff pictures.
 # env: BOOKS="id:page,id:page,..." (the first opened, the others switched to from the library),
@@ -8,10 +8,12 @@
 #      TTSLOW=n (the true book's page turns slowed n times: a jump's comb of leaves, sampled at real speed, trips the flash test by aliasing),
 #      LAMP=1 (the desk lamp lit: the scene's light and the reader's the same at the handoff),
 #      ONLY=turns (open the first book and turn its pages only), ONLY=jumps (its two jumps only), ONLY=shelf (the bookcase only),
-#      BASE=http://127.0.0.1:8766 (the reader's server; default 8765), SLOWJUMP=0 (leave out the second run, below)
+#      BASE=http://127.0.0.1:8766 (a test server; the default), SLOWJUMP=0 (leave out the second run, below)
 # Unless TTSLOW is set, the jumps are played once more at TTSLOW=6 (the true book's turns six times slower: ONLY=jumps, into OUT/jump6, its own
 # report): at real speed the comb of leaves of a jump is sampled too coarsely to tell a flash from the comb coming round (analyze.py), slowed it is not.
 # Exit status: 1 if either run has a FAIL.
+export BASE="${BASE:-http://127.0.0.1:8766}"
+case "$BASE" in *:8765*) echo "run.sh: set BASE to a test server (not the user's 8765)" >&2; exit 2 ;; esac
 here="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:-${TMPDIR:-/tmp}/bookcheck}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 P=$(mktemp -d "${TMPDIR:-/tmp}/bkprof.XXXX")

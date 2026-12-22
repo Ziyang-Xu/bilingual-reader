@@ -331,17 +331,6 @@ const Parchment = (() => {
     }
     return tones.get(key);
   }
-  function bookTone([book, k]) {
-    const f = k / TONE, t0 = Math.floor(f), s0 = f - t0, s = s0 * s0 * (3 - 2 * s0);
-    const A = toneField(book, t0), B = toneField(book, t0 + 1);
-    const amp = A.amp + (B.amp - A.amp) * s, norm = 1 / Math.sqrt((1 - s) ** 2 + s * s);
-    return (u, v) => {
-      const a = fbm(A.n, u * A.scale, v * A.scale, 3), b = fbm(B.n, u * B.scale, v * B.scale, 3);
-      const t = .5 + ((a + (b - a) * s) - .5) * norm;
-      return amp * smooth(.38, .9, t);
-    };
-  }
-
   function bookStains(ctx, [book, k], W, H, rgba) {
     for (let j = Math.floor((k - REACH) / BLOCK); j <= Math.floor((k + REACH) / BLOCK); j++) {
       for (const e of events(book, j)) {

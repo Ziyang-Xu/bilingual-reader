@@ -1128,7 +1128,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1797957780';
+    el.src = 'pagecurl.js?v=1797958860';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -2218,21 +2218,6 @@ async function renderEpub(sh, d, p, token) {
 }
 
 // Range over characters [start, end) of el.textContent.
-// A line drawn at an angle (diagram labels like "Trench One"): its angle and its own (unrotated)
-// width / height in page units, so the translation can be drawn the same way.
-function rotationOf(doc, el, cont) {
-  const m = (node) => {
-    const t = doc.defaultView.getComputedStyle(node).transform;
-    if (!t || t === 'none') return [1, 0, 0, 1];
-    return t.slice(t.indexOf('(') + 1, -1).split(',').map(Number);
-  };
-  const [a, b] = m(el);
-  const deg = Math.atan2(b, a) * 180 / Math.PI;
-  if (Math.abs(deg) < 2) return null;
-  const s = Math.hypot(a, b) * (cont ? Math.hypot(...m(cont).slice(0, 2)) : 1);
-  return { deg, w: el.offsetWidth * s, h: el.offsetHeight * s };
-}
-
 function rangeFor(doc, el, start, end) {
   const w = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const r = doc.createRange();

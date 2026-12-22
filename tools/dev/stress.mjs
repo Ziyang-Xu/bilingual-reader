@@ -16,6 +16,7 @@ if (/:8765\b/.test(BASE)) { console.error('stress: not the user\'s 8765'); proce
 const PORT = +(process.env.PORT || 9337), LIMIT = +(process.env.LIMIT || 6000);
 const [BOOK, PAGE] = (process.env.BOOK || 'der-zauberberg-0be246:12').split(':');
 const OTHER = process.env.OTHER || 'ad1-6b3666';
+const DECK2 = process.env.DECK2 || '2021-0d640a-print';        // (a second deck, for the desk while the first is read)
 const [DECK, DECKP] = (process.env.DECK || '1011-84a533-print:3').split(':');
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const W = 1511, H = 900;
@@ -46,7 +47,7 @@ try {
   const open = async (book, page) => {
     await size(W, H);
     await send('Page.navigate', { url: `${BASE}/data/books.json` }); await sleep(300);
-    await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); 1`);
+    await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); localStorage.setItem('deskPile', ${JSON.stringify(JSON.stringify({ max: 8, list: [DECK, OTHER, DECK2].map((id) => ({ id, s: 0 })) }))}); 1`);
     await send('Page.navigate', { url: `${BASE}/#book=${book}&page=${page}` });
     await sleep(9000);
     for (let i = 0; i < 100 && (await ev('S.turn.state')) !== 'idle'; i++) await sleep(200);

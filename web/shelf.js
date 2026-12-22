@@ -14,21 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1797957780';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797957780';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797958860';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797958860';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797957780';
-import { deskProps } from './props.js?v=1797957780';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797957780';
-import { makeChamber, ROOM } from './chamber.js?v=1797957780';
-import { flicker } from './flame.js?v=1797957780';
-import { makeCrystals } from './crystal.js?v=1797957780';
-import { pbrCanvas } from './pbr.js?v=1797957780';
-import { make3DNoteStack } from './notepaper.js?v=1797957780';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797957780';
-import { noteCovers } from './binding.js?v=1797957780';
-import { makeParrot } from './parrot.js?v=1797957780';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797957780';
+import { LEATHER } from './room.js?v=1797958860';
+import { deskProps } from './props.js?v=1797958860';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797958860';
+import { makeChamber, ROOM } from './chamber.js?v=1797958860';
+import { flicker } from './flame.js?v=1797958860';
+import { makeCrystals } from './crystal.js?v=1797958860';
+import { pbrCanvas } from './pbr.js?v=1797958860';
+import { make3DNoteStack } from './notepaper.js?v=1797958860';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797958860';
+import { noteCovers } from './binding.js?v=1797958860';
+import { makeParrot } from './parrot.js?v=1797958860';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797958860';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -44,8 +44,7 @@ const PED = 14;                                                 // clearance abo
 const BAYGAP = 10;                                              // slim architectural joint between full-wall bays
 const PEEK = 44;                                                // how much of the next case shows at a side, css px
 const CASE_X = 1320, CASE_LEFT = 1270;                          // the cases' front (X, leaves front wall room for Empress Zita); their left end (Y)
-const PILE_X = 150, PILE_Y = 145;                               // the desk's books: their middle; their spines' line (Y)
-const SPACE = 285;                                              // their two stacks' middles this far apart
+const PILE_X = 150;                                             // the desk's books: their middle (X)
 const EYE_Z = 520;                                              // eye over desk
 // the lens of the study's looks, in the window's px; and the eye looking across the desk to the window (mm)
 const lensOf = (Wv, Hv) => Math.min(Hv * 1.2, Wv * .82);
@@ -690,10 +689,6 @@ export function makeShelf(kit, es, win) {
     // fluted pilasters with their bases and capitals; the books themselves its ornament
     {
       const carved = polished(woodLip, { k: .62, lo: .3 });
-      const turned = (prof, x, y, z, m, seg = 24) => {
-        const g = new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), seg);
-        g.rotateX(Math.PI / 2).translate(x, y, z); add(g, m);
-      };
       const disc = (x, y, z, r, m) => {                      // a rosette facing out: a dished disc and its boss
         const g = new THREE.LatheGeometry([[0, 0], [r, 0], [r * .96, .7], [r * .62, .9], [r * .55, .5], [r * .3, .8], [r * .22, 1.9], [0, 2.2]].map(([a, b]) => new THREE.Vector2(a, b)), 20);
         g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1)));
@@ -1546,15 +1541,7 @@ export function makeShelf(kit, es, win) {
   // the reader along one line, their heads to the left, each a little askew; in two stacks when there
   // may be many. The same models as stand on the shelves (it.desk: where it lies; its place on the
   // case kept for it)
-  const midX = mm(PILE_X, 0, 0).x, yPile = mm(0, PILE_Y, 0).y;
-  // a shut book of m (mm) laid flat, spine toward the reader, head to the left, turned by yaw about
-  // its middle, its spine's line at y0, its back board at z0
-  const _B = new THREE.Matrix4(), _R = new THREE.Matrix4(), _S3 = new THREE.Matrix4().makeScale(S, S, S);
-  function flat(m, cx, y0, z0, yaw) {
-    _B.set(0, 0, -1, m.H / 2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
-    return new THREE.Matrix4().makeTranslation(cx, y0 + m.D * S / 2, z0)
-      .multiply(_R.makeRotationZ(yaw)).multiply(_R.makeTranslation(0, -m.D * S / 2, 0)).multiply(_S3).multiply(_B);
-  }
+  const midX = mm(PILE_X, 0, 0).x;
   const boxOf = (size, M) => {
     const box = new THREE.Box3();
     for (let k = 0; k < 8; k++) box.expandByPoint(new THREE.Vector3((k & 1) * size[0], ((k >> 1) & 1) * size[1], (k >> 2) * size[2]).applyMatrix4(M));
@@ -1648,18 +1635,6 @@ export function makeShelf(kit, es, win) {
       });
       return { at, tops: [0, 0], len: lay.len };
     }
-    const at = new Map(), tops = [0, 0];                 // (mm over the table)
-    const split = desk.stacks() > 1;
-    const known = list.filter((b) => byId.get(b.id)?.type === 'book');
-    for (let i = known.length - 1; i >= 0; i--) {        // (the one put down longest ago at the bottom)
-      const it = byId.get(known[i].id), s = split && known[i].s ? 1 : 0, r = rng(hash(it.e.id + 'desk'));
-      const yaw = (r() - .5) * 8 * Math.PI / 180, dx = (r() - .5) * 12, dy = r() * 7;
-      const cx = midX + (split ? (s ? .5 : -.5) * SPACE * S : 0) + dx * S;
-      const base = flat(it.m, cx, yPile + dy * S, tableZ + .3 + tops[s] * S, yaw);
-      at.set(it.e.id, { s, level: tops[s], base, box: boxOf(it.size, base), yaw, cx });
-      tops[s] += it.m.T + .35;
-    }
-    return { at, tops };
   }
   // seconds into a carry of dur, its ease easeIO's, when it has gone the fraction u of its way
   function when(u, dur) {
@@ -1796,31 +1771,7 @@ export function makeShelf(kit, es, win) {
   // animate, those that move slid or carried there (keep: one left as it is; fall: those let down by
   // one taken from under them, once it is out; reserve: for the slide, a gap made for it, not brought)
   function setDesk(list, { animate = false, keep = null, fall = false, reserve = null } = {}) {
-    if (deskThings.get('rack')) return setRack(list, { animate, keep, reserve });
-    const { at } = deskLayout(list);
-    for (const id of list.map((b) => b.id)) if (byId.get(id)?.type === 'book' && !at.has(id)) desk.take(id);   // (no room for it)
-    zonesMade = null;
-    const leaving = items.some((it) => it.desk && it.e.id !== keep && !at.has(it.e.id));
-    for (const it of items) {
-      if (it.type !== 'book' || it.e.id === keep) continue;
-      const next = at.get(it.e.id) || null, was = it.desk;
-      if (!next && !was) continue;
-      if (next && was && next.base.equals(was.base)) continue;
-      const from = worldOf(it);
-      unstand(it);
-      it.desk = next; it.pull = it.want = it.out = 0; it.slide = null;
-      if (next) { make(it); dress(it, .62); }
-      it.anim = it.way = null;
-      if (animate && !it.gone) {
-        const drop = fall && next && was && next.s === was.s && next.level < was.level;
-        if (next && was) it.anim = { from, t: drop && leaving ? -1.3 : 0, dur: drop ? .34 : .7, fall: drop, lift: next.s !== was.s ? (next.level + 60) * S : 0 };
-        // (between the desk and its place on its case, wherever that case stands along the wall)
-        else { make(it); it.way = { at: way(it, from, next ? next.base : inRoom(it), !was, !next), t: 0, dur: 1.35, toDesk: !!next }; }
-      }
-      home(it); place(it);
-    }
-    clearPile();
-    deskShade();
+    return setRack(list, { animate, keep, reserve });
   }
   // a book's models held where they belong: with those on the desk (or on its way), else on its case
   function home(it) { const g = it.desk || it.way ? deskG : bays[it.bay]; if (it.g.parent !== g) g.add(it.g); }
@@ -1875,70 +1826,10 @@ export function makeShelf(kit, es, win) {
     return f;
   }
 
-  // their shadows on the desk: dark where they touch it, and cast from the lamp (or the room's light
-  // from above and left) as far as they are high. Each book casts its own (bx: middle and half size;
-  // bz: turn, bottom, top over the table; the darkest of them taken): one shape for a whole stack, the
-  // size of its biggest book, lay a dark slab on the felt before the spines as soon as their sizes differed
-  const SHADE_N = 12;
-  const shades = [0, 1].map(() => {
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
-      uniforms: { n: { value: 0 }, bx: { value: Array.from({ length: SHADE_N }, () => new THREE.Vector4()) }, bz: { value: Array.from({ length: SHADE_N }, () => new THREE.Vector3()) }, zt: { value: tableZ }, lampS: LU.lampS },
-      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec3 vW; uniform vec4 bx[${SHADE_N}]; uniform vec3 bz[${SHADE_N}]; uniform int n; uniform float zt; uniform vec4 lampS;
-        float rbox(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
-        vec2 thrown(vec2 c, float h) {                        // (how far the shadow of a point h over the table falls from under it)
-          if (lampS.w < 0.5) return vec2(0.5, 0.66) * h;      // (DESK_LIGHT: cast back and to the right)
-          vec3 l = vec3(lampS.x, -lampS.y, lampS.z - zt);
-          vec2 o = (c - l.xy) * h / max(l.z - h, h);
-          return o * min(1.0, 1.5 * h / max(length(o), 1e-3));
-        }
-        void main() {
-          float contact = 0.0, cast_ = 0.0, k = lampS.w > 0.5 ? 0.46 : 0.32;
-          for (int i = 0; i < ${SHADE_N}; i++) {
-            if (i >= n) break;
-            vec2 c = bx[i].xy, he = bx[i].zw; float z0 = bz[i].y, z1 = bz[i].z;
-            float cs = cos(bz[i].x), sn = sin(bz[i].x);
-            mat2 R = mat2(cs, -sn, sn, cs);
-            vec2 p = vW.xy - c;
-            contact = max(contact, 0.56 * (1.0 - smoothstep(-4.0 - z0, 4.0 + 0.06 * z1 + 0.5 * z0, rbox(R * p, he))));
-            vec2 o0 = thrown(c, z0), o1 = thrown(c, z1);
-            float soft = 5.0 + 0.4 * z1;
-            cast_ = max(cast_, k * (1.0 - smoothstep(-soft, soft, rbox(R * (p - (o0 + o1) * 0.5), he + abs(R * (o1 - o0)) * 0.5))));
-          }
-          float a = 1.0 - (1.0 - contact) * (1.0 - cast_);
-          if (a < 0.004) discard;
-          gl_FragColor = vec4(0.0, 0.0, 0.0, a);
-        }` });
-    materials.add(m);
-    const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
-    q.renderOrder = -6; q.frustumCulled = false; q.visible = false;
-    deskG.add(q);
-    return q;
-  });
-  const _c = new THREE.Vector3(), _bx = new THREE.Box3();
   let deskStamp = 0;                                  // (counted up as what is on the desk comes to rest)
   function deskShade() {
     // (not at each frame of a move: the light on the pages was then taken anew at every one of them)
     if (!items.some((it) => it.desk && (it.way || it.anim))) deskStamp++;
-    shades.forEach((q, k) => {
-      const on = items.filter((it) => it.desk && !it.desk.rack && it.desk.s === k && !it.way && !it.slide && (!it.gone || it.stand));
-      q.visible = !!on.length;
-      if (!on.length) return;
-      on.sort((a, b) => a.desk.level - b.desk.level);
-      const u = q.material.uniforms;
-      u.n.value = Math.min(on.length, SHADE_N);
-      _bx.makeEmpty();
-      on.forEach((it, i) => {
-        _bx.union(it.desk.box);
-        if (i >= SHADE_N) return;
-        _c.set(it.m.T / 2, it.m.D / 2, it.m.H / 2).applyMatrix4(it.desk.base);
-        u.bx.value[i].set(_c.x, _c.y, it.m.H * S / 2 - 2, it.m.D * S / 2 - 2);
-        u.bz.value[i].set(it.desk.yaw, it.desk.level * S, (it.desk.level + it.m.T) * S);
-      });
-      const mg = 2 * Math.max(...on.map((it) => it.desk.level + it.m.T)) * S + 40;
-      _bx.getCenter(_c);
-      q.position.set(_c.x, _c.y, tableZ + .15); q.scale.set(_bx.max.x - _bx.min.x + 2 * mg, _bx.max.y - _bx.min.y + 2 * mg, 1); q.updateMatrixWorld();
-    });
   }
   // the order the keys go through them: the desk's first, then case by case, shelf by shelf from the
   // top, left to right (a stack from its top down)

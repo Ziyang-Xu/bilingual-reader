@@ -70,6 +70,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -87,16 +88,27 @@ from flights import Flights
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 DATA = os.path.join(WEB, "data")
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 8765
+# a server on another port than the reader's own is a test server: it works on a copy of the notes, thrown away with it, and
+# gives no book back to the cloud (what a server notes by itself, the books read last and those kept here, was shared with the reader's own)
+SCRATCH = __name__ == "__main__" and PORT != 8765
 NOTES_DIR = os.path.join(HERE, "notes")
+if SCRATCH:
+    _own = NOTES_DIR
+    NOTES_DIR = os.path.join(tempfile.gettempdir(), "bilingual-reader-notes-%d" % PORT)
+    shutil.rmtree(NOTES_DIR, ignore_errors=True)
+    if os.path.isdir(_own):
+        shutil.copytree(_own, NOTES_DIR)
+    else:
+        os.makedirs(NOTES_DIR)
 NOTES = os.path.join(NOTES_DIR, "notes.json")
 TITLES = os.path.join(NOTES_DIR, "titles.json")      # 书名的中文（挑书时的提示），可手改
-READING = os.path.join(HERE, "cache", "reading.json")   # heartbeat of the reader in use
+READING = os.path.join(NOTES_DIR if SCRATCH else os.path.join(HERE, "cache"), "reading.json")   # heartbeat of the reader in use
 STATE = os.path.join(NOTES_DIR, "state.json")
 SHELVES = os.path.join(NOTES_DIR, "shelves.json")
 MAP_DATA = os.path.join(NOTES_DIR, "map.json")
 SHELVES_DEFAULT = {"overrides": {}, "merges": {}, "names": {}, "colors": {}}
 MAP_DEFAULT = {"markers": [], "drawings": [], "prefs": {}}
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 LOCK = threading.Lock()
 READING_LOCK = threading.Lock()      # the reader's heartbeat (cache/reading.json): read, set, written back by one at a time
 CACHE_LOCK = threading.Lock()        # TOC_CACHE and _LEAVES: requests come on threads
@@ -946,20 +958,6 @@ class Index:
         self._read_pool = None
         self._page_cache = OrderedDict()
         self._pc_lock = threading.Lock()
-
-    @staticmethod
-    def _pack_book(pages_with_blobs):
-        if not pages_with_blobs:
-            return None
-        blobs, ends, meta = [], [], []
-        pos = 0
-        for p, mt, path, blob, sids_b, has_zh in pages_with_blobs:
-            blobs.append(blob)
-            pos += len(blob)
-            ends.append(pos)
-            meta.append((p, mt, path, sids_b, has_zh))
-        bblob = b"".join(blobs)
-        return (bblob, ends, meta, _trigram_filter(bblob))
 
     def _is_default_data(self):
         return os.path.abspath(DATA) == _DEFAULT_DATA
@@ -2506,6 +2504,8 @@ def rack_refresh(lst):
 
 def rack_evict(e):
     """(True, None) once the copy of the book on this machine is given back; (False, why) if it cannot be yet."""
+    if SCRATCH:
+        return False, "a test server gives nothing back"
     f = rack_file(e)
     if os.path.exists(f) and not cloud.is_dataless(f):
         close_zips(f)                                                 # (an EPUB held open here would not be given back)
@@ -2583,7 +2583,7 @@ def rack_sweep(hints):
     file another program fetched): the list of what was. Only a file the provider says is uploaded; never the rack's own books
     (rack_trim has those), a file being read or fetched, a code project, or anything in this program's own folder."""
     root = library_root()
-    if not root or not cloud.is_cloud_path(root):
+    if SCRATCH or not root or not cloud.is_cloud_path(root):
         return []
     names = set()
     for k in ("open", "keep"):

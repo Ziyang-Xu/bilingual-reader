@@ -5,7 +5,7 @@
 // probe.json (book.js's per-frame measurements, localStorage.bkProbe), console.txt
 import fs from 'fs';
 const PORT = process.env.PORT || 9333, OUT = process.env.OUT || 'out';
-const BASE = process.env.BASE || 'http://127.0.0.1:8765';
+const BASE = process.env.BASE || 'http://127.0.0.1:8766';
 const BOOKS = (process.env.BOOKS || 'seymour-pdf:124,ad16-e48b71:20,seymour-epub:60').split(',').map((s) => s.split(':'));
 const W = +(process.env.W || 1500), H = +(process.env.H || 950);
 fs.mkdirSync(OUT, { recursive: true });
