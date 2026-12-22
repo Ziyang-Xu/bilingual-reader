@@ -3,9 +3,14 @@
 Wikimedia Commons):
 
   the balcony   Hector Guimard's cast-iron balcony grille, 1909-11 (CH 18794821), cut out of its studio photograph
-                -> web/assets/iron/guimard.png (its own light kept; straightened, trimmed to its frame)
+                -> web/assets/nouveau/guimard.png (its own light kept; straightened, trimmed to its frame)
   the frieze    a tulip frieze by Carey Bros., 1900-15 (CH 18499763), one repeat of it, joined end to end
                 -> web/assets/pbr/frieze/diff.jpg, and its entry in pbr.json
+  the picture   Gustav Klimt, Schloss Kammer am Attersee III, 1910 (Belvedere, Vienna, 4318; public domain)
+                -> web/assets/paintings/klimt.jpg
+  the vase      a Favrile glass vase by Louis C. Tiffany, 1893-96 (Metropolitan Museum of Art 96.17.21; public domain):
+                its outline measured in the photograph (printed, for chamber.js VASE), its glass laid flat
+                -> web/assets/nouveau/vase.jpg
 
   uv run --with numpy,pillow,scipy build_nouveau.py [DIR]    DIR: where the photographs are kept (cache/nouveau); fetched when
 """
@@ -16,14 +21,16 @@ from scipy import ndimage as nd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, '../../web/assets')
-SRC = {'grille.jpg': 'Balcony Grille (France), 1909–11 (CH 18794821).jpg', 'frieze.jpg': 'Frieze (USA), 1900–15 (CH 18499763).jpg'}
+SRC = {'grille.jpg': 'Balcony Grille (France), 1909–11 (CH 18794821).jpg', 'frieze.jpg': 'Frieze (USA), 1900–15 (CH 18499763).jpg',
+       'klimt.jpg': 'Gustav Klimt - Schloss Kammer am Attersee III - 4318 - Österreichische Galerie Belvedere.jpg?width=1920'}
+VASE = 'https://images.metmuseum.org/CRDImages/ad/original/DT205638.jpg'
 
 def fetch(d):
     os.makedirs(d, exist_ok=True)
-    for f, title in SRC.items():
+    for f, title in [*SRC.items(), ('vase.jpg', VASE)]:
         p = os.path.join(d, f)
         if not os.path.exists(p):
-            u = 'https://commons.wikimedia.org/wiki/Special:FilePath/' + urllib.parse.quote(title)
+            u = title if title.startswith('http') else 'https://commons.wikimedia.org/wiki/Special:FilePath/' + urllib.parse.quote(title, safe='?=')
             b = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'study-assets-fetch/1.0'}), timeout=60).read()
             open(p, 'wb').write(b)
 
@@ -67,8 +74,8 @@ def grille(d):
     near = np.dstack([nd.gaussian_filter(a[..., k] * w, 3) for k in range(3)]) / ww
     col = np.where((w > 0)[..., None], a, near)
     out = np.dstack([np.clip(col, 0, 255), alpha * 255]).astype(np.uint8)
-    os.makedirs(os.path.join(ASSETS, 'iron'), exist_ok=True)
-    Image.fromarray(out, 'RGBA').save(os.path.join(ASSETS, 'iron/guimard.png'), optimize=True)
+    os.makedirs(os.path.join(ASSETS, 'nouveau'), exist_ok=True)
+    Image.fromarray(out, 'RGBA').save(os.path.join(ASSETS, 'nouveau/guimard.png'), optimize=True)
 
 def frieze(d):
     a = np.asarray(Image.open(os.path.join(d, 'frieze.jpg')).convert('RGB'), float)
@@ -97,6 +104,45 @@ def frieze(d):
     meta['frieze'] = {'files': {'diff.jpg': 'frieze/diff.jpg'}, 'credit': 'Carey Bros., tulip frieze, 1900-15: Cooper Hewitt, CH 18499763 (public domain)', 'mm': 610}
     json.dump(meta, open(j, 'w'), indent=1, ensure_ascii=False)
 
+def picture(d):
+    im = Image.open(os.path.join(d, 'klimt.jpg')).convert('RGB')
+    w, h = im.size
+    im = im.crop((8, 8, w - 8, h - 8)).resize((1200, 1200 * (h - 16) // (w - 16)), Image.LANCZOS)
+    im.save(os.path.join(ASSETS, 'paintings/klimt.jpg'), quality=90)
+    j = os.path.join(ASSETS, 'paintings/paintings.json')
+    meta = json.load(open(j))
+    meta['klimt'] = 'Gustav Klimt, Schloss Kammer am Attersee III (1910). Belvedere, Vienna. Public domain, via Wikimedia Commons.'
+    json.dump(meta, open(j, 'w'), indent=1, ensure_ascii=False)
+
+def vase(d):
+    im = Image.open(os.path.join(d, 'vase.jpg')).convert('RGB')
+    im = im.resize((1440, 1440 * im.height // im.width), Image.LANCZOS)
+    a = np.asarray(im, float)
+    wall = np.linspace(a[:, 60:110].mean(1), a[:, -110:-60].mean(1), a.shape[1], axis=1)
+    m = (a.max(2) - a.min(2) > 17) | (np.abs(a - wall).mean(2) > 34)
+    lab, n = nd.label(nd.binary_opening(m, iterations=3))
+    m = nd.binary_fill_holes(lab == 1 + np.argmax(nd.sum(m, lab, np.arange(1, n + 1))))
+    ys = np.where(m.any(1))[0]
+    top, foot = ys[0] + 18, 1567                            # (the lip's near edge; the foot, where its shadow begins)
+    L = np.array([np.where(m[y])[0][0] for y in range(top, foot)], float)
+    R = np.array([np.where(m[y])[0][-1] for y in range(top, foot)], float)
+    mid, r = nd.gaussian_filter1d((L + R) / 2, 25), nd.gaussian_filter1d((R - L) / 2, 3)
+    # (its shadow blurs the last of it: the curve carried on to the foot)
+    t, n = np.linspace(0, 1, len(r)), len(r)
+    r = np.where(t < .86, r, np.interp(t, [.86, .9, .94, .97, 1], [r[int(.86 * n)], .266 * n, .229 * n, .193 * n, .148 * n]))
+    r = nd.gaussian_filter1d(r, 5, mode='nearest')
+    H, W = 1024, 1024
+    out = np.zeros((H, W, 3))
+    yy = np.linspace(0, foot - top - 1, H)
+    u = np.linspace(-1, 1, W)
+    for k in range(3):
+        out[..., k] = nd.map_coordinates(a[..., k], [np.repeat((yy + top)[:, None], W, 1), np.interp(yy, np.arange(len(r)), mid)[:, None] + u[None] * .965 * np.interp(yy, np.arange(len(r)), r)[:, None]], order=1)
+    os.makedirs(os.path.join(ASSETS, 'nouveau'), exist_ok=True)
+    Image.fromarray(np.uint8(np.clip(out, 0, 255))).save(os.path.join(ASSETS, 'nouveau/vase.jpg'), quality=92)
+    n = len(r)
+    pts = [(round(float(r[min(n - 1, int(t * n))]) / n, 4), round(1 - t, 4)) for t in np.r_[np.linspace(0, .9, 28), np.linspace(.92, 1, 9)]]
+    print('VASE (radius, height; of its height):', json.dumps(pts))
+
 if __name__ == '__main__':
     d = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '../../cache/nouveau')
-    fetch(d); grille(d); frieze(d)
+    fetch(d); grille(d); frieze(d); picture(d); vase(d)

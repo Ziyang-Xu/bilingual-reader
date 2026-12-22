@@ -16,18 +16,18 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797953876';
-import { pbrCanvas } from './pbr.js?v=1797953876';
-import { furnish } from './furnish.js?v=1797953876';
-import { GRILLE, grilleMaterial, grilleTexture } from './nouveau.js?v=1797953876';
-import { makeOutdoor, crown } from './outdoor.js?v=1797953876';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797953876';
-import { along, windowLight } from './daytime.js?v=1797953876';
-import { loadGLB } from './glb.js?v=1797953876';
-import { makeCrest } from './crest.js?v=1797953876';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797953876';
-import { makeFlame, flicker } from './flame.js?v=1797953876';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797953876';
+import { ROOM_GLSL } from './room.js?v=1797954895';
+import { pbrCanvas } from './pbr.js?v=1797954895';
+import { furnish } from './furnish.js?v=1797954895';
+import { GRILLE, grilleMaterial, grilleTexture, vaseGeometry, vaseTexture } from './nouveau.js?v=1797954895';
+import { makeOutdoor, crown } from './outdoor.js?v=1797954895';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797954895';
+import { along, windowLight } from './daytime.js?v=1797954895';
+import { loadGLB } from './glb.js?v=1797954895';
+import { makeCrest } from './crest.js?v=1797954895';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797954895';
+import { makeFlame, flicker } from './flame.js?v=1797954895';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797954895';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -795,7 +795,7 @@ export function makeChamber(kit) {
   // a picture fastened flat to the wall: its middle (mm); the painting (key, or the study's own kind
   // where the key's is not there) and its largest size within the frame; facing 'front' (on the window
   // wall) or 'east' (on the side wall or the chimney breast, facing into the room); s: how bold the frame
-  function picture(at, key, kind, iw, ih, facing = 'front', s = 3) {
+  function picture(at, key, kind, iw, ih, facing = 'front', s = 3, varnish = 1) {
     const bmp = gallery?.[key], i = 17.8 * s;
     let pw = iw, ph = ih;
     if (bmp) { const a = bmp.width / bmp.height; if (a > iw / ih) ph = iw / a; else pw = ih * a; }
@@ -813,7 +813,7 @@ export function makeChamber(kit) {
     add(moulding(rect, slipBody.pr, wallAt, { closed: true, uvL: 200, v: slipBody.v, frame: true }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045, relief: slipRelief }), -7, M);
     const tex = bmp ? once('painting|' + key, () => { const t = T(rebated(hasBinding() ? banded(bmp, bmp.width / pw) : bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
       : once('picture|' + kind, () => T(rebated(keep(`picture|${kind}|${pw | 0}|${ph | 0}`, () => paintingCanvas(canvas, grain, rng, kind, Math.round(pw / 1.6), Math.round(ph / 1.6))), Math.round(pw / 1.6) / pw)));
-    add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: .55, gloss: .35, rough: .3, f0: .035 }), -6, M);
+    add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: varnish ? .55 : .5, gloss: .35 * varnish, rough: .3, f0: .035 * varnish }), -6, M);
     return h;                                                   // (its frame's height)
   }
   // (Austrian Habsburg companion portraits flanking the grand window: Emperor Karl I on the left,
@@ -934,8 +934,11 @@ export function makeChamber(kit) {
   // Full-wall copperplate map between turned walnut rollers with brass finials; upgraded with live
   // high-res interactive historical GeoJSON canvas in web/worldmap.js (mapCanvasTex hook).
   let mapMat = null;
-  if (!MAP_ON) picture([Xl, ROOM.hearth, 700], 'wivenhoe', 'park', 1150, 622, 'east', 3);
-  else {
+  if (!MAP_ON) {
+    picture([Xl, ROOM.hearth, 700], 'wivenhoe', 'park', 1150, 622, 'east', 3);
+    // (Klimt's Schloss Kammer, square and unvarnished as he left it, over the bust)
+    if (gallery?.klimt) picture([Xl, -1830, 884], 'klimt', 'park', 500, 500, 'east', 2.6, 0);
+  } else {
     const M = ROOM.map, mx = Xl + 14, mw = M.y1 - M.y0, mh = M.z1 - M.z0;
     const initMapTex = once('wallMapBase', () => {
       const [c, x] = canvas(1024, 600, 1);
@@ -1068,6 +1071,12 @@ export function makeChamber(kit) {
     // Crisp contact + easel shadow on the walnut desk
     add(quad([[-fw * .56, 54, .4], [fw * .56, 54, .4], [fw * .56, -14, .4], [-fw * .56, -14, .4]]),
       surf(shadowTex, { depthWrite: false }), -5, fM);
+  }
+
+  // ---------------------------------------------------------------- a Favrile vase at the sill's other end (nouveau.js)
+  if (gallery?.klimt) {                                  // (they come together: tools/study_assets/build_nouveau.py)
+    const tex = own(vaseTexture(() => document.dispatchEvent(new Event('parrotchange'))));
+    add(vaseGeometry(172).translate(-508, Yw + 56, win.z0), surf(tex, { amb: .5, gloss: .35, rough: .12, winK: .4, tint: [.7, .72, .74] }), -10);
   }
 
   // ---------------------------------------------------------------- a fern on the sill, in its pot

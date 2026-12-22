@@ -1128,7 +1128,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1797953876';
+    el.src = 'pagecurl.js?v=1797954895';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);

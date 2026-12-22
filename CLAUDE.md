@@ -34,6 +34,6 @@
 
 ## 项目硬约定
 
-- 始终用**简体中文**回复用户；未经用户明确确认，**不自动 commit / push**。
+- 始终用**简体中文**回复用户；何时 commit / push 由 Claude 自行决定（用户 2026-12-22 授权）；仓库公开，推送前检查有无个人信息与版权内容。
 - 端口隔离：`8765` 与 Dia 浏览器归用户（严禁碰）；`8766` 归 Claude Code 自测；`8767` 归 Antigravity Worker。
 - 结束前在 `agent-bus/THREAD.md` 末尾追加本轮进展并更新 `BOARD.md` / `ISSUES.md`。
