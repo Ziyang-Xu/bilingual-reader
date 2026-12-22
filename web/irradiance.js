@@ -92,7 +92,7 @@ export function loadIrradiance(key, base = 'assets/bake/') {
       const jr = await fetch(base + 'room.json', { cache: 'no-cache' });
       if (!jr.ok) return false;
       const j = await jr.json();
-      if (!j || (key != null && j.key !== key)) { irrInfo.key = j?.key ?? null; return false; }
+      if (!j || (key != null && j.key !== key)) { irrInfo.key = j?.key ?? null; console.warn(`irradiance: baked for room ${j?.key}, this one is ${key}: the plain light instead (tools/bake/bake.sh)`); return false; }
       const br = await fetch(base + 'room.bin', { cache: 'no-cache' });
       if (!br.ok) return false;
       const buf = await br.arrayBuffer(), [nx, ny, nz] = j.n, texels = nx * ny * nz * 4;

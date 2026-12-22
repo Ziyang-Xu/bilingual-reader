@@ -14,21 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1797965020';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797965020';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797965803';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797965803';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797965020';
-import { deskProps } from './props.js?v=1797965020';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797965020';
-import { makeChamber, ROOM } from './chamber.js?v=1797965020';
-import { flicker } from './flame.js?v=1797965020';
-import { makeCrystals } from './crystal.js?v=1797965020';
-import { pbrCanvas } from './pbr.js?v=1797965020';
-import { make3DNoteStack } from './notepaper.js?v=1797965020';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797965020';
-import { noteCovers } from './binding.js?v=1797965020';
-import { makeParrot } from './parrot.js?v=1797965020';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797965020';
+import { LEATHER } from './room.js?v=1797965803';
+import { deskProps } from './props.js?v=1797965803';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797965803';
+import { makeChamber, ROOM } from './chamber.js?v=1797965803';
+import { flicker } from './flame.js?v=1797965803';
+import { makeCrystals } from './crystal.js?v=1797965803';
+import { pbrCanvas } from './pbr.js?v=1797965803';
+import { make3DNoteStack } from './notepaper.js?v=1797965803';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797965803';
+import { noteCovers } from './binding.js?v=1797965803';
+import { makeParrot } from './parrot.js?v=1797965803';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797965803';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -1479,7 +1479,7 @@ export function makeShelf(kit, es, win) {
     for (const it of items) if (!it.parts && !it.gone && (it.desk || (it.type !== 'book' && Math.abs(it.bay - k) <= reach))) { make(it); place(it); made.push(it.g); }
     return made;
   }
-  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 250));
+  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 80 }) : setTimeout(f, 80));   // (the study draws every frame and leaves hardly an idle moment: at 2.5 s a slice, the case beside stood empty)
   let waiting = false;
   function neighboursSoon() {                            // (at rest: those either side made, a few at a
     if (!multi || waiting) return;                       // time between frames; those far off let go,
@@ -1487,7 +1487,7 @@ export function makeShelf(kit, es, win) {
     idle(() => {
       waiting = false;
       if (dead || !settled()) return;
-      const made = [], t0 = performance.now(), near = (k) => Math.abs(k - goal) <= 1 || !k || (goal === cases.length - 1 && k === goal - 2);
+      const made = [], t0 = performance.now(), near = (k) => cases.length <= 5 || Math.abs(k - goal) <= 1 || !k || (goal === cases.length - 1 && k === goal - 2);
       for (let k = 0; k < cases.length && performance.now() - t0 < 5; k++) {
         if (merged[k] || !near(k)) continue;
         const job = jobs[k] || (jobs[k] = building(k));
@@ -2264,11 +2264,13 @@ export function makeShelf(kit, es, win) {
   if (inHand?.type === 'book') sideTex(inHand.e.title);
   let unfilled = true;
   const filled = () => { unfilled = false; crystals.retake?.(); };   // (the stars' picture of the room was of empty shelves)
-  function fill() {
+  // (desk: gone up from the page to the desk, only the first case, all that is seen from there; the rest as soon as the camera is up, or at once where one goes to them)
+  function fill(desk = false) {
     if (!unfilled || dead) return;
-    const made = stock(goal, 1).concat(goal > 1 ? stock(0, 0) : []);
+    const made = desk && multi ? stock(0, 0) : stock(goal, 1).concat(goal > 1 ? stock(0, 0) : []);
     if (made.length) kit.prime?.(made);
     filled();
+    setTimeout(() => { if (!dead) neighboursSoon(); }, 2400);   // (the cases further on, once the camera has risen: seen beside the next one gone to)
   }
   const primes = [];                                     // (made in the background, still to be put on the card)
   function fillStep() {
@@ -2277,7 +2279,7 @@ export function makeShelf(kit, es, win) {
     // (one piece of work at least, another only while little of the slice is gone: a book's is 2-5 ms)
     if (primes.length) kit.prime?.([primes.shift()]);    // (a page of spines a slice: its upload is the long part)
     else do {
-      const k = [goal, goal - 1, goal + 1, 0, ...(goal === cases.length - 1 ? [goal - 2] : [])].find((j) => j >= 0 && j < cases.length && !merged[j]);
+      const k = [goal, goal - 1, goal + 1, 0, ...(goal === cases.length - 1 ? [goal - 2] : []), ...(cases.length <= 5 ? cases.keys() : [])].find((j) => j >= 0 && j < cases.length && !merged[j]);
       if (k !== undefined) {
         const job = jobs[k] || (jobs[k] = building(k));
         if (job.next().done) primes.push(...[...merged[k].parts, ...merged[k].cards].map((p) => p.mesh));
