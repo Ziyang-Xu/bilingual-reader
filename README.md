@@ -148,7 +148,7 @@ web/            阅读器（index.html、app.js 排版与指句、features.js �
   book.js       书本场景（Three.js）：开书、合书、换书、取书还书，书签、桌面、阴影、相机
   shelf.js      书柜（Three.js）：整面墙的书柜、装订好的书和散页捆、桌上的书和摆件、书房里的视角
   chamber.js    房间：墙、地板、大窗、画像与壁烛台、油画、窗台上的蕨、桌上的小相框
-  nouveau.js    窗外的铸铁阳台栏：吉马尔实物的照片（tools/study_assets/build_nouveau.py）
+  ironwork.js   窗外的巴洛克锻铁阳台栏：实物照片（tools/study_assets/build_ironwork.py）
   crest.js      肖像上方的帝国冠冕鎏金饰
   outdoor.js    窗外的景色：实景照片加深度图的视差（没有素材时画花园）
   daytime.js    窗外的时辰（昼、暮、夜）
