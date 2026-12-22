@@ -20,23 +20,24 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797968433';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797968433';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797968433';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797968433';
-import { viewReady } from './outdoor.js?v=1797968433';
-import { mountsReady } from './mounts.js?v=1797968433';
-import { galleryReady } from './chamber.js?v=1797968433';
-import { ROOM, MAP_ON } from './chamber.js?v=1797968433';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797968433';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797968433';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797968433';
-import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797968433';
+import { deskLamp } from './desklamp.js?v=1797971955';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797971955';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797971955';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797971955';
+import { viewReady } from './outdoor.js?v=1797971955';
+import { mountsReady } from './mounts.js?v=1797971955';
+import { galleryReady } from './chamber.js?v=1797971955';
+import { ROOM, MAP_ON } from './chamber.js?v=1797971955';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797971955';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797971955';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797971955';
+import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797971955';
 await Promise.race([bindingReady, new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797968433';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797968433';
-import { deskWatch } from './deskwatch.js?v=1797968433';
-import { makePost } from './post.js?v=1797968433';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797971955';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797971955';
+import { deskWatch } from './deskwatch.js?v=1797971955';
+import { makePost } from './post.js?v=1797971955';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797971955';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -2639,7 +2640,7 @@ function frame(region = null, crop = null) {
     return;
   }
   R.vig.visible = lit || cam.u > 1e-3;
-  R.vig.material.uniforms.k.value = lit ? VIGNETTE : smooth(0, 1, cam.u);
+  R.vig.material.uniforms.k.value = (lit ? VIGNETTE : smooth(0, 1, cam.u)) * (coming ? coming.k : 1);
   const vu = R.vig.material.uniforms;
   R.vig.userData.part = !!crop;
   if (crop) {
@@ -2649,18 +2650,18 @@ function frame(region = null, crop = null) {
   if (study) pagesLit();
   if (!crop && !region) mirrorDesk(study, u);
   // (the stars' facets at all their sights a pixel as the study's view lies still, half of them while it
-  // moves, and over the book)
-  shelf?.crystals?.sights?.(study && !crop && !!post?.rested?.());
+  // moves or a book does, and over the book)
+  shelf?.crystals?.sights?.(study && !crop && !cur && !!post?.rested?.());
   if (lights) shelf.crystals.caustics(R.gl);
   // (the eye's own: the shade where things meet and what the window casts, wherever the camera is;
   // what is out of focus only as one sits back from the page)
-  const pk = !study ? 0 : lit ? 1 : smooth(.35, 1, u);
+  const pk = !study ? 0 : (lit ? 1 : smooth(.35, 1, u)) * (coming ? Math.max(.002, coming.k) : 1);   // (before the door, none of it: its picture has its own)
   if (crop) {
     eyes().enlarge(R.gl, R.scene, R.cam, crop.fine, crop.out,
       [crop.x / innerWidth, 1 - (crop.y + crop.side) / innerHeight, crop.side / innerWidth, crop.side / innerHeight], pk > 0);
   } else if (pk > 0) {
     eyes().render(R.gl, R.scene, R.cam, { k: pk, unit: 1 / LU.roomOrg.value.w, roomOrg: LU.roomOrg.value, outY: ROOM.wall + ROOM.deep,
-      win: ROOM.win, winY: ROOM.wall, dofK: smooth(.35, 1, u), steady: u > .999, region, low: mounted || browsing, astir: !!cur && cam.k < 1,
+      win: ROOM.win, winY: ROOM.wall, dofK: smooth(.35, 1, u) * (coming ? coming.k : 1), steady: u > .999, region, low: coming ? 2 : mounted || browsing, astir: !!cur && cam.k < 1,
       at: lookedAt(), dof: dofOn, night: along(ph, 1, .35, 0), glass: shelf?.crystals?.glass?.(), pages: ['q0o', 'q0a', 'q0b', 'q1o', 'q1a', 'q1b'].map((k) => LU[k].value) });
   } else R.gl.render(R.scene, R.cam);
   if (study) shelf.crystals.glare(R.gl, R.cam, lit ? 1 : smooth(.8, 1, u), crop?.out, crop ? innerWidth / crop.side : 1);   // (their flashes, spread by the eye)
@@ -2758,7 +2759,7 @@ function pose() {
   // be seen beside the case: deskplan.js)
   const zb = scene ? scene.zt : RV.zt ?? TABLE_Z;
   const zt = zb + (S.book && rv.H > 0 && !deckUp() ? -deskDepth(S.book) * rv.H / pageHigh(S.book) - zb : 0) * kk;
-  let st = cam.u > 0 && shelf?.grp.parent ? shelf.camera() : null;
+  let st = cam.u > 0 && shelf?.grp.parent ? coming?.pose || shelf.camera() : null;
   if (st && window.__eyeAt) st = window.__eyeAt(st, LU.roomOrg.value);     // (tests: looked at from elsewhere in the room)
   if (!st) {
     _v.makeTranslation(at[0], at[1], 0).multiply(_t.makeRotationX(th)).multiply(_t.makeTranslation(-piv[0], -piv[1], -piv[2])).multiply(rvMatrix(rv, zt));
@@ -4571,6 +4572,8 @@ async function open(from) {
   const g = spread(); if (!g) { await done(); return; }
   const p = S.units[S.ui][0];
   const run = cur = { skip: false };
+  const enter = !from && !mounted && doorStill() && await doorReady;   // (the page just opened: one stands before the study's door)
+  if (cur !== run) return;
   holdModel(8);
   // (everything ready before the book is brought: its pictures, decoded and on the card; it does
   // not come blank and get its pages after)
@@ -4592,11 +4595,16 @@ async function open(from) {
     if (!m.parent) R.scene.add(m);
     sizeTo(); attachShelf(); present(S.book.id); starsPlace(0);
   }
-  if (!(await mount(run))) { await done(); return; }
+  if (!(await mount(run, enter ? 0 : 140))) { await done(); return; }
   if (shelf) { attachShelf(); present(S.book.id); frame(); }
   stg(run, 'pics');
   EYE.x = g.X; EYE.y = innerHeight * .6;
   cam.u = 0; cam.p = 0;
+  if (enter && shelf) {
+    const sc = await comeIn(run, g, p, pics);
+    if (cur !== run) return;
+    if (sc) { await laid(sc, run, light()); window.showBar?.(2500); return; }   // (the bar shown once, so that it can be found)
+  }
   // the camera off the table (when it is not already: the book put away a moment ago)
   const rise = cam.zoom < ZOOM - .01 ? tween(700, (t) => { const e = inout(t); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, t); }, run) : null;
   // the pictures of this spread, waited for as long as they take (the table empty meanwhile): the
@@ -4635,6 +4643,71 @@ async function open(from) {
       rz: 4 * (1 - e), rx: -7 * (1 - smooth(.35, .9, t)) });
   }, run);
   await laid(sc, run, L);
+}
+// ------------------------------------------------------------------ in at the door
+// The page opened: one stands in the passage before the study's door, shut (index.html has its picture up before any of this is
+// read), and all of the study is got ready behind it: every case, what stands about, the light traced through it, the book on the
+// desk, each drawn once unseen, so that nothing of it is made while one moves. Then the door is pushed open, and one walks in, across
+// the room and up to the desk, and bends over the book. The scene of the book lying shut there, or null: its pictures not had
+// (the opening as without a door goes on from there)
+let coming = null;                                   // ({ pose, k }: where one is on the way in; k 0 before the door .. 1, the eye's own effects)
+async function comeIn(run, g, p, pics) {
+  stg(run, 'door');
+  const within = (q, ms) => Promise.race([q, new Promise((r) => setTimeout(r, ms))]).catch((e) => console.warn('door', e));
+  const [got] = await Promise.all([pics, within(shelf.fillAll(), 9000), within(irrGot, 4000)]);
+  if (cur !== run) return null;
+  const sc_ = fits(g, got) ? await sceneSoon(g, got, p, run) : null;
+  if (cur !== run) return null;
+  if (!sc_) { doorGone(); return null; }
+  const sc = sceneIn(sc_), room = shelf.chamber, S_ = worldMm();
+  setPhi(sc, Math.PI, light()); markMove(sc, 0); setPlace(sc);
+  starsPlace(0);
+  const door = makeDoor({ mm: shelf.mm, S: S_, back: room.back, foot: ROOM.floor });
+  const from = door.pose(innerHeight, innerWidth), to = shelf.deskPose();
+  room.behind.visible = false;
+  R.scene.add(door.grp);
+  const mix = (a, b, t) => a + (b - a) * t;
+  // (w: how far one has walked; b: how far bent over the book)
+  const at = (w, b) => {
+    // (straight in at the door, then to the chair's side; the lens as wide as the room's by the time one is through)
+    const y = mix(from.eye.y, to.eye.y, w), e = smooth(.12, 1, w);
+    coming.pose = { eye: new THREE.Vector3(mix(from.eye.x, to.eye.x, e), y, mix(from.eye.z, to.eye.z, e)), h: 0,
+      c: [mix(from.c[0], to.c[0], e), mix(from.c[1], to.c[1], e)], f: Math.exp(mix(Math.log(from.f), Math.log(to.f), e)) };
+    coming.k = smooth(.04, .5, w);
+    cam.u = 1 - b; cam.zoom = ZOOM; cam.k = 0;
+  };
+  const glow = roomLight(phase(performance.now())).map((v) => v * .55);
+  coming = { pose: from, k: 0 };
+  try {
+    // (once each from the way's own places, under the page's picture of the door: all of it on the card, its shaders made)
+    door.open(1, 1, glow);
+    for (const [w, b] of [[.3, 0], [.75, 0], [1, .5], [1, 1]]) { at(w, b); shelf.step(performance.now()); frame(); await new Promise((r) => requestAnimationFrame(r)); if (cur !== run) return null; }
+    door.open(0, 0, glow); at(0, 0); frame();
+    doorQuiet();
+    await new Promise((r) => setTimeout(r, 240));      // (the light under it steady again)
+    if (cur !== run) return null;
+    frame();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    doorGone(180, true);                             // (as sharp as the page has it, passing into as sharp as the card has it)
+    if (cur !== run) return null;
+    stg(run, 'enter');
+    holdModel(9);                                      // (nothing read ahead while one walks)
+    const MS = 4300;
+    // (the right leaf first, the left after it, each swung freely once pushed; one sets off as they part)
+    const swing = (t) => { const x = clamp01(t); return x < .22 ? 1.9 * x * x : 1 - (1 - 1.9 * .0484) * Math.pow(1 - (x - .22) / .78, 2.6); };
+    await tween(MS, (t) => {
+      const ms = t * MS;
+      door.open(swing(ms / 1500), swing((ms - 130) / 1560), glow);
+      at(inout(clamp01((ms - 420) / 3150)), inout(clamp01((ms - 2650) / 1650)));
+      if (door.grp.parent && ms > 420 + 3150 * .75) door.grp.removeFromParent();
+    }, run);
+    if (cur !== run) return null;
+    cam.u = 0;
+  } finally {
+    coming = null; room.behind.visible = true; door.dispose(); doorGone(); doorIn();
+    if (cur === run) frame();
+  }
+  return sc;
 }
 // the scene made for a spread, everything of it on the card before it is shown
 function sceneFor(g, pics, p) {
@@ -4732,6 +4805,7 @@ async function ensureShelf(slide = true, deskList = null) {
   }
   return got;
 }
+let irrGot = null;
 async function ensureShelfNow(slide, deskList) {
   let lib = null, shelvesCfg = null;
   try { [lib, shelvesCfg] = await Promise.all([library(), fetchShelves()]); } catch (e) { console.warn('shelf: library', e); }
@@ -4762,7 +4836,7 @@ async function ensureShelfNow(slide, deskList) {
     });
   }
   if (deskList) next.setDesk(deskList);
-  loadIrradiance(irrKey(next, ROOM)).then((ok) => { if (ok && mounted && R) frame(); });   // (the bake of another room: the analytic light)
+  irrGot = loadIrradiance(irrKey(next, ROOM)).then((ok) => { if (ok && mounted && R) frame(); });   // (the bake of another room: the analytic light)
   const old = shelf;
   // (made again — another book begun, the lamp raised — the crystals stay where they lie, in the
   // study as when reading: a new one stands them far off at the mat's left)
@@ -6170,7 +6244,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797968433')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797971955')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

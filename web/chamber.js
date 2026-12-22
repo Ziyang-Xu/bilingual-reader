@@ -16,19 +16,19 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797968433';
-import { pbrCanvas } from './pbr.js?v=1797968433';
-import { roseFace } from './mounts.js?v=1797968433';
-import { furnish } from './furnish.js?v=1797968433';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797968433';
-import { makeOutdoor, crown } from './outdoor.js?v=1797968433';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797968433';
-import { along, windowLight } from './daytime.js?v=1797968433';
-import { loadGLB } from './glb.js?v=1797968433';
-import { makeCrest } from './crest.js?v=1797968433';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797968433';
-import { makeFlame, flicker } from './flame.js?v=1797968433';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797968433';
+import { ROOM_GLSL } from './room.js?v=1797971955';
+import { pbrCanvas } from './pbr.js?v=1797971955';
+import { roseFace } from './mounts.js?v=1797971955';
+import { furnish } from './furnish.js?v=1797971955';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797971955';
+import { makeOutdoor, crown } from './outdoor.js?v=1797971955';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797971955';
+import { along, windowLight } from './daytime.js?v=1797971955';
+import { loadGLB } from './glb.js?v=1797971955';
+import { makeCrest } from './crest.js?v=1797971955';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797971955';
+import { makeFlame, flicker } from './flame.js?v=1797971955';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797971955';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -342,7 +342,10 @@ export function makeChamber(kit) {
   const y0 = -Hv / 2;
   const toW = new THREE.Matrix4().makeTranslation(Wv / 2, y0, tableZ).scale(new THREE.Vector3(S, S, S));   // (mm -> world)
   const W = (X, Y, Z) => new THREE.Vector3(X, Y, Z).applyMatrix4(toW);
-  const add = (geo, m, order = 0, matrix = toW, parent = grp) => {
+  // (behind: the wall behind one, taken away while one comes in through it, door.js)
+  const behind = new THREE.Group(); grp.add(behind);
+  let into = grp;
+  const add = (geo, m, order = 0, matrix = toW, parent = into) => {
     const o = new THREE.Mesh(geo, m); o.frustumCulled = m.vertexShader === VS || m.vertexShader === VS_UV; o.renderOrder = order;
     o.matrixAutoUpdate = false; o.matrix.copy(matrix); o.matrixWorldNeedsUpdate = true;
     parent.add(o); return o;
@@ -443,7 +446,7 @@ export function makeChamber(kit) {
       }
     }
     // (the skirting run round)
-    if (around) put(M.skirt, moulding([[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb], [Xl, Yb]], skirt, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], Zf + h], { uvL: 1000 }));
+    if (around) put(M.skirt, moulding([[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb]], skirt, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], Zf + h], { uvL: 1000 }));
     for (const [path, pr] of skirts) put(M.skirt, moulding(path, pr, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h], { closed: true, uvL: 1000 }));
     for (const [m, list] of bins) add(joined(list), m, -14);
     return pulls;
@@ -514,12 +517,15 @@ export function makeChamber(kit) {
   for (const X of [Xl, Xr]) {
     upper([X, Yb], [X, Yw], RAIL, uy, -15);
   }
-  upper([Xl, Yb], [Xr, Yb], RAIL, ux, -15);
   // the wainscot under the chair rail, joined as a joiner makes it (wainscot, below)
   wainscot([
     [[Xl, Yw], [win.x0, Yw], RAIL, [90, 46]], [[win.x0, Yw], [win.x1, Yw], win.z0 - 20, [46, 46]], [[win.x1, Yw], [Xr, Yw], RAIL, [46, 90]],
-    [[Xl, Yb], [Xl, Yw], RAIL, [90, 90]], [[Xr, Yw], [Xr, Yb], RAIL, [90, 90]], [[Xr, Yb], [Xl, Yb], RAIL, [90, 90]],
+    [[Xl, Yb], [Xl, Yw], RAIL, [90, 90]], [[Xr, Yw], [Xr, Yb], RAIL, [90, 90]],
   ]);
+  into = behind;
+  upper([Xl, Yb], [Xr, Yb], RAIL, ux, -15);
+  wainscot([[[Xr, Yb], [Xl, Yb], RAIL, [90, 90]]], { around: false });
+  into = grp;
   // (the chair rail run round, moulded — continuous along the entire left map wall)
   const rail = profile([0, RAIL - 28], [10, RAIL - 24], 0, bead([10, RAIL - 24], [10, RAIL - 8], 6), 0, [4, RAIL - 6], [6, RAIL], [0, RAIL + 2]);
   const railRun = (pts) => add(moulding(pts, rail, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), mahog, -13);
@@ -1120,7 +1126,7 @@ export function makeChamber(kit) {
   const _ray = new THREE.Ray(), _hit = new THREE.Vector3();
   return {
     grp,
-    furnish: things.load, hang: things.hang, back: Yb,
+    furnish: things.load, hang: things.hang, back: Yb, behind,
     // swap the left-wall world map texture whenever historical year / annotations update (§7.3)
     setMapTexture(tex) {
       if (mapMat && tex) { mapMat.uniforms.map.value = tex; mapMat.needsUpdate = true; }

@@ -465,8 +465,8 @@ export function makePost() {
       let moved = false;
       for (let i = 0; i < 16; i++) if (Math.abs(VP.elements[i] - was.VP.elements[i]) > 1e-7) { moved = true; break; }
       // (a part drawn again goes where the last whole picture is, which it leaves as it is for the rest)
-      const dr = !at && o.low && moved && seen && px >= 1.5 ? drift(VP, was, innerWidthHeight) : 0, low = dr > FAST;
-      const edge = !at && moved && dr > FAST / 4 && dr < FAST * 4;
+      const dr = !at && o.low && moved && seen && px >= 1.5 ? drift(VP, was, innerWidthHeight) : 0, slow = o.low === 2 ? 1 : FAST, low = dr > slow;   // (2: walked in at the door, the whole room new to the eye)
+      const edge = !at && moved && dr > slow / 4 && dr < slow * 4;
       if (!o.low) { fade = 0; wasLow = false; }                 // (the desk behind the pages: drawn whole, never mixed with a picture of the flights)
       else if (!at) { if (seen && low !== wasLow) fade = FADE; wasLow = low; }
       const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && !o.astir && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;

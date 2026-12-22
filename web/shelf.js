@@ -14,21 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1797968433';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797968433';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797971955';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797971955';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797968433';
-import { deskProps } from './props.js?v=1797968433';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797968433';
-import { makeChamber, ROOM } from './chamber.js?v=1797968433';
-import { flicker } from './flame.js?v=1797968433';
-import { makeCrystals } from './crystal.js?v=1797968433';
-import { pbrCanvas } from './pbr.js?v=1797968433';
-import { make3DNoteStack } from './notepaper.js?v=1797968433';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797968433';
-import { noteCovers } from './binding.js?v=1797968433';
-import { makeParrot } from './parrot.js?v=1797968433';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797968433';
+import { LEATHER } from './room.js?v=1797971955';
+import { deskProps } from './props.js?v=1797971955';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797971955';
+import { makeChamber, ROOM } from './chamber.js?v=1797971955';
+import { flicker } from './flame.js?v=1797971955';
+import { makeCrystals } from './crystal.js?v=1797971955';
+import { pbrCanvas } from './pbr.js?v=1797971955';
+import { make3DNoteStack } from './notepaper.js?v=1797971955';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797971955';
+import { noteCovers } from './binding.js?v=1797971955';
+import { makeParrot } from './parrot.js?v=1797971955';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797971955';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -2274,6 +2274,15 @@ export function makeShelf(kit, es, win) {
     filled();
     setTimeout(() => { if (!dead) neighboursSoon(); }, 2400);   // (the cases further on, once the camera has risen: seen beside the next one gone to)
   }
+  // all of it, every case and what stands about the room: seen from the door as one comes in (a case at a time, the page not held longer)
+  async function fillAll() {
+    for (let k = 0; k < cases.length && !dead; k++) {
+      const made = stock(k, 0); if (made.length) kit.prime?.(made);
+      await new Promise((r) => setTimeout(r));
+    }
+    if (dead) return;
+    filled(); await chamber.furnish();
+  }
   const primes = [];                                     // (made in the background, still to be put on the card)
   function fillStep() {
     if (dead || (!unfilled && !primes.length)) return;
@@ -2327,7 +2336,7 @@ export function makeShelf(kit, es, win) {
     worldOf,
     // the cases and the room shown, or only the desk (the camera down over it: nothing of them in sight)
     // (priming: shown only for their shaders and pictures to be made ready, nothing seen: the books are not waited for)
-    showCase(on, priming = false) { if (on && !priming) fill(); caseG.visible = on; chamber.grp.visible = on; },
+    fillAll, showCase(on, priming = false) { if (on && !priming) fill(); caseG.visible = on; chamber.grp.visible = on; },
     fill, filled: () => !unfilled && !primes.length,   // (filled: for tests)
     deskLayout, setDesk, slide, standIn, deskStamp: () => deskStamp, unstand(it) { unstand(it); deskShade(); }, unstandAll() { items.forEach(unstand); deskShade(); },
     midX, way, poseOf, matrixOf,

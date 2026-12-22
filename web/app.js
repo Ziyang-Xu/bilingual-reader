@@ -1128,7 +1128,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1797968433';
+    el.src = 'pagecurl.js?v=1797971955';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -3145,4 +3145,4 @@ window.baseRect = baseRect;
 window.faceFits = () => ({ pages: S.units[S.ui], ui: S.ui, k: S.k, lens: S.placed.map((q) => q.el.textContent.length).join(','),
   fit: S.placed.map((q) => [q.el.style.cssText, q.el.className]) });
 
-init().then(() => { window.faceReady = true; });
+init().then(() => { window.faceReady = true; }).finally(() => window.doorGone?.());

@@ -159,6 +159,7 @@ for k in parts:
         med = float(np.median(nb))
         bx = r.get('box'); WW, HH = float(os.environ.get('W', 1500)), float(os.environ.get('H', 950))
         if bx and (bx[1] > HH or bx[3] < 0 or bx[0] > WW or bx[2] < 0): continue   # (off the window: unseen)
+        if r.get('st') == 'door': continue              # (got ready behind the shut door: unseen)
         if v > 8 and v > 4 * max(med, 1.5) and not skipped(r['t']):
             fail(f'{k} 在一帧里跳了 {v:.1f} px（前后帧中位 {med:.1f} px），阶段 {r.get("st")}，{when(r["t"])}')
         elif raw > 60 and dt and dt > 50 and not skipped(r['t']):
@@ -446,6 +447,7 @@ for j, e in enumerate(evs):
     t1 = evs[j + 1]['t'] if j + 1 < len(evs) else e['t']
     play.append((e['ev'], e['t'], t1))
 for name, t0, t1 in play:
+    if name == 'door': continue                          # (the door shut while all is got ready: still on purpose)
     idx = [i for i in range(len(ts)) if t0 <= ts[i] < t1]
     still = 0; s0 = None
     for i in idx[1:]:

@@ -1572,3 +1572,12 @@ body.shelf #cloudLine { bottom: 64px; }                         /* (over the stu
 #cloudLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #cloudLine button { flex: none; height: 26px; padding: 0 12px; font-size: 13px; }
 @keyframes cloud-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+/* the study's door as the page opens (door.js): the room's light under it, breathing while the study is got ready */
+body.at-door #bar { opacity: 0; pointer-events: none; }
+#door { transition: opacity .42s ease; }
+#door.gone { opacity: 0; pointer-events: none; }
+#door::after { content: ''; position: absolute; left: 50%; top: 90.9%; width: 42.4vh; height: 1.1vh; transform: translate(-50%, -62%); opacity: 0; transition: opacity .22s;
+  background: radial-gradient(50% 50% at 50% 60%, rgba(255, 196, 120, .95), rgba(255, 164, 80, .38) 55%, transparent 100%); mix-blend-mode: screen; animation: under-door 2.8s ease-in-out .7s infinite; }
+#door.ready::after { animation: none; }
+@keyframes under-door { 0%, 100% { opacity: 0; } 50% { opacity: .62; } }
