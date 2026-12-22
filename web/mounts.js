@@ -1,15 +1,20 @@
 // The lock plates of the cases' cupboards: a Rococo keyhole escutcheon of gilt bronze, 18th century (Metropolitan Museum of
-// Art 07.225.510.373a), from its photograph (tools/study_assets/build_ironwork.py). Without its files, null: brass knobs.
+// Art 07.225.510.373a), and the ceiling's rose, plaster, from a house of Boston, each from its photograph
+// (tools/study_assets/build_ironwork.py). Without their files, null: brass knobs, a plain turned rose.
 import * as THREE from './vendor/three.module.js';
 
-let plate = null;
-export const mountsReady = (async () => {
+let plate = null, rose = null;
+const pic = async (n) => { const r = await fetch(n); if (!r.ok) throw new Error(n); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none' }); };
+const plateGot = (async () => {
   try {
-    const at = 'assets/iron/escutcheon', pic = async (n) => { const r = await fetch(n); if (!r.ok) throw new Error(n); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none' }); };
+    const at = 'assets/iron/escutcheon';
     const [shape, face, shadow] = await Promise.all([fetch(at + '.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error('escutcheon.json')))), pic(at + '.png'), pic(at + '_shadow.png')]);
     plate = { ...shape, face, shadow };
   } catch (e) { console.warn('mounts', e.message); }
 })();
+const roseGot = pic('assets/iron/rose.jpg').then((b) => { rose = b; }, (e) => console.warn('mounts', e.message));
+export const mountsReady = Promise.all([plateGot, roseGot]);
+export const roseFace = () => rose;                      // (its picture: to a tenth beyond its ring, lit from its left)
 export const lockPlate = () => plate;
 
 // w wide (mm), its middle at (x, z), its back on the plane y (it stands out of it, toward -y): { face, shadow } geometries

@@ -7,6 +7,9 @@
   the lock plate  a Rococo keyhole escutcheon, gilt bronze, 18th century (Metropolitan Museum of Art 07.225.510.373a;
                 public domain): off its ground, its keyhole dark, its shadow, and how it swells from the wood
                 -> web/assets/iron/escutcheon.png, escutcheon_shadow.png, escutcheon.json
+  the rose      a plaster ceiling rose, scrolled acanthus in a ring of sprays (40 Beacon Street, Boston; photograph by
+                Frank Cousins, Digital Commonwealth, public domain): its light evened, in the ceiling's own colour
+                -> web/assets/iron/rose.jpg
   the picture   Bernardo Bellotto, Vienna seen from the Belvedere, 1758-61 (Kunsthistorisches Museum, Vienna; public domain)
                 -> web/assets/paintings/bellotto.jpg
 
@@ -19,7 +22,8 @@ from scipy import ndimage as nd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, '../../web/assets')
-SRC = {'escutcheon.jpg': 'https://images.metmuseum.org/CRDImages/es/original/DP278507.jpg',
+SRC = {'rose.jpg': 'https://upload.wikimedia.org/wikipedia/commons/1/19/' + urllib.parse.quote('Boston,_40_Beacon_Street,_interior_detail,_ceiling_medallion,_front_parlor,_second_floor,_Daniel_P._Parker_house,_by_Frank_Cousins,_c._1865-1914,_from_the_Digital_Commonwealth_-_commonwealth_2b88s128j.jpg'),
+       'escutcheon.jpg': 'https://images.metmuseum.org/CRDImages/es/original/DP278507.jpg',
        'balcony.jpg': 'https://commons.wikimedia.org/wiki/Special:FilePath/' + urllib.parse.quote('Balcony Grille (France), ca. 1700 (CH 18159287).jpg'),
        'bellotto.jpg': 'https://commons.wikimedia.org/wiki/Special:FilePath/' + urllib.parse.quote(
            'Bernardo Bellotto, called Canaletto - Vienna Viewed from the Belvedere Palace - Google Art Project.jpg') + '?width=1920'}
@@ -135,6 +139,32 @@ def escutcheon(d):
     g = nd.map_coordinates(z, np.meshgrid(np.linspace(0, H - 1, NY + 1), np.linspace(0, W - 1, NX + 1), indexing='ij'), order=1)
     json.dump({'nx': NX, 'ny': NY, 'ratio': round(W / H, 4), 'pad': round(pad / W, 4), 'z': [round(float(v) / W, 4) for v in g.ravel()]}, open(os.path.join(out, 'escutcheon.json'), 'w'))
 
+def rose(d):
+    k = 5050 / 1600
+    cx, cy, rx, ry = 665 * k, 834 * k, 528 * k, 533 * k      # (its outer ring, in the photograph)
+    a = np.asarray(Image.open(os.path.join(d, 'rose.jpg')).convert('L'), float)
+    N, M = 1280, 1.1                                       # (to a tenth beyond its ring)
+    q = (np.arange(N) + .5) / N * 2 - 1
+    X, Y = np.meshgrid(q * M, q * M)
+    a = nd.map_coordinates(nd.gaussian_filter(a, 1.0), [cy + Y * ry, cx + X * rx], order=1, mode='nearest')
+    a = (a / 255) ** 1.25                                  # (the plate's tones, toward light)
+    # the bare plaster's brightness over it, a smooth field: fitted again and again to what is neither lit relief nor shade
+    T = np.stack([X ** i * Y ** j for i in range(6) for j in range(6 - i)], -1)[::4, ::4].reshape(-1, 21)
+    b = nd.gaussian_filter(a, 3)[::4, ::4].ravel(); flat = nd.generic_gradient_magnitude(nd.gaussian_filter(a, 3), nd.sobel)[::4, ::4].ravel()
+    ok = flat < np.percentile(flat, 45)
+    for _ in range(10):
+        c = np.linalg.lstsq(T[ok], b[ok], rcond=None)[0]; e = b / (T @ c) - 1
+        ok = (np.abs(e) < .06) & (flat < np.percentile(flat, 60))
+    field = np.stack([X ** i * Y ** j for i in range(6) for j in range(6 - i)], -1) @ c
+    r = np.clip(a / field, .12, 1.32)
+    r = np.where(r < 1, 1 - (1 - r) * .72, r)                # (its shade filled, as in a lighter room)
+    R = np.hypot(X, Y)
+    r = 1 + (r - 1) * np.clip((1.085 - R) / .05, 0, 1)       # (gone into the ceiling at its edge)
+    r = 1 + (r - 1) * np.clip((R - .085) / .03, 0, 1)        # (and the gas fitting of its middle out: the chandelier hangs there)
+    print('ROSE field', field.min().round(2), field.max().round(2), 'bare', ok.mean().round(2))
+    im = np.array([172, 160, 136]) * r[..., None]
+    Image.fromarray(np.clip(im, 0, 255).astype(np.uint8)).save(os.path.join(ASSETS, 'iron/rose.jpg'), quality=90)   # (lit from its left)
+
 def picture(d):
     im = Image.open(os.path.join(d, 'bellotto.jpg')).convert('RGB')
     w, h = im.size
@@ -146,4 +176,4 @@ def picture(d):
 
 if __name__ == '__main__':
     d = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '../../cache/ironwork')
-    fetch(d); balcony(d); escutcheon(d); picture(d)
+    fetch(d); balcony(d); escutcheon(d); rose(d); picture(d)

@@ -16,18 +16,19 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797957389';
-import { pbrCanvas } from './pbr.js?v=1797957389';
-import { furnish } from './furnish.js?v=1797957389';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797957389';
-import { makeOutdoor, crown } from './outdoor.js?v=1797957389';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797957389';
-import { along, windowLight } from './daytime.js?v=1797957389';
-import { loadGLB } from './glb.js?v=1797957389';
-import { makeCrest } from './crest.js?v=1797957389';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797957389';
-import { makeFlame, flicker } from './flame.js?v=1797957389';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797957389';
+import { ROOM_GLSL } from './room.js?v=1797957780';
+import { pbrCanvas } from './pbr.js?v=1797957780';
+import { roseFace } from './mounts.js?v=1797957780';
+import { furnish } from './furnish.js?v=1797957780';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797957780';
+import { makeOutdoor, crown } from './outdoor.js?v=1797957780';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797957780';
+import { along, windowLight } from './daytime.js?v=1797957780';
+import { loadGLB } from './glb.js?v=1797957780';
+import { makeCrest } from './crest.js?v=1797957780';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797957780';
+import { makeFlame, flicker } from './flame.js?v=1797957780';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797957780';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -580,8 +581,17 @@ export function makeChamber(kit) {
   // chandelier hangs, furnish.js)
   {
     const rib = profile([0, Zc], [0, Zc - 9], 0, bead([4, Zc - 9], [14, Zc - 9], 0), ogee([14, Zc - 9], [22, Zc - 20]), 0, [40, Zc - 22], 0, ogee([40, Zc - 20], [50, Zc - 9]), 0, [62, Zc - 8], [62, Zc]);
-    const xa = Xl + 330, xb = Xr - 330, ya = Yb + 330, yb = Yw - 330, len = (yb - ya - 2 * 170) / 3, list = [];
-    for (let i = 0; i < 3; i++) { const y = ya + i * (len + 170); list.push([moulding([[xa, y], [xa, y + len], [xb, y + len], [xb, y]], rib, (x, q, o, h, m) => [x + o * m[0], q + o * m[1], h], { closed: true })]); }
+    const xa = Xl + 330, xb = Xr - 330, ya = Yb + 330, yb = Yw - 330, mid = 740, list = [];
+    // (the middle one about the rose, 170 between it and those before and behind)
+    for (const [y, len] of [[ya, ROSE[1] - mid - 170 - ya], [ROSE[1] - mid, 2 * mid], [ROSE[1] + mid + 170, yb - ROSE[1] - mid - 170]]) list.push([moulding([[xa, y], [xa, y + len], [xb, y + len], [xb, y]], rib, (x, q, o, h, m) => [x + o * m[0], q + o * m[1], h], { closed: true })]);
+    const face = roseFace();
+    if (face) {
+      // (as one sees it, looking up with the window before one: its head toward one, its light from above on the left —
+      // lit from below it looked cut into the ceiling)
+      const r = 390, z = Zc - 2, at = (u, v) => { const c = Math.SQRT1_2, x = (u * c - v * c) * r, y = (u * c + v * c) * r; return [ROSE[0] + x, ROSE[1] + y, z]; };
+      const t = once('roseFace', () => { const p = T(face); p.anisotropy = 8; return p; }), k = 1.1;
+      add(quad([at(-k, -k), at(k, -k), at(k, k), at(-k, k)], [[0, 0], [1, 0], [1, 1], [0, 1]]), surf(t, { tint: [.6, .6, .6] }), -13);
+    } else {
     const rose = new THREE.LatheGeometry([[300, 0], [296, 7], [286, 11], [276, 8], [270, 3], [214, 3], [208, 10], [196, 14], [184, 10], [180, 4], [92, 4], [86, 14], [70, 20], [50, 22], [0, 24]].map(([a, h]) => new THREE.Vector2(a, h)), 64);
     list.push([rose.rotateX(-Math.PI / 2).translate(ROSE[0], ROSE[1], Zc)]);
     // (its leaves: twelve, broad, raised from the inner ring to the outer)
@@ -590,6 +600,7 @@ export function makeChamber(kit) {
       leafG.grid(6, 10, (u, v) => { const t = v / 10, s = u / 3 - 1, w = 23 * Math.sin(Math.PI * Math.min(1, .12 + t * .88)) + 1, rr = 96 + t * 84, a = i / 12 * Math.PI * 2, h = 5 + 13 * Math.sin(Math.PI * t) * (1 - s * s) + 4 * (1 - Math.min(1, Math.abs(s) * 5));
         return [[ROSE[0] + Math.cos(a) * rr - Math.sin(a) * s * w, ROSE[1] + Math.sin(a) * rr + Math.cos(a) * s * w, Zc - h], [s, t]]; });
       list.push([leafG.geo()]);
+    }
     }
     add(joined(list), plaster, -13);
   }

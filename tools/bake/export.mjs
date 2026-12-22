@@ -91,6 +91,10 @@ async function pageExport() {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = d[0] - a[0], wy = d[1] - a[1], wz = d[2] - a[2];
       const cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
       if (cx * cx + cy * cy + cz * cz < 1e-6) continue;
+      // (the rose's picture, 2 mm under the ceiling: the probes in the ceiling's plane were shut in behind it, in the dark)
+      if (Math.min(a[2], b[2], d[2]) > ROOM.ceil - 2.5 && Math.max(a[2], b[2], d[2]) < ROOM.ceil - .5) continue;
+      // (the chandelier's cup and chain under the ceiling: smaller than the probes' cells, it made a great dark smear of its little shadow)
+      if (Math.min(a[2], b[2], d[2]) > ROOM.ceil - 420 && Math.max(a[2], b[2], d[2]) < ROOM.ceil - 2.5 && Math.hypot(a[0] - ROSE[0], a[1] - ROSE[1]) < 90) continue;
       tris.push(...a, ...b, ...d); c++;
     }
     if (c) { table.push([first, c, al[0], al[1], al[2], tag]); stats[tag] = (stats[tag] || 0) + c; }
@@ -116,7 +120,7 @@ async function pageExport() {
   // --- the lamps over the cases: the glow bars (a PlaneGeometry 250 x 30, the only ones)
   const lamps = [];
   caseG.traverse((m) => {
-    if (!m.isMesh || m.geometry.type !== 'PlaneGeometry' || !m.material.uniforms?.k) return;
+    if (!m.isMesh || m.geometry.type !== 'PlaneGeometry' || !m.material.uniforms?.k || m.geometry.attributes.position.count !== 4 || m.material.uniforms.map) return;   // (not the lock plates, planes too)
     m.updateWorldMatrix(true, false);
     const p = m.geometry.attributes.position, q = [];
     for (let i = 0; i < 4; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); q.push(toMM(v.x, v.y, v.z)); }
