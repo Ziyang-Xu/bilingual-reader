@@ -16,19 +16,19 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797958860';
-import { pbrCanvas } from './pbr.js?v=1797958860';
-import { roseFace } from './mounts.js?v=1797958860';
-import { furnish } from './furnish.js?v=1797958860';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797958860';
-import { makeOutdoor, crown } from './outdoor.js?v=1797958860';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797958860';
-import { along, windowLight } from './daytime.js?v=1797958860';
-import { loadGLB } from './glb.js?v=1797958860';
-import { makeCrest } from './crest.js?v=1797958860';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797958860';
-import { makeFlame, flicker } from './flame.js?v=1797958860';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797958860';
+import { ROOM_GLSL } from './room.js?v=1797960071';
+import { pbrCanvas } from './pbr.js?v=1797960071';
+import { roseFace } from './mounts.js?v=1797960071';
+import { furnish } from './furnish.js?v=1797960071';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797960071';
+import { makeOutdoor, crown } from './outdoor.js?v=1797960071';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797960071';
+import { along, windowLight } from './daytime.js?v=1797960071';
+import { loadGLB } from './glb.js?v=1797960071';
+import { makeCrest } from './crest.js?v=1797960071';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797960071';
+import { makeFlame, flicker } from './flame.js?v=1797960071';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797960071';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;

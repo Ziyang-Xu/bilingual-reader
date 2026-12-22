@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1797958860';
+import { IRR_GLSL } from './irradiance.js?v=1797960071';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}
@@ -58,7 +58,7 @@ float niche(vec3 mm) { return 1.0 - 0.8 * smoothstep(winY + 2.0, winY + 60.0, mm
 vec3 irrRel(vec3 wp, vec3 n) {
   vec3 mm = irrMm(wp), nn = normalize(n), uvw = irrAt(mm, nn);
   float f = irrEval(texture(irrT5, uvw), nn);
-  vec3 c = vec3(1.1, 1.05, 0.98) * pow(max(f, 0.0), 0.48);
+  vec3 c = vec3(1.1, 1.05, 0.98) * pow(max(f, 0.05), 0.48);   // (never none: a probe shut in behind the clock left a black smear on the plaster)
   c *= mix(vec3(0.42, 0.33, 0.25), vec3(1.0), niche(mm));   // (and of the room's own light, only what the walnut opposite throws back)
   if (envSky.r + envSky.g + envSky.b > 0.004) c += envSky / max(studyTint, vec3(0.1)) * 7.0 * irrSky(mm, nn) * (1.0 - 0.8 * min(1.0, studyNight.x) * smoothstep(winY - 60.0, winY + 20.0, mm.y));   // (a night sky hardly tints the reveal beside candles)
   return c * (1.0 + irrEye);                               // (standing at the cases, the eye taken to their dimness)
