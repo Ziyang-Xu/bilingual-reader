@@ -20,23 +20,23 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797960071';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797960071';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797960071';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797960071';
-import { viewReady } from './outdoor.js?v=1797960071';
-import { mountsReady } from './mounts.js?v=1797960071';
-import { galleryReady } from './chamber.js?v=1797960071';
-import { ROOM, MAP_ON } from './chamber.js?v=1797960071';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797960071';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797960071';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797960071';
-import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797960071';
+import { deskLamp } from './desklamp.js?v=1797963752';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797963752';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797963752';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797963752';
+import { viewReady } from './outdoor.js?v=1797963752';
+import { mountsReady } from './mounts.js?v=1797963752';
+import { galleryReady } from './chamber.js?v=1797963752';
+import { ROOM, MAP_ON } from './chamber.js?v=1797963752';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797963752';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797963752';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797963752';
+import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797963752';
 await Promise.race([bindingReady, new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797960071';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797960071';
-import { deskWatch } from './deskwatch.js?v=1797960071';
-import { makePost } from './post.js?v=1797960071';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797963752';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797963752';
+import { deskWatch } from './deskwatch.js?v=1797963752';
+import { makePost } from './post.js?v=1797963752';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1152,7 +1152,12 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
   if (relative > 0.5 && roomOff < 0.5) {
     const vec3 blank = vec3(${PAPER.map((v) => (v / 255).toFixed(5)).join(', ')});
     shown = tx.rgb * max(studyTone(blank * shown / max(tx.rgb, vec3(0.002))) / blank, vec3(${DIMMEST.toFixed(3)}));
-  } else shown = studyTone(shown);
+  } else {
+    // (metal keeps its colour as it brightens: toned channel by channel, and its glints laid most on the channels with
+    // room left, gilding under a candle turned from gold to a pale green)
+    float most = max(shown.r, max(shown.g, shown.b));
+    shown = mix(studyTone(shown), shown * (studyTone(vec3(most)).r / max(most, 1e-3)), 0.5 * metal);
+  }
   // (plain: a slide as the reader shows it, the room's light not on it there: 1 square over it, 0 risen)
   if (plain > 0.0) shown = mix(shown, tx.rgb, plain);
   // (lift: polished metal by a lit wall mirrors it from underneath, warm while the candles burn,
@@ -1170,7 +1175,7 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
     vec3 add = polish(wp, nn, mix(f0, min(base * 1.35, vec3(1.0)), m), mix(rr, 0.3, gold)) * gloss * shade_ * shade_ * away;
     c.rgb *= 1.0 - 0.4 * m * away;
     // (glass: what it mirrors added to what shows through it)
-    c.rgb += min(add * expo, vec3(1.0)) * (glassy > 0.5 ? vec3(1.0) : max(vec3(c.a) - c.rgb, vec3(0.0)));
+    c.rgb += min(add * expo, vec3(1.0)) * (glassy > 0.5 ? vec3(1.0) : max(vec3(c.a) - mix(c.rgb, vec3(max(c.r, max(c.g, c.b))), 0.5 * m), vec3(0.0)));
   }
   return c;
 }
@@ -1491,6 +1496,13 @@ function renderer() {
   cam.matrixAutoUpdate = false; cam.matrixWorldAutoUpdate = false;
   const scene = new THREE.Scene();
   R = { gl, c, cam, scene, table: null, vig: vignette() };
+  // (by the pixels of what is drawn into: while the view moves fast the scene is a smaller picture (post.js, LOW), and by the window's
+  // size the vignette lay off its middle there, and the light on an open book stepped as the camera came to rest)
+  R.vig.onBeforeRender = (gl) => {
+    if (R.vig.userData.part) return;
+    const t = gl.getRenderTarget(), v = R.vig.material.uniforms.view.value;
+    if (t) v.set(t.width, t.height); else gl.getDrawingBufferSize(v);
+  };
   scene.add(R.vig);
   return R;
 }
@@ -2629,10 +2641,11 @@ function frame(region = null, crop = null) {
   R.vig.visible = lit || cam.u > 1e-3;
   R.vig.material.uniforms.k.value = lit ? VIGNETTE : smooth(0, 1, cam.u);
   const vu = R.vig.material.uniforms;
+  R.vig.userData.part = !!crop;
   if (crop) {
     const d = crop.n / crop.side;
     vu.view.value.set(innerWidth * d, innerHeight * d); vu.off.value.set(crop.x * d, (innerHeight - crop.y - crop.side) * d);
-  } else { R.gl.getDrawingBufferSize(vu.view.value); vu.off.value.set(0, 0); }
+  } else vu.off.value.set(0, 0);                        // (view: the target's own size, as it is drawn: vig.onBeforeRender)
   if (study) pagesLit();
   if (!crop && !region) mirrorDesk(study, u);
   // (the stars' facets at all their sights a pixel as the study's view lies still, half of them while it
@@ -6141,7 +6154,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797960071')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797963752')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

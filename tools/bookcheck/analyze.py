@@ -463,6 +463,10 @@ for name, t0, t1 in play:
 def crop_box(r, pad=20, scale=None):
     x0, y0, x1, y1 = r['box']
     return [x0 - pad, y0 - pad, x1 + pad, y1 + pad]
+def blurred(d, sg):
+    k = np.exp(-.5 * (np.arange(-int(3 * sg + 1), int(3 * sg + 1) + 1) / sg) ** 2); k /= k.sum()
+    for ax in (0, 1): d = np.apply_along_axis(lambda v: np.convolve(v, k, 'same'), ax, d)
+    return d
 hand = []
 for e in evs:
     if e['ev'] != 'unmount': continue
@@ -481,6 +485,11 @@ for e in evs:
     D = np.abs(A[y0:y1, x0:x1] - Bm[y0:y1, x0:x1]).mean(axis=2)
     mean, p99 = float(D.mean()), float(np.percentile(D, 99.5))
     hand.append((when(e['t']), mean, p99, i0, i1))
+    # (what is seen as a jump: the page a pixel off, or its light another; type only gone from soft to sharp as the page takes over is neither, and on a page
+    # full of ruled lines came to a mean of 4. Both pictures softened alike, a shift of one pixel is 19-20 and 1.8-2.7, sharpening alone under 9 and 1.0)
+    sg = 1.5 * (x1 - x0) / 1200
+    S_ = np.abs(blurred(A[y0:y1, x0:x1].mean(axis=2) - Bm[y0:y1, x0:x1].mean(axis=2), sg))
+    smean, s99 = float(S_.mean()), float(np.percentile(S_, 99.5))
     trip = Image.new('RGB', ((x1 - x0) * 3, y1 - y0))
     trip.paste(Image.fromarray(A[y0:y1, x0:x1].astype(np.uint8)), (0, 0))
     trip.paste(Image.fromarray(Bm[y0:y1, x0:x1].astype(np.uint8)), (x1 - x0, 0))
@@ -488,8 +497,8 @@ for e in evs:
     trip.thumbnail((3600, 1400)); trip.save(f'{OUT}/handoff_{len(hand)}.jpg', quality=88)
     # (ONLY=jumps, run.sh's slowed second run: the book opened cold, without the pinch tab's run before it that had its pictures made: the scene's last picture
     # is of the low-resolution stand-ins, the page's the finished ones. The opening is checked in the first run, which is warm: noted here, not failed)
-    (info if JUMPS_ONLY else fail if mean > 3 or p99 > 60 else warn if mean > 1.2 else info)(
-        f'交接（三维画面 → 页面）{when(e["t"])}：平均差 {mean:.2f}，99.5% 分位 {p99:.0f}（帧 {i0} → {i1}，handoff_{len(hand)}.jpg）' + ('——只跑跳页的冷启动，不判定' if JUMPS_ONLY and (mean > 1.2 or p99 > 60) else ''))
+    (info if JUMPS_ONLY else fail if smean > 1.7 or s99 > 14 else warn if smean > 1.2 or mean > 5 else info)(
+        f'交接（三维画面 → 页面）{when(e["t"])}：平均差 {mean:.2f}，99.5% 分位 {p99:.0f}；柔化后 {smean:.2f} / {s99:.0f}（帧 {i0} → {i1}，handoff_{len(hand)}.jpg）' + ('——只跑跳页的冷启动，不判定' if JUMPS_ONLY and (smean > 1.2 or s99 > 14) else ''))
 
 # and the other way: the page's last picture against the scene's first laid over it (a book put
 # away from reading, or the bookcase gone to), before the camera moves

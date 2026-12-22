@@ -7,8 +7,8 @@
 //
 // Coordinates: mm, the case's middle at the origin, z up out of the dial, +y to 12 o'clock; it rests on z = REST.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797960071';
-import { makePbrMat } from './pbr_mat.js?v=1797960071';
+import { loadGLB } from './glb.js?v=1797963752';
+import { makePbrMat } from './pbr_mat.js?v=1797963752';
 
 const K = 19.25 / 31.5;                          // (build_watch.py: the head drawn big, then brought to a wrist's size)
 const G = 1.22;                                  // (and from that to the pocket's: 47 mm across)
@@ -361,11 +361,21 @@ function bakeShadow(parts, turned) {                // (the case a ring of gold:
     }
   }
   levels[1].push(...Array.from({ length: 64 }, (_, i) => [0, i, i + 1].map((k, j) => (j ? [(Math.cos(k / 32 * Math.PI) * 21 - x0 + m) * S, (y1 - Math.sin(k / 32 * Math.PI) * 21 + m) * S] : [(m - x0) * S, (y1 + m) * S]))));
-  const put = (g, tris) => { g.beginPath(); for (const [a, b, c] of tris) { g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.closePath(); } g.fill(); g.lineWidth = 0.8; g.stroke(); };
+  // (sixty triangles a path: all of them in one took a second, a path's cost growing faster than what is in it)
+  const put = (g, tris) => {
+    g.lineWidth = 0.8;
+    for (let i = 0; i < tris.length; i += 60) {
+      g.beginPath();
+      for (const [a, b, c] of tris.slice(i, i + 60)) { g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.closePath(); }
+      g.fill(); g.stroke();
+    }
+  };
   const out = document.createElement('canvas'); out.width = w; out.height = h;
   const o = out.getContext('2d');
-  for (const [tris, blur, alpha] of [[[...levels[0], ...levels[1]], 0.55 * S, 0.5], [[...levels[0], ...levels[1], ...levels[2]], 2.6 * S, 0.42]]) {
-    f.clearRect(0, 0, w, h); f.fillStyle = f.strokeStyle = '#000'; put(f, tris);
+  f.fillStyle = f.strokeStyle = '#000';
+  // (what is near the desk, softened a little; then the case put to it, softened more)
+  for (const [near, blur, alpha] of [[[levels[0], levels[1]], 0.55 * S, 0.5], [[levels[2]], 2.6 * S, 0.42]]) {
+    for (const tris of near) put(f, tris);
     o.filter = `blur(${blur}px)`; o.globalAlpha = alpha; o.drawImage(flat, 0, 0);
   }
   return out;

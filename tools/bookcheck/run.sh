@@ -7,7 +7,7 @@
 #      W, H (window), SLOW (animation slowed n times), JUMP / JUMPB (pages jumped forwards / back),
 #      TTSLOW=n (the true book's page turns slowed n times: a jump's comb of leaves, sampled at real speed, trips the flash test by aliasing),
 #      LAMP=1 (the desk lamp lit: the scene's light and the reader's the same at the handoff),
-#      ONLY=turns (open the first book and turn its pages only), ONLY=jumps (its two jumps only), ONLY=shelf (the bookcase only),
+#      ONLY=turns (open the first book and turn its pages only), ONLY=jumps (its two jumps only), ONLY=shelf (the bookcase only), ONLY=switch (the books switched to only),
 #      BASE=http://127.0.0.1:8766 (a test server; the default), SLOWJUMP=0 (leave out the second run, below)
 # Unless TTSLOW is set, the jumps are played once more at TTSLOW=6 (the true book's turns six times slower: ONLY=jumps, into OUT/jump6, its own
 # report): at real speed the comb of leaves of a jump is sampled too coarsely to tell a flash from the comb coming round (analyze.py), slowed it is not.

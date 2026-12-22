@@ -16,19 +16,19 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797960071';
-import { pbrCanvas } from './pbr.js?v=1797960071';
-import { roseFace } from './mounts.js?v=1797960071';
-import { furnish } from './furnish.js?v=1797960071';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797960071';
-import { makeOutdoor, crown } from './outdoor.js?v=1797960071';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797960071';
-import { along, windowLight } from './daytime.js?v=1797960071';
-import { loadGLB } from './glb.js?v=1797960071';
-import { makeCrest } from './crest.js?v=1797960071';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797960071';
-import { makeFlame, flicker } from './flame.js?v=1797960071';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797960071';
+import { ROOM_GLSL } from './room.js?v=1797963752';
+import { pbrCanvas } from './pbr.js?v=1797963752';
+import { roseFace } from './mounts.js?v=1797963752';
+import { furnish } from './furnish.js?v=1797963752';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797963752';
+import { makeOutdoor, crown } from './outdoor.js?v=1797963752';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797963752';
+import { along, windowLight } from './daytime.js?v=1797963752';
+import { loadGLB } from './glb.js?v=1797963752';
+import { makeCrest } from './crest.js?v=1797963752';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797963752';
+import { makeFlame, flicker } from './flame.js?v=1797963752';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797963752';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -814,8 +814,11 @@ export function makeChamber(kit) {
     m.uniforms.L.value.set(-.35, -.75, .56).normalize();
     add(cr.geo.translate(0, -27, 0), m, -6, M);
   }
-  portraitCrest([-1015, Yw, 650], picture([-1015, Yw, 650], 'karl', 'peaks', 340, 445, 'front', 2.4));
-  portraitCrest([1015, Yw, 650], picture([1015, Yw, 650], 'zita', 'park', 340, 445, 'front', 2.4));
+  // (clear of the candles beside them, seen from the desk)
+  for (const [x, key, kind] of [[-1058, 'karl', 'peaks'], [1058, 'zita', 'park']]) {
+    const at = [x, Yw, 650];
+    portraitCrest(at, picture(at, key, kind, 324, 424, 'front', 2.3));
+  }
 
   // ---------------------------------------------------------------- wall candle sconces flanking the window (ISSUE-09)
   // Refined Austrian Baroque cartouche brass sconces with bevelled reflector shield, scrolled acanthus arm,
@@ -1109,8 +1112,9 @@ export function makeChamber(kit) {
   // ---------------------------------------------------------------- what stands about the room (furnish.js)
   const floorShade = once('floorShade', () => { const [c, x] = canvas(64, 64, 1), g = x.createRadialGradient(32, 32, 4, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.72)'); g.addColorStop(.55, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return T(c); });
   const things = furnish({ LU, own, toW, ROOM, ROSE,
-    shade: (xa, ya, xb, yb) => add(quad([[xa, yb, Zf + 8], [xb, yb, Zf + 8], [xb, ya, Zf + 8], [xa, ya, Zf + 8]]), surf(floorShade, { depthWrite: false }), -16) });
+    shade: (xa, ya, xb, yb, z = Zf + 8) => add(quad([[xa, yb, z], [xb, yb, z], [xb, ya, z], [xa, ya, z]]), surf(floorShade, { depthWrite: false }), -16) });
   grp.add(things.grp);
+  things.sill();
   // ---------------------------------------------------------------- what moves with the hours
   const winBox = new THREE.Box3().setFromPoints([W(win.x0, Yw, win.z0), W(win.x1, Yw + 40, win.z1)]);
   const mapBox = new THREE.Box3().setFromPoints([W(Xl, ROOM.map.y0, ROOM.map.z0), W(Xl + 60, ROOM.map.y1, ROOM.map.z1)]);

@@ -135,7 +135,7 @@ async function turned(max = 90000) {
   act('TIMEOUT'); return false;
 }
 const ONLY = process.env.ONLY || '';
-if (ONLY !== 'shelf' && ONLY !== 'drawer') {
+if (ONLY !== 'shelf' && ONLY !== 'drawer' && ONLY !== 'switch') {
 if (ONLY !== 'jumps') {
 for (const [i, k] of ['ArrowRight', 'ArrowRight', 'ArrowLeft'].entries()) { act(`turn${i + 1}`); await key(k); await turned(); await sleep(600); }
 // pressed again and again while a turn is in hand: only the first is taken
@@ -150,7 +150,7 @@ for (const [name, d] of [['jumpFwd', +(process.env.JUMP || 14)], ['jumpBack', -(
 }
 }
 // (ONLY=turns: no library, no switching: the turns alone; ONLY=jumps: the two jumps alone; ONLY=shelf: the bookcase alone;
-// ONLY=drawer: open the book and the library drawer's open/close resize alone)
+// ONLY=switch: the other books chosen in the study's catalogue alone; ONLY=drawer: open the book and the library drawer's open/close resize alone)
 if (!ONLY || ONLY === 'drawer') {
 act('drawerOpen');
 await ev(`document.getElementById('btnToc').click(); 1`);
@@ -159,7 +159,7 @@ act('drawerClose');
 await ev(`document.getElementById('dClose').click(); 1`);
 await sleep(2200);
 }
-if (!ONLY) {
+if (!ONLY || ONLY === 'switch') {
 const order = [...BOOKS.slice(1), BOOKS[0]];
 for (const [i, [b]] of order.entries()) {
   // (from the study, chosen in its catalogue)
@@ -179,7 +179,7 @@ for (const [i, [b]] of order.entries()) {
 // the bookcase: looked at (the camera lifted to it), the pointer over its books, the keys, a book
 // taken from it, back to the desk by the empty place and by Esc, a book chosen in the list (put back
 // and taken from the case), a key pressed to hurry the camera
-if (ONLY !== 'turns' && ONLY !== 'drawer' && ONLY !== 'jumps') {
+if (ONLY !== 'turns' && ONLY !== 'drawer' && ONLY !== 'jumps' && ONLY !== 'switch') {
   const bk = () => ev('JSON.stringify(window.__bkState ? __bkState() : null)').then((s) => JSON.parse(s || 'null'));
   const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   const click = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); };

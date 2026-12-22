@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../web/assets')
-NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'side_table_tall_01']
+NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'side_table_tall_01', 'horse_statue_01']
 CARPET = 'https://images.metmuseum.org/CRDImages/is/original/DP245045.jpg'
 
 def get(url, to=None):
