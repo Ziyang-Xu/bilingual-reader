@@ -14,21 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1797965803';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797965803';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797966948';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797966948';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797965803';
-import { deskProps } from './props.js?v=1797965803';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797965803';
-import { makeChamber, ROOM } from './chamber.js?v=1797965803';
-import { flicker } from './flame.js?v=1797965803';
-import { makeCrystals } from './crystal.js?v=1797965803';
-import { pbrCanvas } from './pbr.js?v=1797965803';
-import { make3DNoteStack } from './notepaper.js?v=1797965803';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797965803';
-import { noteCovers } from './binding.js?v=1797965803';
-import { makeParrot } from './parrot.js?v=1797965803';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797965803';
+import { LEATHER } from './room.js?v=1797966948';
+import { deskProps } from './props.js?v=1797966948';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797966948';
+import { makeChamber, ROOM } from './chamber.js?v=1797966948';
+import { flicker } from './flame.js?v=1797966948';
+import { makeCrystals } from './crystal.js?v=1797966948';
+import { pbrCanvas } from './pbr.js?v=1797966948';
+import { make3DNoteStack } from './notepaper.js?v=1797966948';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797966948';
+import { noteCovers } from './binding.js?v=1797966948';
+import { makeParrot } from './parrot.js?v=1797966948';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797966948';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -1353,6 +1353,7 @@ export function makeShelf(kit, es, win) {
       at.get(it).push([n, count]); n += count; g_.dispose();
     }
     const mesh = new THREE.Mesh(geo, mat(tex, LOOKS[kind]));
+    if (kind !== 'card') mesh.material.blending = THREE.NoBlending;
     mesh.renderOrder = 4; mesh.matrixAutoUpdate = false; mesh.userData = { books: true, kind };
     geo.computeBoundingSphere();
     return { mesh, at, full: geo.index.array.slice() };
@@ -1502,6 +1503,7 @@ export function makeShelf(kit, es, win) {
       }
       // (a page of spines put on the card at a time: all at once they held a frame back)
       if (made.length) { const next = () => { if (dead || !made.length) return neighboursSoon(); kit.prime?.([made.shift()]); idle(next); }; next(); return; }
+      if (view === 'desk') chamber.furnish();            // (what stands behind one, ready before one steps back: loaded as the camera flew, it was put on the card in the flight)
       for (let k = 1; k < cases.length; k++) if (Math.abs(k - goal) > 2) unbuild(k);
       for (const it of items) if (it.type !== 'book' && it.parts && Math.abs(it.bay - goal) > 2 && it.bay && !stirs(it)) drop(it);
     });

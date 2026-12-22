@@ -341,7 +341,7 @@ export function makePost() {
   // The scene at LOW of the window's width and height (half its pixels) while the view moves faster than FAST css px a frame: a Retina
   // window's scene is most of a frame's cost, and a picture sliding past at that speed does not show its last pixels. At rest or moving
   // slowly (the study's sway, the first and last of a glide) it is drawn whole as ever.
-  const LOW = .7, FAST = 4, FADE = 5;
+  const LOW = .7, FAST = 2.5, FADE = 5;
   // (the frames at the edge of that speed, between a quarter and four times it, keep the picture they draw for the next to be mixed with, and
   // the five frames after the scene changed its size are mixed with it, more and more of the new: it comes to full size, or goes down, without a step)
   let fade = 0, wasLow = false;
@@ -449,7 +449,8 @@ export function makePost() {
     // depth of field's; steady, frames mixed with those before while the view moves; unit,
     // world px a mm; roomOrg, the room's origin (xyz) and 1/unit (w); outY, the window's view (mm);
     // win, the window's opening {x0, x1, z0, z1} and winY its wall (mm); at, the point looked at (uv);
-    // dof, off or on; night, 0..1; low, whether the scene may be drawn smaller while the view moves fast (the camera's flights, not the desk behind the pages)
+    // dof, off or on; night, 0..1; low, whether the scene may be drawn smaller while the view moves fast (the camera's flights, not the desk behind the pages);
+    // astir, something in it is on its way though the view is still (a book brought): not the four samples a still picture is given
     render(gl, scene, cam, o) {
       clearTimeout(release);
       const size = gl.getDrawingBufferSize(new THREE.Vector2());
@@ -468,7 +469,7 @@ export function makePost() {
       const edge = !at && moved && dr > FAST / 4 && dr < FAST * 4;
       if (!o.low) { fade = 0; wasLow = false; }                 // (the desk behind the pages: drawn whole, never mixed with a picture of the flights)
       else if (!at) { if (seen && low !== wasLow) fade = FADE; wasLow = low; }
-      const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
+      const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && !o.astir && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
       t.last = S;
       if (at) {
         const x0 = Math.max(0, Math.floor(at.x * px)), y0 = Math.max(0, Math.floor(size.y - (at.y + at.h) * px));
