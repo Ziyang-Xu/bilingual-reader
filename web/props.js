@@ -4,10 +4,10 @@
 // back, z up off the desk) as the thing is made. (The letter, pens, inkwell, compass, dividers and
 // teacup of the earlier desk were taken away: only useful things lie on it now.)
 import * as THREE from './vendor/three.module.js';
-import { makeFlame } from './flame.js?v=1797963752';
-import { pbrCanvas } from './pbr.js?v=1797963752';
-import { loadGLB } from './glb.js?v=1797963752';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797963752';
+import { makeFlame } from './flame.js?v=1797964091';
+import { pbrCanvas } from './pbr.js?v=1797964091';
+import { loadGLB } from './glb.js?v=1797964091';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797964091';
 
 const V2 = (a) => a.map(([r, h]) => new THREE.Vector2(r, h));
 
@@ -60,16 +60,21 @@ export function deskProps(kit) {
     x0 -= 16; y0 -= 16; x1 += 16; y1 += 16;
     const w = x1 - x0, h = y1 - y0, res = Math.min(2, 1100 / Math.max(w, h));
     // the triangles chosen, projected, filled as one shape (each wound the same way)
+    // (sixty a path: a path's cost grows faster than what is in it, see watch.js bakeShadow; the hairline closes the seams between them)
     const fill = (x, project, pick) => {
-      x.beginPath();
+      let n = 0;
+      x.strokeStyle = x.fillStyle; x.lineWidth = .7 / res;
+      const put = () => { x.fill(); x.stroke(); n = 0; };
       for (const tr of tris) {
         if (!pick(tr)) continue;
         const [a, b, c] = tr.t.map((p) => { const q = project(p); return [q[0] - x0, y1 - q[1]]; });
         const s = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         if (Math.abs(s) < 1e-4) continue;
+        if (!n) x.beginPath();
         x.moveTo(...a); x.lineTo(...(s > 0 ? b : c)); x.lineTo(...(s > 0 ? c : b)); x.closePath();
+        if (++n === 60) put();
       }
-      x.fill();
+      if (n) put();
     };
     // light left on the plane (white: all of it), a layer for each height it is cast from
     const lit = (project, soft) => {
