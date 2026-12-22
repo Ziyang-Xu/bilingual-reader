@@ -4,10 +4,10 @@
 // back, z up off the desk) as the thing is made. (The letter, pens, inkwell, compass, dividers and
 // teacup of the earlier desk were taken away: only useful things lie on it now.)
 import * as THREE from './vendor/three.module.js';
-import { makeFlame } from './flame.js?v=1797966948';
-import { pbrCanvas } from './pbr.js?v=1797966948';
-import { loadGLB } from './glb.js?v=1797966948';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797966948';
+import { makeFlame } from './flame.js?v=1797968433';
+import { pbrCanvas } from './pbr.js?v=1797968433';
+import { loadGLB } from './glb.js?v=1797968433';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797968433';
 
 const V2 = (a) => a.map(([r, h]) => new THREE.Vector2(r, h));
 

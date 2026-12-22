@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1797966948';
+import { IRR_GLSL } from './irradiance.js?v=1797968433';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}

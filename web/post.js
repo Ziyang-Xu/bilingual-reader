@@ -341,7 +341,7 @@ export function makePost() {
   // The scene at LOW of the window's width and height (half its pixels) while the view moves faster than FAST css px a frame: a Retina
   // window's scene is most of a frame's cost, and a picture sliding past at that speed does not show its last pixels. At rest or moving
   // slowly (the study's sway, the first and last of a glide) it is drawn whole as ever.
-  const LOW = .7, FAST = 2.5, FADE = 5;
+  const LOW = .7, FAST = 4, FADE = 5;
   // (the frames at the edge of that speed, between a quarter and four times it, keep the picture they draw for the next to be mixed with, and
   // the five frames after the scene changed its size are mixed with it, more and more of the new: it comes to full size, or goes down, without a step)
   let fade = 0, wasLow = false;
