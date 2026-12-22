@@ -7,8 +7,8 @@
 //
 // Coordinates: mm, the case's middle at the origin, z up out of the dial, +y to 12 o'clock; it rests on z = REST.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797979171';
-import { makePbrMat } from './pbr_mat.js?v=1797979171';
+import { loadGLB } from './glb.js?v=1797981299';
+import { makePbrMat } from './pbr_mat.js?v=1797981299';
 
 const K = 19.25 / 31.5;                          // (build_watch.py: the head drawn big, then brought to a wrist's size)
 const G = 1.22;                                  // (and from that to the pocket's: 47 mm across)

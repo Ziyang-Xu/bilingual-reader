@@ -59,7 +59,7 @@ for i, a in enumerate(n):
     q = P[a][:, :2]; d = np.linalg.norm(np.maximum(np.maximum(D0[0] - q, q - D0[1]), 0), axis=1).min()
     if 'picture' not in a: print(f'{a} - desk: {d:.0f}'); bad |= d < 30
     for b in n[i + 1:]:
-        if 'picture' in a and 'picture' in b or {a, b} == {'side_table_tall_01', 'marble_bust_01'}: continue
+        if 'picture' in a and 'picture' in b or {a, b} == {'ClassicConsole_01', 'marble_bust_01'}: continue
         g = gap(P[a], P[b])
         bad |= g < 30; print(f'{a} - {b}: {g:.0f}' + ('   MEETS' if g < 30 else ''))
 sys.exit(int(bad))

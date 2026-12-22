@@ -16,20 +16,20 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797979171';
-import { pbrCanvas } from './pbr.js?v=1797979171';
-import { roseFace } from './mounts.js?v=1797979171';
-import { furnish } from './furnish.js?v=1797979171';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797979171';
-import { makeOutdoor, crown } from './outdoor.js?v=1797979171';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797979171';
-import { along, windowLight } from './daytime.js?v=1797979171';
-import { loadGLB } from './glb.js?v=1797979171';
-import { makeCrest } from './crest.js?v=1797979171';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797979171';
-import { makeFlame, flicker } from './flame.js?v=1797979171';
+import { ROOM_GLSL } from './room.js?v=1797981299';
+import { pbrCanvas, pbrTextures } from './pbr.js?v=1797981299';
+import { roseFace } from './mounts.js?v=1797981299';
+import { furnish } from './furnish.js?v=1797981299';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797981299';
+import { makeOutdoor, crown } from './outdoor.js?v=1797981299';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797981299';
+import { along, windowLight } from './daytime.js?v=1797981299';
+import { loadGLB } from './glb.js?v=1797981299';
+import { makeCrest } from './crest.js?v=1797981299';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797981299';
+import { makeFlame, flicker } from './flame.js?v=1797981299';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797979171';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797981299';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -208,28 +208,6 @@ function wallpaperCanvas(canvas, grain) {
   for (const [a, b] of [[[0, th / 2], [tw / 2, 0]], [[tw / 2, 0], [tw, th / 2]], [[tw, th / 2], [tw / 2, th]], [[tw / 2, th], [0, th / 2]]]) { x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); }
   x.fillStyle = tint(.1); for (const [px, py] of [[tw / 2, 0], [tw / 2, th], [0, th / 2], [tw, th / 2]]) { x.beginPath(); x.arc(px, py, 2.1, 0, 7); x.fill(); }
   grain(x, tw, th, 9);
-  return c;
-}
-// herringbone parquet, 600 mm of it each way, its blocks near one another in tone
-function parquetCanvas(canvas, grain, rng) {
-  const n = 600, [c, x] = canvas(n, n, 1), r = rng(808);
-  const wA = pbrCanvas('walnut', { w: 512, h: 128, tone: [96, 68, 46], contrast: .8 }) || plankOf(512, 64, [96, 68, 46], 83, false);
-  const wB = pbrCanvas('walnut_fine', { w: 512, h: 128, tone: [88, 62, 42], contrast: .8 }) || plankOf(512, 64, [88, 62, 42], 89, false);
-  const woods = [wA, wB];
-  x.fillStyle = 'rgb(66,46,31)'; x.fillRect(0, 0, n, n);
-  const L = 150, w = 37.5;
-  for (let row = -4; row < 24; row++) {
-    for (let col = -2; col < 6; col++) {
-      const x0 = col * L * 1.0 + (row % 2) * 0, y0 = row * w * 2;
-      for (const s of [0, 1]) {
-        x.save(); x.translate(x0 + s * L / Math.SQRT2, y0 + s * 0); x.rotate((s ? -1 : 1) * Math.PI / 4);
-        x.drawImage(woods[r() < .5 ? 0 : 1], r() * 300, 0, 200, 64, 0, 0, L - 1, w - 1);
-        x.fillStyle = `rgba(${r() < .5 ? '240,214,180' : '0,0,0'},${r() * .055})`; x.fillRect(0, 0, L - 1, w - 1);
-        x.restore();
-      }
-    }
-  }
-  grain(x, n, n, 10);
   return c;
 }
 // a Persian carpet: a deep red field with its medallion, borders of blue and ivory knots
@@ -549,9 +527,10 @@ export function makeChamber(kit) {
     ...[0, .2, .4, .6, .8, 1].map((t) => [12 + 62 * (1 - Math.cos(t * Math.PI / 2)), Zc - 80 + 58 * Math.sin(t * Math.PI / 2)]), 0, [82, Zc - 22], [82, Zc - 10], 0, [90, Zc - 8], [90, Zc]);
   add(moulding([[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb]], cove, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), plaster, -13);
   // (floor and ceiling)
-  const parquet = once('parquet', () => T(keep('parquet', () => parquetCanvas(canvas, grain, rng)), { repeat: true }));
+  // (oak laid herringbone, 3.4 m of a scanned floor; without it, plain boards)
+  const scanned = pbrTextures('parquet')?.diff, parquet = scanned || once('floorboards', () => T(plankOf(1024, 128, [92, 60, 36], 83, false), { repeat: true }));
   const fl = (x0, x1, a, b, z, tex, tile, order, o) => add(quad([[x0, b, z], [x1, b, z], [x1, a, z], [x0, a, z]], [[x0 / tile[0], b / tile[1]], [x1 / tile[0], b / tile[1]], [x1 / tile[0], a / tile[1]], [x0 / tile[0], a / tile[1]]]), surf(tex, o), order);
-  fl(Xl, Xr, Yb, Yw, Zf, parquet, [600, 600], -18, { gloss: .24, rough: .44 });
+  fl(Xl, Xr, Yb, Yw, Zf, parquet, scanned ? [3400, 3400] : [2400, 300], -18, { gloss: .24, rough: .44 });
   // (the Emperor's Carpet, once the Habsburgs' own, down the length of the room, its fringe a fingerbreadth of bare warp;
   // without its picture, one drawn)
   const woven = pbrCanvas('carpet', { w: 3584, h: 1600, contrast: 1 });
@@ -936,7 +915,7 @@ export function makeChamber(kit) {
   if (!MAP_ON) {
     picture([Xl, ROOM.hearth, 700], 'wivenhoe', 'park', 1150, 622, 'east', 3);
     // (Bellotto's Vienna from the Belvedere, over the bust)
-    if (gallery?.bellotto) picture([Xl, -1870, 884], 'bellotto', 'park', 700, 441, 'east', 2.8);
+    if (gallery?.bellotto) picture([Xl, -1920, 884], 'bellotto', 'park', 700, 441, 'east', 2.8);
   } else {
     const M = ROOM.map, mx = Xl + 14, mw = M.y1 - M.y0, mh = M.z1 - M.z0;
     const initMapTex = once('wallMapBase', () => {

@@ -589,6 +589,16 @@ int main(int argc, char** argv) {
         if (!occluded(S, p, d / D, D * 0.999f)) { valid[j] = 1; q.push_back((int)j); }
       }
     }
+    // Along the plain wall and under the ceiling, what is shut in behind or inside a thing (the clock's back, the chandelier's cup)
+    // is no part of the room: nothing is seen by its light, but the plaster beside it took some of its dark, as soot. Shut in:
+    // nine looks in ten stopped within 450 mm. Such a probe is filled from those about it like one inside a solid.
+    size_t shut = 0;
+    for (int z = 0; z < n[2]; z++) for (int y = 0; y < n[1]; y++) for (int x = 0; x < n[0] - 8; x++) {
+      if ((x > 9 && z < n[2] - 2) || !valid[at(x, y, z)]) continue;
+      int near = 0; for (int i = 0; i < 128; i++) { float u = 1 - (2 * i + 1) / 128.f, r = std::sqrt(1 - u * u), a = 2.399963f * i; near += occluded(S, pos(x, y, z), V{r * std::cos(a), r * std::sin(a), u}, 450.f); }
+      if (near >= 115) { valid[at(x, y, z)] = 0; shut++; }
+    }
+    fprintf(stderr, "shut in: %zu\n", shut);
     size_t cnt = 0; for (auto v : valid) cnt += v;
     fprintf(stderr, "free probes: %zu of %zu (%.1f %%)\n", cnt, N, 100.0 * cnt / N);
   }

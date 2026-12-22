@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797979171';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797979171';
+import { loadGLB } from './glb.js?v=1797981299';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797981299';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -105,9 +105,9 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       })(),
       (async () => { await piece('ArmChair_01', [-480, -1340, F + 6], EAST - .3, [pbr('ArmChair_01', { sheen: .25 })], 1); shade(-980, -1840, 20, -840); })(),
       (async () => {
-        await piece('side_table_tall_01', [L + 260, -1830, F], EAST, [pbr('side_table_tall_01', { tint: [.7, .62, .55] })], 1);
-        await piece('marble_bust_01', [L + 260, -1830, F + 761 + 28], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
-        shade(L + 20, -2060, L + 500, -1600);
+        await piece('ClassicConsole_01', [L + 252, -1920, F], EAST, [pbr('ClassicConsole_01')], .7);
+        await piece('marble_bust_01', [L + 232, -1920, F + 690], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
+        shade(L + 6, -2500, L + 520, -1340);
       })(),
       (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); hang(lightK); })(),
     ];

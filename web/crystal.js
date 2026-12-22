@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1797979171';
-import { along, roomLight } from './daytime.js?v=1797979171';
+import { ROOM } from './chamber.js?v=1797981299';
+import { along, roomLight } from './daytime.js?v=1797981299';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -743,6 +743,9 @@ export function makeCrystals(kit) {
       if (!o || !a || !b) continue;
       const hx = Math.abs(a[0] - o[0]) * 2.4, hy = Math.abs(b[1] - o[1]) * 2.4;
       if (o[0] + hx < -1 || o[0] - hx > 1 || o[1] + hy < -1 || o[1] - hy > 1 || hx > 3 * big) continue;
+      // (across the room a crystal is a few pixels, and its flash less than one: eight pictures a frame for nothing)
+      const near = clamp((hy / 2.4 * innerHeight / 2 / big - 10) / 8, 0, 1);
+      if (near <= 0) continue;
       rect.set(o[0] - hx, o[1] - hy, o[0] + hx, o[1] + hy);
       // (the crystal alone, as that part of the window sees it)
       _was.copy(cam.projectionMatrix);
@@ -755,7 +758,7 @@ export function makeCrystals(kit) {
       gl.setRenderTarget(streaks); gl.render(streak, baker);
       gl.setRenderTarget(to);
       const auto = gl.autoClear; gl.autoClear = false;
-      glow.material.uniforms.k.value = k;
+      glow.material.uniforms.k.value = k * near;
       gl.render(glow, baker);
       gl.autoClear = auto;
       gl.setRenderTarget(null);

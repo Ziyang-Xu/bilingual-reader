@@ -57,7 +57,11 @@ float windowShadow(vec3 P, vec3 n, vec3 r, vec2 c4) {
     || length(vec2(r.x - 0.5 * (winBox.x + winBox.y), max(0.0, r.z - winBox.w + 0.5 * (winBox.y - winBox.x)))) > 0.5 * (winBox.y - winBox.x) + 5.0)) return 0.0;
   vec2 at = vec2(0.5, 0.55) + ((c4 + 0.5) * 0.25 - 0.5) * 0.36;
   vec3 to = vec3(mix(winBox.x, winBox.y, at.x), winY, mix(winBox.z, winBox.w, at.y));
-  vec3 d = normalize(to - r);
+  vec3 d = to - r;
+  // (deep in the room the window is small and most of the light has come off the walls: at three metres the clock and the
+  // chandelier's cup laid soot on the plaster, as dark as a shadow on the desk)
+  float far = min(1.0, 2.9e6 / dot(d, d));
+  d = normalize(d);
   float facing = dot(normalize(mat3(invView) * n), d);
   if (facing < 0.04) return 0.0;
   vec3 mm = mat3(view) * d * unit;                       // a millimetre toward it, in the eye's frame
@@ -72,7 +76,7 @@ float windowShadow(vec3 P, vec3 n, vec3 r, vec2 c4) {
     float before = (viewAt(uv).z - Q.z) / unit;          // mm what is seen there stands before the ray
     // (the window is broad: the further off what is in the way, the fainter its shadow, so that
     // the far side of the bookcase's shadow on the wall fades out instead of ending in a line)
-    if (before > 3.0 && before < 120.0 && texture2D(tGlass, uv).r < 0.5) return min(1.0, facing * 4.0) * (1.0 - 0.9 * f * f);
+    if (before > 3.0 && before < 120.0 && texture2D(tGlass, uv).r < 0.5) return far * min(1.0, facing * 4.0) * (1.0 - 0.9 * f * f);
   }
   return 0.0;
 }
