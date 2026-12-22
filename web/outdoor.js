@@ -512,8 +512,7 @@ uniform vec4 place;
 uniform vec4 lights[${LIGHTS}];
 uniform float nLights;
 uniform vec3 water;                                  // (the far shore's v, the near water's, any)
-uniform vec2 moonAt;
-uniform vec4 below;                                  // (a patch of shrubbery in it: u, v, width, height)
+uniform vec2 moonAt; uniform vec4 foot; uniform float footAt, litK;
 varying vec3 vW;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return texture2D(tNoise, (i + f + 0.5) / 256.0).r; }
@@ -568,6 +567,28 @@ vec3 nightLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet) {
   land += vec3(0.32, 0.37, 0.47) * glade * wet;
   return mix(land, sky, skyK);
 }
+// The view goes on living: the clouds drift (their picture carried along with the wind in two turns, each
+// fading as the other comes in; still by the skyline, where they would drag the fells along), their shadows
+// pass over the fells and the lake, the water is never still, and the leaves near by stir
+vec2 airAt(vec2 uv, vec2 info, out float cloudK) {
+  const vec2 wind = vec2(0.03, -0.004);
+  float clear = info.g * textureLod(tDepth, skyOn(uv + wind * 0.5), 0.0).g * textureLod(tDepth, skyOn(uv - wind * 0.5), 0.0).g * textureLod(tDepth, skyOn(uv + vec2(0.0, 0.03)), 0.0).g;
+  cloudK = clear;
+  return wind * clear;
+}
+vec2 stir(vec2 uv, vec2 info, vec3 c) {
+  float land = 1.0 - info.g, lake = land * (1.0 - smoothstep(0.1, 0.16, info.r)) * smoothstep(water.x + 0.001, water.x + 0.006, uv.y) * (1.0 - smoothstep(water.y, water.y + 0.02, uv.y)) * smoothstep(-0.045, 0.015, c.b - c.g);
+  float leaf = land * smoothstep(0.08, 0.2, info.r) * smoothstep(0.0, 0.05, c.g - 1.02 * c.r) * smoothstep(0.03, 0.09, c.g - c.b);
+  float gust = 0.35 + 0.65 * noise(vec2(uv.x * 5.0 - time * 0.22, time * 0.09 + 5.0));
+  vec2 w = vec2(noise(vec2(uv.x * 190.0 + time * 0.5, uv.y * 900.0 - time * 1.1)), noise(vec2(uv.x * 240.0 - time * 0.4, uv.y * 700.0 + time * 0.9))) - 0.5;
+  vec2 l = vec2(noise(uv * 95.0 + vec2(time * 0.9, 0.0)), noise(uv * 95.0 + vec2(31.0, time * 0.8))) - 0.5;
+  return w * vec2(0.0045, 0.0022) * lake + l * vec2(0.0034, 0.0018) * gust * leaf;
+}
+float cloudShade(vec2 uv, float land, float depth) {
+  vec2 q = vec2(uv.x * 4.2 - time * 0.011, uv.y * 13.0 - time * 0.004);
+  float n = 0.62 * noise(q) + 0.38 * noise(q * 2.3 + 9.0);
+  return mix(1.0, mix(0.72, 1.1, smoothstep(0.36, 0.62, n)), land * (1.0 - 0.65 * smoothstep(0.1, 0.35, depth)));
+}
 // lamps in windows across the water, and what of each lies trembling on it
 vec3 lamps(vec2 uv, float wet, float skyK) {
   vec3 sum = vec3(0.0);
@@ -590,6 +611,13 @@ vec3 lamps(vec2 uv, float wet, float skyK) {
 void main() {
   vec3 ro = (camPos - org) / unitM, rd = (vW - org) / unitM - ro;
   float a = rd.x / rd.y, b = rd.z / rd.y;
+  // (from far back in the room the view drawn a good part toward how it stands from the desk: a window's worth of
+  // it seen from there would be one wing of the palace and no sky)
+  {
+    vec3 set = ro + rd * ((eye0.y + 1.0 / qn - ro.y) / rd.y) - eye0;
+    float back = 0.62 * smoothstep(0.35, 2.4, length(ro - eye0));
+    a = mix(a, set.x / set.y, back); b = mix(b, set.z / set.y, back);
+  }
   vec2 ax = dFdx(vec2(a, b)), ay = dFdy(vec2(a, b));
   // (how far the eye is from where the photo was set up for: small movements of the head counted
   // more than they are, far ones less and less, so that seen from across the room it is still a view)
@@ -597,6 +625,10 @@ void main() {
   vec3 off = reach * tanh((ro - eye0) * 2.4 / reach);
   float kx = off.x - a * off.y, kz = off.z - b * off.y;
   vec2 u0 = vec2(place.x + a / place.z, place.y - b / place.w), du = vec2(kx / place.z, -kz / place.w);
+  // (no further than a photograph can be parted: as the head moves at the desk, as much as that;
+  // looked at from far round, more drew the garden out in waves)
+  float shift = length(du) * qn;
+  if (shift > 0.04) du *= 0.04 / shift;
   float q = 0.0;
   if (dot(du * du, vec2(1.0)) * qn * qn > 1e-8) {
     const int N = 28;
@@ -616,14 +648,43 @@ void main() {
   }
   vec2 uv = skyOn(u0 + du * q);
   float squeeze = 1.0 - q * off.y;
-  vec3 c = textureGrad(tPhoto, uv, vec2(ax.x / place.z, -ax.y / place.w) * squeeze, vec2(ay.x / place.z, -ay.y / place.w) * squeeze).rgb;
-  // (looked down past the photo's foot, from close by the window: shrubbery under the window, grown
-  // from the hedge in it (meta.below), rather than the photo seen again in a mirror)
-  if (below.z > 0.0 && uv.y > 0.97) {
-    vec2 k = abs(fract(vec2(uv.x * 2.3, (uv.y - 0.97) * 3.1) * 0.5) * 2.0 - 1.0);
-    c = mix(c, textureLod(tPhoto, below.xy + k * below.zw, 1.0).rgb * 0.78, smoothstep(0.975, 1.035, uv.y));
+  vec2 gx = vec2(ax.x / place.z, -ax.y / place.w) * squeeze, gy = vec2(ay.x / place.z, -ay.y / place.w) * squeeze;
+  vec3 c = textureGrad(tPhoto, uv, gx, gy).rgb;
+  {
+    vec2 at = textureLod(tDepth, uv, 0.0).rg;
+    if (at.g > 0.5) {
+      float still;
+      vec2 go = airAt(uv, at, still);
+      if (still > 0.02) {
+        float p1 = fract(time / 90.0), p2 = fract(time / 90.0 + 0.5);
+        c = mix(textureGrad(tPhoto, skyOn(uv - go * (p1 - 0.5)), gx, gy).rgb, textureGrad(tPhoto, skyOn(uv - go * (p2 - 0.5)), gx, gy).rgb, smoothstep(0.0, 1.0, abs(2.0 * p1 - 1.0)));
+      }
+    } else {
+      vec2 d = stir(uv, at, c);
+      if (dot(d, d) > 1e-9) c = textureGrad(tPhoto, uv + d, gx, gy).rgb;
+      c *= cloudShade(uv, 1.0 - at.g, at.r);
+    }
   }
-  vec2 info = textureLod(tDepth, uv, 0.0).rg;
+  // (past its sides sky and fells go on mirrored, as none can tell; the land near by is taken from
+  // the other side of the picture, crossed over at the edge: from far round, the bush at its right and
+  // the tree over it stood beside themselves turned about)
+  float beside = max(smoothstep(0.965, 1.0, uv.x), smoothstep(0.018, 0.0, uv.x)) * smoothstep(place.y - 0.15, place.y - 0.09, uv.y);
+  vec2 other = vec2(uv.x > 0.5 ? uv.x - 0.78 : uv.x + 0.78, uv.y);
+  if (beside > 0.0) c = mix(c, textureGrad(tPhoto, other, gx, gy).rgb, beside);
+  // (looked down past the photo's foot, from close by the window: the clipped hedge at its foot goes
+  // on, a clean piece of it laid over and over, two lays crossed in patches and bent a little so that
+  // none can tell, darker as it goes down under the sill)
+  if (uv.y > footAt) {
+    vec2 g = vec2(uv.x * aspect, uv.y);
+    vec2 from = foot.xy, size = foot.zw;
+    vec2 p = (uv + (vec2(noise(g * 23.0), noise(g * 31.0 + 17.0)) - 0.5) * 0.018 - from) / size * 0.5;
+    vec3 h1 = textureGrad(tPhoto, from + abs(fract(p) * 2.0 - 1.0) * size, gx, gy).rgb;
+    vec3 h2 = textureGrad(tPhoto, from + abs(fract(p + vec2(0.31, 0.23)) * 2.0 - 1.0) * size, gx, gy).rgb;
+    vec3 hedge = mix(h1, h2, smoothstep(0.38, 0.62, noise(g * 17.0 + 5.0)));
+    hedge *= (0.72 + 0.56 * noise(g * 7.0 + 3.0)) * mix(1.0, 0.55, smoothstep(1.05, 1.6, uv.y));
+    c = mix(c, hedge, smoothstep(footAt, footAt + 0.05 * (1.0 - footAt) / 0.055, uv.y));
+  }
+  vec3 info = textureLod(tDepth, beside > 0.5 ? other : uv, 0.0).rgb;
   float depth = info.r, skyK = info.g;
   float L = dot(c, vec3(0.299, 0.587, 0.114));
   float wet = water.z * (1.0 - skyK) * smoothstep(-0.045, 0.015, c.b - c.g) * smoothstep(water.x - 0.004, water.x + 0.002, uv.y)
@@ -631,6 +692,8 @@ void main() {
   // (by day more light than the camera gave it, its highlights rounded off: from within a room the
   // window is the brightest thing in it)
   vec3 day = 1.0 - pow(1.0 - min(pow(max(c, 0.0), vec3(0.86)) * 1.03, vec3(1.0)), vec3(1.28));
+  // (a view in full sun has light enough of its own: its gravel and stucco kept)
+  if (litK > 0.0) day = mix(day, pow(max(c, 0.0), vec3(1.12)) * vec3(0.9, 0.895, 0.88), 0.85);
   vec3 col;
   if (phase >= 0.999) col = day;
   else {
@@ -639,6 +702,14 @@ void main() {
     else col = mix(nightLook(c, L, uv, skyK, depth, wet), dusk, phase * 2.0);
     float lit = max(night_(), (1.0 - smoothstep(0.45, 0.62, phase)) * 0.45);
     if (lit > 0.0 && uv.y > water.x - 0.09 && uv.y < water.x + 0.1 && water.z > 0.0) col += lamps(uv, wet, skyK) * lit;
+    // (a palace under its lamps: its front floodlit from below, a warm light in some of its windows, the town's about it)
+    if (litK > 0.0 && lit > 0.0) {
+      vec2 e = abs(gx + gy) * 0.25;
+      float pane = 4.0 - textureLod(tDepth, uv + e, 0.0).a - textureLod(tDepth, uv - e, 0.0).a - textureLod(tDepth, uv + e * vec2(1.0, -1.0), 0.0).a - textureLod(tDepth, uv - e * vec2(1.0, -1.0), 0.0).a;
+      pane = clamp(pane / 3.2, 0.0, 1.0);
+      col += lit * litK * pow(max(c, 0.0), vec3(1.25)) * vec3(1.24, 0.86, 0.4) * info.b * 1.1;
+      col = mix(col, vec3(1.0, 0.76, 0.42) * (0.78 + 0.3 * L), pane * lit * litK);
+    }
   }
   float n = hash(gl_FragCoord.xy) - 0.5;
   gl_FragColor = vec4(col + n / 255.0, 1.0);
@@ -666,7 +737,8 @@ function photoPane({ texOf, camPos, org, unitM }, { eye0, yw, win }) {
       place: { value: new THREE.Vector4(meta.center, meta.horizon, w, w / aspect) },
       tPhoto: { value: tp }, tDepth: { value: td }, lights: { value: lights }, nLights: { value: Math.min(LIGHTS, meta.lights?.length || 0) },
       water: { value: new THREE.Vector3(meta.shore || 0, meta.water || 0, meta.water > meta.shore ? 1 : 0) },
-      moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) }, below: { value: new THREE.Vector4(...(meta.below || [0, 0, 0, 0])) } },
+      foot: { value: new THREE.Vector4(...(meta.foot || [.558, .888, .154, .055])) }, footAt: { value: meta.footAt || .945 }, litK: { value: meta.lit || 0 },
+      moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) } },
     vertexShader: VS, fragmentShader: PHOTO_FS, side: THREE.DoubleSide,
   });
   return { material: m, textures: [tp, td] };
@@ -683,7 +755,10 @@ export function makeOutdoor(kit, quad, at) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(quad.flat(), 3));
   g.setIndex([0, 1, 2, 0, 2, 3]);
   const mesh = new THREE.Mesh(g, m);
-  mesh.frustumCulled = false; mesh.renderOrder = -20;
+  // (after the walls and the window's woodwork, so that the depth they leave spares what is hidden:
+  // its march through the photograph is the dearest thing in the room; the glass over it still after)
+  mesh.frustumCulled = false; mesh.renderOrder = -11.5;
+  m.transparent = true;
   return { mesh, material: m, textures, photo: !!(view && at), credit: view?.meta.credit,
     set(phase, time) { m.uniforms.phase.value = phase; m.uniforms.time.value = time; } };
 }

@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1797100000';
-import { along, roomLight } from './daytime.js?v=1797100000';
+import { ROOM } from './chamber.js?v=1797953876';
+import { along, roomLight } from './daytime.js?v=1797953876';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -200,6 +200,16 @@ vec3 backdrop(vec3 d) {
     c = mix(c, mix(vec3(0.17, 0.19, 0.13), vec3(0.45, 0.52, 0.6), smoothstep(z0 + 0.09, z0 + 0.13, d.z + 0.02 * sin(az * 40.0))), art);
   }
   c *= 0.82 + 0.18 * sin(d.x * 11.0 + 0.7) * sin(d.y * 8.0 + 1.3) + 0.08 * sin(d.x * 31.0 + d.z * 23.0);
+  // (overhead, coffered: deep dark wells between pale ribs, and the white of a plaster rose: what a
+  // cut crystal looked down into gives back is these, bright against dark, not one even tone)
+  float up = smoothstep(0.55, 0.75, d.z);
+  if (up > 0.0) {
+    vec2 q = d.xy / max(d.z, 0.4) * 5.2 + 0.31;
+    vec2 g = abs(fract(q) - 0.5);
+    float rib = smoothstep(0.3, 0.36, max(g.x, g.y)), well = 1.0 - smoothstep(0.12, 0.2, max(g.x, g.y));
+    float rose = 1.0 - smoothstep(0.06, 0.1, length(d.xy - vec2(0.12, -0.18)));
+    c = mix(c, c * (0.3 + 1.25 * rib - 0.2 * well) + rose, up);
+  }
   return pow(clamp(c * uTint, 0.0, 1.0), vec3(2.2));
 }
 // the light coming from the way d (world), linear, and far brighter than the picture where it shines
@@ -211,8 +221,8 @@ vec3 envLight(vec3 d) {
   c *= uExpo * (1.0 + 1.6 * max(dot(c, vec3(0.3, 0.6, 0.1)) - 0.18, 0.0));
   if (d.y > 0.05) {                                    // (the window ahead: the sky in it, bright)
     vec2 h = uCtr.xz + d.xz * ((uWinY - uCtr.y) / d.y);
-    float in_ = smoothstep(uWin.x, uWin.x + 30.0, h.x) * (1.0 - smoothstep(uWin.y - 30.0, uWin.y, h.x))
-      * smoothstep(uWin.z, uWin.z + 30.0, h.y) * (1.0 - smoothstep(uWin.w - 30.0, uWin.w, h.y));
+    float wr = 0.5 * (uWin.y - uWin.x);                 // (round-headed)
+    float in_ = (1.0 - smoothstep(wr - 30.0, wr, length(vec2(h.x - 0.5 * (uWin.x + uWin.y), max(0.0, h.y - uWin.w + wr))))) * smoothstep(uWin.z, uWin.z + 30.0, h.y);
     c *= 1.0 + uWinK * in_ * smoothstep(0.12, 0.45, dot(c, vec3(0.3, 0.6, 0.1)));
   }
   float bd = dot(d, ${v3(BW)});
@@ -278,7 +288,9 @@ vec3 edges(vec3 col, vec3 v) {
     vec3 n = normalize(vGN + (i == 0 ? vN0 : i == 1 ? vN1 : vN2));
     float ci = -dot(v, n);
     if (ci <= 0.0) continue;
-    vec3 c = col * (1.0 - fresnel(ci, 1.0 / NMID)) + fresnel(ci, 1.0 / NMID) * 1.5 * envLight(uRot * reflect(v, n));
+    float over = smoothstep(0.8, 0.98, -(uRot * v).z);
+    vec3 c = col * (1.0 - fresnel(ci, 1.0 / NMID)) + fresnel(ci, 1.0 / NMID) * 1.5 * envLight(uRot * reflect(v, n))
+      + over * 0.065 * uExpo * uTint;                  // (a polished arris catches what light there is)
     col = mix(col, c, k);
   }
   return col;
@@ -289,12 +301,14 @@ void main() {
   int n = uHdr > 0.5 ? 1 : uSights, cell = int(vSpike + 0.5);
   vec3 sum = vec3(0.0);
   for (int s = 0; s < n; s++) {                        // (several sights a pixel: its facets are fine)
-    vec2 o = n == 1 ? vec2(0.0) : n == 4 ? OFF[s] : fract(vec2(0.7548776662, 0.5698402909) * float(s) + 0.5) - 0.5;
+    vec2 o = n == 1 ? vec2(0.0) : n == 4 ? OFF[s] : n == 2 ? OFF[s * 2] : fract(vec2(0.7548776662, 0.5698402909) * float(s) + 0.5) - 0.5;
     vec3 p = vL + lx * o.x + ly * o.y, w = vW + wx * o.x + wy * o.y;
-    vec3 v = -normalize(mix(camPos - w, vec3(0.0, 0.0, 1.0), camOrtho)) * uRot;
+    vec3 v = -normalize(mix(normalize(camPos - w), vec3(0.0, 0.0, 1.0), camOrtho)) * uRot;
     sum += trace(p, v, vGN, vGN, cell);
   }
-  sum = edges(sum / float(n), -normalize(mix(camPos - vW, vec3(0.0, 0.0, 1.0), camOrtho)) * uRot);
+  vec3 eye = -normalize(mix(normalize(camPos - vW), vec3(0.0, 0.0, 1.0), camOrtho));
+  sum /= float(n);
+  sum = edges(sum, eye * uRot);
   if (uHdr > 0.5) { vec3 b = max(sum - uCut, 0.0); gl_FragColor = vec4(b / (1.0 + b / 10.0), 1.0); return; }
   vec3 k = vec3(0.72);                                 // (the brightest rolled off, its colours kept)
   vec3 t = mix(sum, k + (1.0 - k) * (1.0 - exp(-(sum - k) / (1.0 - k))), step(k, sum));
@@ -397,21 +411,57 @@ void main() {
   float k = max(0.0, 1.0 - 4.0 * dot(q, q)) * 8.0 / (3.14159 * uSize * uSize);
   gl_FragColor = vC * k;
 }`;
-// the caustics laid on the desk and the foot's top: their shadow, then their light on what is there
+// No light is a point (the lamp's bulb has its size, the window far more): what the stone throws is
+// the softer and the fainter the further from it. Made so from the traced picture, once after each
+// tracing. (uR0, uSpread: the blur's mm under the stone, and more for each mm out; uReach: mm out at
+// which half is left)
+const FS_SOFTEN = `
+uniform sampler2D tC; uniform float uHalf, uSize, uR0, uSpread, uReach;
+varying vec2 vUv;
+void main() {
+  float d = length(vUv - 0.5) * 2.0 * uHalf, r = (uR0 + uSpread * d) / (2.0 * uHalf);
+  float lod = max(0.0, log2(r * uSize / 2.0));
+  vec4 sum = vec4(0.0); float of = 0.0;
+  for (int i = 0; i < 16; i++) {
+    float q = sqrt((float(i) + 0.5) / 16.0), a = float(i) * 2.39996, k = 1.0 - 0.6 * q * q;
+    sum += k * textureLod(tC, vUv + q * r * vec2(cos(a), sin(a)), lod); of += k;
+  }
+  sum /= of;
+  float far = d / uReach;
+  gl_FragColor = vec4(sum.rgb / (1.0 + far * far * far * far), sum.a);
+}`;
+// the caustics laid on the desk and the foot's top: their shadow, then their light on what is there.
+// On the pages as a share of what the paper already gives back, so that the ink stays ink: what is
+// brighter ('gain': by 1 + g) and what the colour of it leaves behind ('cut': by 1 - c), the two
+// nowhere both
 const DECAL_VS = 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 const decalFS = (what) => `
-uniform sampler2D tC; uniform vec4 uReg; uniform vec3 uOrg, uCol; uniform float uShare, uGain, uMm, uTexel;
+uniform sampler2D tC; uniform vec4 uReg; uniform vec3 uOrg, uCol; uniform float uShare, uGain, uMm, uTexel, uOver, uStudy;
 varying vec3 vW;
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+// (the pure colours of the spectrum taken a little softer, as they are seen over the room's light;
+// held under 'top' by the brightest of the three, so that no colour turns into another)
+vec3 tamed(vec3 l, float top) {
+  l = mix(vec3(dot(l, LUMA)), l, 0.8);
+  return l / (1.0 + max(l.r, max(l.g, l.b)) / top);
+}
 void main() {
   vec2 mm = (vW.xy - uOrg.xy) / uMm, uv = (mm - uReg.xy) / (2.0 * uReg.z) + 0.5;
   vec4 c = 0.25 * (texture2D(tC, uv + vec2(uTexel, 0.4 * uTexel)) + texture2D(tC, uv - vec2(uTexel, 0.4 * uTexel))
     + texture2D(tC, uv + vec2(-0.4 * uTexel, uTexel)) + texture2D(tC, uv - vec2(-0.4 * uTexel, uTexel)));
   float edge = 1.0 - smoothstep(0.8, 1.0, length(uv - 0.5) * 2.0);
   float shade = uShare * clamp(c.a, 0.0, 1.0) * edge;
-  vec3 lit = uGain * c.rgb * uCol * edge;               // (the light it gathers and throws about)
+  vec3 thrown = 1.8 * uGain * c.rgb * uCol;             // (the light it gathers and throws about)
   ${what === 'shade' ? 'gl_FragColor = vec4(0.0, 0.0, 0.0, shade);'
-    : what === 'light' ? 'gl_FragColor = vec4(min(lit / max(1.0 - shade, 0.35), vec3(1.0)), 1.0);'
-      : 'gl_FragColor = vec4(min(max(lit - 0.12, 0.0) * 0.13, vec3(0.5)), 1.0);'}
+    : what === 'light' ? 'gl_FragColor = vec4(min(tamed(thrown, 0.8) * edge / max(1.0 - shade, 0.35), vec3(1.0)), 1.0);'
+    : what === 'spark' ? 'gl_FragColor = vec4(max(tamed(thrown, 0.8) * edge - 0.12, 0.0) * 0.09, 1.0);'
+    : `vec3 l = tamed(max(thrown - 0.03, 0.0), 0.55) * edge, f = l - 0.65 * dot(l, LUMA);
+  // (from the study the book is small and lies slantwise under the room's dimmer light, and the same
+  // share of it showed as next to nothing: seen so, the colours are given more by uStudy, 0 over the
+  // book, where the reader's own sheets show them)
+  f *= 1.0 + 1.4 * uStudy;
+  ${what === 'gain' ? 'vec3 g = max(f, 0.0); gl_FragColor = vec4(uOver > 0.5 ? g / (1.0 + g) : g, 1.0);'
+    : 'vec3 k = min(max(-f, 0.0), vec3(0.92)); gl_FragColor = vec4(uOver > 0.5 ? 1.0 - k : k, 1.0);'}`}
 }`;
 
 // ------------------------------------------------------------------ the eye's spreading of its flashes
@@ -436,14 +486,16 @@ void main() {
 const FS_GLARE = `
 uniform sampler2D tG; uniform float k;
 varying vec2 vUv;
-void main() { gl_FragColor = vec4((1.0 - exp(-texture2D(tG, vUv).rgb * 0.9)) * k, 0.0); }`;
+void main() { gl_FragColor = vec4((1.0 - exp(-texture2D(tG, vUv).rgb * 0.6)) * k, 0.0); }`;
 
 // ------------------------------------------------------------------ the crystals in the study
-// the desk's turned stand, as [radius, height] (58 round and 46 high): a stem under a dished top, so
-// that the great one's lower spikes (level, resting on five) stand clear above the desk's far edge
-const STAND = [[0, 0], [47, 0], [49.5, 1.2], [49.5, 4.5], [46, 6.2], [41, 6.8], [28, 9], [18, 12.5], [12.5, 17], [10.5, 21.5],
-  [11.5, 23.5], [14.5, 26], [14.5, 29], [11.5, 31.5], [10, 33.5], [12, 35.8], [22, 37.6], [40, 39], [53, 39.6], [56.5, 40.6],
-  [58, 42], [58, 43.8], [56.8, 45.2], [55.5, 46], [0, 46]];
+// the desk's turned stand, as [radius, height] (58 round and 46 high): a baluster under its top, so
+// that the great one's lower spikes (level, resting on five) stand clear above the desk's far edge.
+// (Stout in the waist and widest at the foot: seen from above, on a slender stem, the top hid it and
+// stood in the air over a second plate)
+const STAND = [[0, 0], [55, 0], [58, 1.5], [58, 5.5], [55, 7.4], [49, 8.2], [46, 10], [40, 12.5], [34, 17], [31.5, 22],
+  [32.5, 26], [36, 29], [36, 31], [33, 33], [34, 35], [40, 37.2], [48, 38.8], [52, 40], [53.5, 41.6],
+  [53.5, 44], [52, 45.4], [50.5, 46], [0, 46]];
 // kit: { mat (the desk's polished things), T, canvas, grain, gold, once, own, LU, S, tableZ, Wv, Hv }
 export function makeCrystals(kit) {
   const { mat, T, canvas, grain, gold, once, own, LU, S, tableZ, Wv, Hv } = kit;
@@ -451,21 +503,19 @@ export function makeCrystals(kit) {
   const unmm = (w) => [(w.x - Wv / 2) / S, (w.y + Hv / 2) / S, (w.z - tableZ) / S];
   const grp = new THREE.Group(), made = [];
   const keep = (x) => { made.push(x); return x; };
-  const mesh = (geo, m, X, Y, Z, order = 0) => {
+  const mesh = (geo, m, X, Y, Z, order = 0, into = grp) => {
     const o = new THREE.Mesh(keep(geo), m);
     o.position.copy(mm(X, Y, Z)); o.scale.setScalar(S); o.renderOrder = order; o.frustumCulled = false;
-    o.updateMatrixWorld(); o.matrixAutoUpdate = false;
-    grp.add(o); return o;
+    o.updateMatrix(); o.matrixAutoUpdate = false;
+    into.add(o); return o;
   };
 
-  // where they stand: the great one on its stand on the walnut left of the velvet, beyond the lamp's
-  // foot; the small one on a low foot on the sill, left of the middle light
-  const velvet = (-.13 * Hv - Wv / 2) / S, lampFoot = (-.84 * Hv - Wv / 2) / S + 30;
+  // where they stand: both on the desk's mat, where the reader's window has room for them beside the
+  // book or else at its far left (deskplan.js: moveTo). Paperweights' size: the great one a hand
+  // across, the small one less
   const spots = [
-    { kind: 'great', R: 80, X: Math.max(velvet - 82, lampFoot + 62), Y: 280, Z: 0, foot: { r: 58, h: 46, stem: true }, yaw: 1.03 },
-    // (far off on the sill, its fires a pixel across: nine sights a pixel, or they popped in and
-    // out as the head moved; it covers little)
-    { kind: 'small', R: 62, X: -420, Y: ROOM.wall + 64, Z: ROOM.win.z0, foot: { r: 40, h: 7 }, yaw: 1.16, sights: 9 },
+    { kind: 'great', R: 50, X: -338, Y: 150, Z: 0, foot: { r: 37, h: 29, stem: true }, yaw: 1.03 },
+    { kind: 'small', R: 36, X: -342, Y: -70, Z: 0, foot: { r: 25, h: 20, stem: true }, yaw: 1.16 },
   ];
 
   // their feet: ebonised, turned, a brass bead round the top
@@ -490,18 +540,22 @@ export function makeCrystals(kit) {
     const { r, h } = at.foot, g = new THREE.Group();
     const put = (geo, m, z) => { const o = new THREE.Mesh(keep(geo), m); o.position.z = z; o.frustumCulled = false; g.add(o); };
     put(lathe(STAND.map(([a, b]) => [a * r / 58, b * h / 46])), black, 0);
-    put(new THREE.TorusGeometry(r - 2.4, 1.4, 10, 96), brass, h + .1);
-    put(new THREE.TorusGeometry(14.7 * r / 58, 1.1, 10, 64), brass, 27.5 * h / 46);
-    stands.push({ g, X: at.X, Y: at.Y });
+    put(new THREE.TorusGeometry(50.5 * r / 58 - 1, 1.2, 10, 96), brass, h + .1);
+    put(new THREE.TorusGeometry(36 * r / 58 + .3, 1.1, 10, 80), brass, 30 * h / 46);
+    stands.push({ g, X: at.X, Y: at.Y, at });
   }
 
+  const maskMat = own(new THREE.MeshBasicMaterial({ color: 0xffffff }));
   const crystals = spots.map((at) => {
     const g = star(at.kind), { r, h } = at.foot;
+    // (what is made where it first stands, moved as one when it is put elsewhere)
+    const parts = new THREE.Group(), home = [at.X, at.Y];
+    grp.add(parts);
     if (at.foot.stem) stand(at);
     else {
-      mesh(lathe([[0, 0], [r, 0], [r + 2, h * .1], [r + 2, h * .26], [r - 2, h * .34], [r - 3.5, h * .62], [r, h * .75], [r + .5, h * .88], [r - 1.5, h], [0, h]]), black, at.X, at.Y, at.Z);
-      mesh(new THREE.TorusGeometry(r - 2.4, Math.min(1.5, h * .12), 10, 96), brass, at.X, at.Y, at.Z + h + .1);
-      mesh(new THREE.PlaneGeometry((r + 18) * 2, (r + 18) * 2), contact, at.X + 5, at.Y + 6, at.Z + .25, -5);
+      mesh(lathe([[0, 0], [r, 0], [r + 2, h * .1], [r + 2, h * .26], [r - 2, h * .34], [r - 3.5, h * .62], [r, h * .75], [r + .5, h * .88], [r - 1.5, h], [0, h]]), black, at.X, at.Y, at.Z, 0, parts);
+      mesh(new THREE.TorusGeometry(r - 2.4, Math.min(1.5, h * .12), 10, 96), brass, at.X, at.Y, at.Z + h + .1, 0, parts);
+      mesh(new THREE.PlaneGeometry((r + 18) * 2, (r + 18) * 2), contact, at.X + 5, at.Y + 6, at.Z + .25, -5, parts);
     }
     const mid = [at.X, at.Y, at.Z + h + RESTS * at.R];
     const rest = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...restOf(at.kind)), new THREE.Vector3(0, 0, -1));
@@ -513,7 +567,9 @@ export function makeCrystals(kit) {
       uCtr: { value: new THREE.Vector3(...mid) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uBack: { value: new THREE.Vector3() },
       uWin: { value: new THREE.Vector4(ROOM.win.x0, ROOM.win.x1, ROOM.win.z0, ROOM.win.z1) }, uWinY: { value: ROOM.wall + ROOM.deep }, uWinK: { value: 1 },
       uSpot: { value: Array.from({ length: NSPOT }, () => new THREE.Vector4(0, 0, 1, 2)) }, uSpotCol: { value: Array.from({ length: NSPOT }, () => new THREE.Vector3()) }, uSpots: { value: 0 },
-      uHdr: { value: 0 }, uCut: { value: 3 }, uExpo: { value: 1.2 }, uSights: { value: at.sights || 4 },
+      // (half as many on a dense screen, whose pixels already look twice as finely each way: while the
+      // view moves; as it lies still, all of them: sights(true))
+      uHdr: { value: 0 }, uCut: { value: 3 }, uExpo: { value: 1.2 }, uSights: { value: Math.ceil((at.sights || 4) / (devicePixelRatio >= 1.5 ? 2 : 1)) },
     };
     const m = own(new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fsCrystal(g) }));
     const geo = keep(geometry(g));
@@ -523,19 +579,23 @@ export function makeCrystals(kit) {
     // (the same, drawn alone for its glare)
     const flash = new THREE.Mesh(geo, m);
     flash.frustumCulled = false; flash.matrixAutoUpdate = false;
-    const c = { at, g, mid, rest, body, flash, uniforms, cube, cam, env: '', taking: '', face: 0, yaw: at.yaw, spin: 0 };
+    // (and its outline alone, for where the room's shade is not laid: post.js, o.glass)
+    const mask = new THREE.Mesh(geo, maskMat);
+    mask.frustumCulled = false; mask.matrixAutoUpdate = false;
+    const c = { at, g, mid, rest, body, flash, mask, uniforms, cube, back: null, cam, env: '', taking: '', face: 0, yaw: at.yaw, spin: 0, parts, home, stand: null };
     pose(c);
     return c;
   });
   function pose(c) {
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), c.yaw).multiply(c.rest);
     const M = new THREE.Matrix4().compose(mm(...c.mid), q, new THREE.Vector3().setScalar(c.at.R * S));
-    for (const o of [c.body, c.flash]) { o.matrix.copy(M); o.matrixWorld.copy(M); o.matrixWorldNeedsUpdate = true; }
+    for (const o of [c.body, c.flash, c.mask]) { o.matrix.copy(M); o.matrixWorld.copy(M); o.matrixWorldNeedsUpdate = true; }
     c.uniforms.uRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q));
   }
 
-  // ---------------------------------------------------------------- the caustics of the great one
-  const main = crystals[0], half = 190, size = 384;
+  // ---------------------------------------------------------------- their caustics
+  // (as far as their long coloured rays reach: over the book, from beside it. The small one's own,
+  // over less of the desk and as finely: it sends on as much less light as it is smaller)
   const photons = (n) => {                              // n across the disc, six colours, four kinds
     const grid = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -551,50 +611,112 @@ export function makeCrystals(kit) {
     return { geo, N };
   };
   const fine = photons(200), rough = photons(80);
-  const reg = new THREE.Vector4(main.at.X, main.at.Y, half, main.at.foot.r - 1.5);
-  const caustic = keep(new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false }));
-  const pm = own(new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
-    uniforms: { uL: { value: new THREE.Vector3() }, uPoint: { value: 0 }, uSoft: { value: .09 }, uRot: main.uniforms.uRot, uCtr: main.uniforms.uCtr,
-      uR: { value: main.at.R }, uReg: { value: reg }, uTop: { value: main.at.foot.h + .2 }, uE: { value: 1 }, uSize: { value: 3.2 } },
-    vertexShader: vsPhoton(main.g), fragmentShader: FS_PHOTON }));
-  const dots = new THREE.Points(fine.geo, pm);
-  dots.frustumCulled = false;
   const baker = new THREE.Camera();
-  const decalU = { tC: { value: caustic.texture }, uReg: { value: reg }, uOrg: { value: mm(0, 0, 0) }, uCol: { value: new THREE.Vector3(1, 1, 1) }, uShare: { value: 0 }, uGain: { value: 0 }, uMm: { value: S }, uTexel: { value: .9 / size } };
-  const decals = ['shade', 'light', 'spark'].map((what, i) => {
-    const m = own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: decalU, vertexShader: DECAL_VS, fragmentShader: decalFS(what),
-      ...(what === 'shade' ? {} : { blending: THREE.CustomBlending, blendSrc: what === 'light' ? THREE.DstColorFactor : THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }) }));
-    const desk = mesh(new THREE.PlaneGeometry(half * 2, half * 2), m, main.at.X, main.at.Y, .45, -4.9 + i * .01);
-    const top = mesh(new THREE.CircleGeometry(main.at.foot.r - 3.6, 56), m, main.at.X, main.at.Y, main.at.foot.h + .35, 1 + i * .01);
-    return [desk, top];
-  }).flat();
-  let causticKey = '', causticRough = false;
-  // the light that falls on it now, for what it sends on: the lamp's bulb when lit, else the room's
-  // window behind the reader by day; share: how much of the desk's light about it that is
-  function source(p) {
+  // the part of it that falls on the open book: its own sheets laid at the height of the pages (in the
+  // study, part of the scene; the reader has them drawn alone and laid over its pages, book.js).
+  // Of the scene under them: gain adds g times it, cut takes c times it away
+  const pageLight = new THREE.Group(), pageGeo = keep(new THREE.PlaneGeometry(1, 1));
+  const onPages = [];
+  const PAGE_BLEND = { cut: [THREE.ZeroFactor, THREE.OneMinusSrcColorFactor], gain: [THREE.DstColorFactor, THREE.OneFactor] };
+  // (drawn alone, the first stone's of a kind is written as it is and the next laid on it: what the
+  // paper is multiplied by, multiplied; what it is dodged by, screened: dodged by one, then the other)
+  const ALONE = { cut: [THREE.DstColorFactor, THREE.ZeroFactor], gain: [THREE.OneFactor, THREE.OneMinusSrcColorFactor] };
+  // one stone's: traced into a picture of the desk about it (half: mm each way, size: texels),
+  // softened, and laid on the desk, its foot's top and the pages
+  // (more: sitting low on its flat foot, the small one drops much of its light under itself, out of
+  // sight from above: what shows is given a little more)
+  function raysOf(c, n, half, size, more = 1) {
+    const GAIN = more * ((2 * half / size) / (380 / 384)) ** -2;
+    const reg = new THREE.Vector4(c.at.X, c.at.Y, half, c.at.foot.r - 1.5);
+    const caustic = keep(new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
+    const soft = keep(new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false }));
+    const pm = own(new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+      uniforms: { uL: { value: new THREE.Vector3() }, uPoint: { value: 0 }, uSoft: { value: .09 }, uRot: c.uniforms.uRot, uCtr: c.uniforms.uCtr,
+        uR: { value: c.at.R }, uReg: { value: reg }, uTop: { value: c.at.foot.h + .2 }, uE: { value: 1 }, uSize: { value: 3.2 } },
+      vertexShader: vsPhoton(c.g), fragmentShader: FS_PHOTON }));
+    const dots = new THREE.Points(fine.geo, pm);
+    dots.frustumCulled = false;
+    const decalU = { tC: { value: soft.texture }, uReg: { value: reg }, uOrg: { value: mm(0, 0, 0) }, uCol: { value: new THREE.Vector3(1, 1, 1) }, uShare: { value: 0 }, uGain: { value: 0 }, uMm: { value: S }, uTexel: { value: .9 / size }, uOver: { value: 0 }, uStudy: { value: 0 } };
+    Object.entries(PAGE_BLEND).forEach(([what, [src, dst]], i) => {
+      const m = own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: decalU, vertexShader: DECAL_VS, fragmentShader: decalFS(what),
+        blending: THREE.CustomBlending, blendSrc: src, blendDst: dst, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+      const o = new THREE.Mesh(pageGeo, m);
+      o.frustumCulled = false; o.renderOrder = 40 + i * .1 + n * .01; o.name = what;
+      pageLight.add(o);
+      onPages.push({ o, first: n === 0, inScene: [src, dst] });
+    });
+    const decals = ['shade', 'light', 'spark'].map((what, i) => {
+      const m = own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: decalU, vertexShader: DECAL_VS, fragmentShader: decalFS(what),
+        ...(what === 'shade' ? {} : { blending: THREE.CustomBlending, blendSrc: what === 'light' ? THREE.DstColorFactor : THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }) }));
+      const desk = mesh(new THREE.PlaneGeometry(half * 2, half * 2), m, c.at.X, c.at.Y, .45, -4.9 + i * .01, c.parts);
+      const top = mesh(new THREE.CircleGeometry(c.at.foot.r - 3.6, 56), m, c.at.X, c.at.Y, c.at.foot.h + .35, 1 + i * .01, c.parts);
+      return [desk, top];
+    }).flat();
+    return { c, half, size, GAIN, reg, caustic, soft, pm, dots, decalU, decals, key: '', rough: false };
+  }
+  const rays = [raysOf(crystals[0], 0, 330, 768), raysOf(crystals[1], 1, 220, 512, 1.5)];
+  pageLight.visible = false;
+  grp.add(pageLight);
+  let lightOn = false, openBook = null;
+  // w: a page's width, h: its height (mm), z: the world height they lie at; null: no open book there
+  function pages(book) {
+    openBook = book;
+    if (book) {
+      const o = mm(0, 0, 0);
+      pageLight.position.set(o.x, o.y, book.z);
+      pageLight.scale.set(2 * book.w * S, book.h * S, 1);
+    }
+    pageLight.visible = !!openBook && lightOn;
+  }
+  // (one of the two kinds drawn alone as the sheet laid over the reader's pages takes it: 'gain' what
+  // it is dodged by, 'cut' what it is multiplied by; opaque, nothing under it. false: back in the scene)
+  function alone(what) {
+    for (const r of rays) r.decalU.uOver.value = what ? 1 : 0;
+    for (const { o, first, inScene } of onPages) {
+      o.visible = !what || o.name === what;
+      const m = o.material;
+      m.blending = what && first ? THREE.NoBlending : THREE.CustomBlending;
+      [m.blendSrc, m.blendDst] = what ? ALONE[o.name] : inScene;
+    }
+  }
+  // (none of the stars' light on the pages, nor their flashes: while the room's light on the reader's
+  // pages is taken from the scene's picture — theirs is laid over the pages by its own sheets, as it
+  // changes; taken with the room's it lay there twice, and the second stayed while the stone turned)
+  let hushed = false;
+  function quiet(on) { hushed = on; for (const { o } of onPages) o.material.visible = !on; }
+  // the light that falls on a stone now, for what it sends on: the lamp's bulb when lit, else the
+  // room's window behind the reader by day; share: how much of the desk's light about it that is
+  function source(p, c) {
     const lamp = window.Lamp;
     if (lamp?.on?.()) {
-      const v = lamp.vals(), b = [v.lampS[0], -v.lampS[1], v.lampS[2]], bulb = unmm(new THREE.Vector3(...b));
-      const lit = lamp.light([mm(main.at.X, main.at.Y, 0).x, -mm(main.at.X, main.at.Y, 0).y, tableZ], [0, 0, 1], 1, v);
+      const v = lamp.worldVals(), b = [v.lampS[0], -v.lampS[1], v.lampS[2]], bulb = unmm(new THREE.Vector3(...b));
+      const lit = lamp.light([mm(c.at.X, c.at.Y, 0).x, -mm(c.at.X, c.at.Y, 0).y, tableZ], [0, 0, 1], 1, v);
       const l = (lit[0] + lit[1] + lit[2]) / 3, room = v.lampK[3];
       const share = clamp((l - room) / Math.max(l, .01), .15, .85);
       return { key: 'lamp|' + lamp.rig().key, bulb, share, gain: 1.4 + share, col: v.lampTint, soft: 0 };
     }
     return { key: 'day', dir: norm([-.4, -.52, .76]), share: along(p, 0, .26, .46), gain: along(p, 0, .6, 1.1), col: along(p, [.6, .7, 1], [1, .8, .6], [1, .98, .95]), soft: .07 };
   }
-  function bake(gl, src, quick) {
-    const set = quick ? rough : fine, u = pm.uniforms, inv = new THREE.Matrix3().copy(main.uniforms.uRot.value).transpose();
+  function bake(gl, r, src, quick) {
+    const { c, half, size, pm, dots } = r, set = quick ? rough : fine, u = pm.uniforms, inv = new THREE.Matrix3().copy(c.uniforms.uRot.value).transpose();
     dots.geometry = set.geo;
-    if (src.bulb) { u.uPoint.value = 1; u.uL.value.set(...src.bulb).sub(main.uniforms.uCtr.value).divideScalar(main.at.R).applyMatrix3(inv); }
+    if (src.bulb) { u.uPoint.value = 1; u.uL.value.set(...src.bulb).sub(c.uniforms.uCtr.value).divideScalar(c.at.R).applyMatrix3(inv); }
     else { u.uPoint.value = 0; u.uL.value.set(...src.dir).applyMatrix3(inv); u.uSoft.value = src.soft; }
     u.uSize.value = quick ? 5.5 : 3.2;
     // (what each carries, against the light falling straight on the desk beside it: the disc's part
     // of it, over a texel)
     const texel = (2 * half / size) ** 2;
-    u.uE.value = Math.PI * main.at.R ** 2 / set.N / texel;
-    gl.setRenderTarget(caustic);
+    u.uE.value = Math.PI * c.at.R ** 2 / set.N / texel;
+    gl.setRenderTarget(r.caustic);
     gl.render(dots, baker);
+    // (as big as the light is, seen from the stone: the bulb in its shade some 5 cm across at half a
+    // metre; the window and the sky in it far wider)
+    const s = soften.material.uniforms, far = half / 330;
+    [s.uR0.value, s.uSpread.value, s.uReach.value] = src.bulb ? [1.2, .018, 280 * far] : [2, .028, 260 * far];
+    s.tC.value = r.caustic.texture; s.uHalf.value = half; s.uSize.value = size;
+    gl.setRenderTarget(r.soft);
+    gl.render(soften, baker);
     gl.setRenderTarget(null);
   }
 
@@ -604,13 +726,15 @@ export function makeCrystals(kit) {
   const quadGeo = keep(new THREE.PlaneGeometry(2, 2));
   const full = new THREE.Vector4(-1, -1, 1, 1), rect = new THREE.Vector4();
   const pass = (uniforms, fs, extra = {}) => { const m = own(new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false, ...extra })); const q = new THREE.Mesh(quadGeo, m); q.frustumCulled = false; return q; };
+  const soften = pass({ uRect: { value: full }, tC: { value: null }, uHalf: { value: 330 }, uSize: { value: 768 }, uR0: { value: 1 }, uSpread: { value: .05 }, uReach: { value: 200 } }, FS_SOFTEN);
   const streak = pass({ uRect: { value: full }, tB: { value: bright.texture }, texel: { value: 1 / 256 } }, FS_STREAK);
   const glow = pass({ uRect: { value: rect }, tG: { value: streaks.texture }, k: { value: 1 } }, FS_GLARE,
     { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   const _p = new THREE.Vector4(), _crop = new THREE.Matrix4(), _was = new THREE.Matrix4(), _e = new THREE.Vector3();
-  function glare(gl, cam, k) {
-    if (k <= 0) return;
-    const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+  // (to: the target drawn into, null the window; big: how much of the window's part that is is shown larger)
+  function glare(gl, cam, k, to = null, big = 1) {
+    if (k <= 0 || hushed) return;
+    const vp =new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     const inv = new THREE.Matrix4().copy(cam.matrixWorldInverse).invert();
     const right = new THREE.Vector3().setFromMatrixColumn(inv, 0).normalize(), up = new THREE.Vector3().setFromMatrixColumn(inv, 1).normalize();
     const proj = (w) => { _p.set(w.x, w.y, w.z, 1).applyMatrix4(vp); return _p.w > 0 ? [_p.x / _p.w, _p.y / _p.w] : null; };
@@ -618,7 +742,7 @@ export function makeCrystals(kit) {
       const at = mm(...c.mid), r = c.at.R * S, o = proj(at), a = proj(_e.copy(at).addScaledVector(right, r)), b = proj(_e.copy(at).addScaledVector(up, r));
       if (!o || !a || !b) continue;
       const hx = Math.abs(a[0] - o[0]) * 2.4, hy = Math.abs(b[1] - o[1]) * 2.4;
-      if (o[0] + hx < -1 || o[0] - hx > 1 || o[1] + hy < -1 || o[1] - hy > 1 || hx > 3) continue;
+      if (o[0] + hx < -1 || o[0] - hx > 1 || o[1] + hy < -1 || o[1] - hy > 1 || hx > 3 * big) continue;
       rect.set(o[0] - hx, o[1] - hy, o[0] + hx, o[1] + hy);
       // (the crystal alone, as that part of the window sees it)
       _was.copy(cam.projectionMatrix);
@@ -629,11 +753,12 @@ export function makeCrystals(kit) {
       c.uniforms.uHdr.value = 0;
       cam.projectionMatrix.copy(_was);
       gl.setRenderTarget(streaks); gl.render(streak, baker);
-      gl.setRenderTarget(null);
+      gl.setRenderTarget(to);
       const auto = gl.autoClear; gl.autoClear = false;
       glow.material.uniforms.k.value = k;
       gl.render(glow, baker);
       gl.autoClear = auto;
+      gl.setRenderTarget(null);
     }
   }
 
@@ -656,8 +781,8 @@ export function makeCrystals(kit) {
       spotAt(toward(c, [330, glass, 920]), .8, along(p, [0, 0, 0], [5, 3, 2.4], [17, 19, 23]));
       // (the sky light high in the room by day)
       spotAt(norm([.25, -.35, .9]), 5, along(p, [.1, .1, .16], [.7, .55, .45], [3.4, 3.3, 3.1]));
-      // (the candles on the mantel)
-      for (const [i, s] of [[3, -1], [4, 1]]) spotAt(toward(c, [ROOM.breast + 38, ROOM.hearth + s * 305, 602]), .95, [38, 19, 6.5].map((v) => v * flicker(i)));
+      // (the wall sconces flanking the window, §7.5)
+      for (const [i, sx] of (ROOM.sconces || [-745, 745]).entries()) spotAt(toward(c, [sx, ROOM.wall - 66, 748]), .95, [34, 18, 6.5].map((v) => v * flicker(i + 3)));
       // (gas brackets on the wall behind the reader, lit in the evening)
       spotAt(norm([-.66, -.7, .28]), 1.2, [17, 10, 4].map((v) => v * Math.max(dusk, 0)));
       spotAt(norm([.72, -.64, .26]), .9, [12, 7.4, 3.2].map((v) => v * Math.max(dusk, 0)));
@@ -668,7 +793,7 @@ export function makeCrystals(kit) {
       for (const [dir, rad, day, night] of [[[-.93, -.18, .31], 1.3, [9, 9, 8], [9, 5, 2]], [[.88, .24, .41], 1.1, [8, 8.4, 9.5], [3, 4, 7]], [[-.24, -.55, .8], 1.6, [6, 6, 6.4], [6, 3.6, 1.6]]]) spotAt(norm(dir), rad, along(p, night, night.map((v, k) => (v + day[k] * .4) / 1.4), day));
       // (the lamp's bulb, seen into the mouth of its shade)
       if (lit) {
-        const v = lamp.vals(), b = new THREE.Vector3(v.lampS[0], -v.lampS[1], v.lampS[2]), bm = unmm(b), to = sub(bm, c.mid), d = Math.hypot(...to);
+        const v = lamp.worldVals(), b = new THREE.Vector3(v.lampS[0], -v.lampS[1], v.lampS[2]), bm = unmm(b), to = sub(bm, c.mid), d = Math.hypot(...to);
         const w = mm(...c.mid), from = norm(sub([w.x, -w.y, w.z], v.lampS.slice(0, 3)));
         const into = smooth(0, .45, dot(from, v.lampD));
         spotAt(norm(to), Math.atan2(22, d) * 180 / Math.PI, v.lampTint.map((k) => k * 70 * (.12 + .88 * into)));
@@ -687,10 +812,16 @@ export function makeCrystals(kit) {
   }
   // what of them must be taken again before the next frame: the room from where each stands (its
   // key: the hour, the lamp, the books on the desk), all six ways of each the first time, after that
-  // one way a frame (all at once, a frame or two missed as the camera moves), each in turn
+  // one way at a time, each in turn, one a frame, drawn on a cube aside and shown when it is whole
   let after = 0;
   const keyNow = (p) => `${Math.round(p * 24)}|${window.Lamp?.on?.() ? window.Lamp.rig().key : 0}|${(window.Desk?.list() || []).map((b) => b.id).join()}`;
+  // (one face a frame, though the desk's draw, the frame's own and the pacing's each ask: those that come within 12 ms of one another are one frame.
+  // Taking all there was time for in a frame, 8 ms of the main thread, two or three, made the change of sky draw a third fewer frames than one a
+  // frame: the desk at that size keeps the card busy to the last, and a face more is a frame longer)
+  let slot = -1e3, taken = 0;
+  const room = () => { const now = performance.now(); if (now - slot >= 12) { slot = now; taken = 0; } return !taken; };
   function pending(p) {
+    if (!room()) return null;
     const key = keyNow(p), fresh = crystals.filter((c) => !c.env);
     if (fresh.length) return { key, list: fresh, face: -1 };
     let c = crystals.find((x) => x.face > 0);
@@ -702,37 +833,97 @@ export function makeCrystals(kit) {
   }
   // (still some to take: another frame wanted)
   const busy = () => { const key = keyNow(phaseNow); return crystals.some((c) => c.face > 0 || c.env !== key); };
+  // A face of the cube sees a sixth of the room, and the room's meshes are drawn whether they are in view or not (they are not culled: the main view's
+  // case and hearth views take some of them from sight): a face was 1440 draws, 10-35 ms of the frame it was taken in, a dozen of them after each move of
+  // the stars. Culled here, by their bounds a little larger (the shaders sway some of them), those whose vertex shader puts the geometry where the
+  // matrices say; not a flame's card (flame.js), which is set at a point of its own and has bounds of the card where it was made.
+  const bounded = (o) => o.isMesh && o.frustumCulled === false && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry && o.material
+    && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender
+    && [].concat(o.material).every((m) => !m.isShaderMaterial || /(modelMatrix|modelViewMatrix)\s*\*\s*vec4\(\s*position/.test(m.vertexShader) && !/\bfoot\b/.test(m.vertexShader));
+  function culling(scene) {
+    const list = [], was = new Map();
+    scene.traverse((o) => { if (bounded(o)) list.push(o); });
+    for (const o of list) {
+      const g = o.geometry, bs = g.boundingSphere || (g.computeBoundingSphere(), g.boundingSphere);
+      if (!was.has(bs)) { was.set(bs, bs.radius); bs.radius = bs.radius * 1.25 + 30; }
+      o.frustumCulled = true;
+    }
+    return { list, was };
+  }
   // (the caller has set the room's light as the study has it; camPos: the shared uniform)
   function capture(gl, scene, todo, camPos) {
+    const cull = culling(scene);
+    try { captureFaces(gl, scene, todo, camPos); taken++; } finally {
+      if (cull) { for (const [bs, r] of cull.was) bs.radius = r; for (const o of cull.list) o.frustumCulled = false; }
+    }
+  }
+  function captureFaces(gl, scene, todo, camPos) {
     for (const c of todo.list) {
       camPos.copy(mm(...c.mid));
       c.body.visible = false;
       c.cam.updateMatrixWorld(true);
       if (todo.face < 0) { c.cam.update(gl, scene); c.env = todo.key; }
-      else {                                           // (the picture's smaller sizes made after the last)
-        const tex = c.cube.texture, mips = tex.generateMipmaps;
-        tex.generateMipmaps = mips && todo.face === 5;
-        gl.setRenderTarget(c.cube, todo.face);
+      else {                                           // (the picture's other faces drawn on a cube aside: the star keeps its picture of the room as it was till the new one is whole, then has it at once)
+        const to = c.back ||= keep(new THREE.WebGLCubeRenderTarget(256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })), tex = to.texture, mips = tex.generateMipmaps;
+        tex.generateMipmaps = mips && todo.face === 5;   // (the picture's smaller sizes made after the last)
+        gl.setRenderTarget(to, todo.face);
         gl.render(scene, c.cam.children[todo.face]);
         tex.generateMipmaps = mips;
         c.face = (todo.face + 1) % 6;
-        if (!c.face) c.env = todo.key;
+        if (!c.face) { c.env = todo.key; c.back = c.cube; c.cube = to; c.cam.renderTarget = to; c.uniforms.uEnv.value = tex; }
       }
       c.body.visible = true;
     }
     gl.setRenderTarget(null);
   }
-  // the caustics brought up to what is lit now (rough while it turns)
+  // the caustics brought up to what is lit now (rough while it turns: each as it turns itself)
   function caustics(gl) {
-    const src = source(phaseNow), spinning = main.spin > 0;
-    const key = `${src.key}|${main.yaw.toFixed(3)}`;
-    if (key !== causticKey || (causticRough && !spinning)) { bake(gl, src, spinning); causticKey = key; causticRough = spinning; }
-    decalU.uShare.value = src.share;
-    decalU.uGain.value = src.gain;
-    decalU.uCol.value.set(...src.col);
-    const on = src.share > .005;
-    for (const d of decals) d.visible = on;
+    let on = false;
+    for (const r of rays) {
+      const src = source(phaseNow, r.c), spinning = r.c.spin > 0;
+      const key = `${src.key}|${r.c.yaw.toFixed(3)}`;
+      if (key !== r.key || (r.rough && !spinning)) { bake(gl, r, src, spinning); r.key = key; r.rough = spinning; }
+      r.decalU.uShare.value = src.share;
+      r.decalU.uGain.value = src.gain * r.GAIN;
+      r.decalU.uCol.value.set(...src.col);
+      const lit = src.share > .005;
+      for (const d of r.decals) d.visible = lit;
+      on = on || lit;
+    }
+    lightOn = on;
+    pageLight.visible = !!openBook && on;
   }
+  // (how far the study looks at the book from off it: 0 over it, 1 risen)
+  const studyLook = (k) => { for (const r of rays) r.decalU.uStudy.value = k; };
+  // the facets' sights a pixel: the view still, as many as the stone is given (their edges are fine: two
+  // a pixel on a dense screen left them stepped and soft); moving, half of them where the pixels are
+  // dense (the frames count then, and the eye cannot make the edges out)
+  const sights = (still) => { for (const c of crystals) c.uniforms.uSights.value = Math.ceil((c.at.sights || 4) / (devicePixelRatio >= 1.5 && !still ? 2 : 1)); };
+  const lightKey = () => rays.map((r) => `${r.key}|${r.rough}|${r.decalU.uGain.value.toFixed(3)}|${r.decalU.uCol.value.toArray().map((v) => v.toFixed(2))}`).join(';');
+
+  // ---------------------------------------------------------------- put elsewhere on the desk
+  // (settled: left there. On the way, its picture of the room is not taken again)
+  function moveTo(i, X, Y, settled = true) {
+    const c = crystals[i];
+    if (!c) return false;
+    const moved = Math.abs(c.at.X - X) > .01 || Math.abs(c.at.Y - Y) > .01;
+    if (moved) {
+      c.at.X = X; c.at.Y = Y; c.mid = [X, Y, c.mid[2]];
+      c.parts.position.set((X - c.home[0]) * S, (Y - c.home[1]) * S, 0); c.parts.updateMatrixWorld(true);
+      c.uniforms.uCtr.value.set(...c.mid);
+      c.cam.position.copy(mm(...c.mid));
+      pose(c);
+      const r = rays[i]; r.reg.x = X; r.reg.y = Y; r.key = '';
+      c.stand?.setPos(X, Y);
+      c.stale = true;
+    }
+    if (settled && c.stale) { c.stale = false; if (c.env) { c.env = 'moved'; c.face = 0; } }
+    return moved;
+  }
+  const bind = (at, rec) => { const c = crystals.find((x) => x.at === at); if (c) c.stand = rec; };
+  const where = () => crystals.map((c) => ({ X: c.at.X, Y: c.at.Y, R: c.at.R, Z: c.mid[2] }));
+  // (the room changed about them — the cases' books made after the first pictures were taken: taken again, a face a frame)
+  const retake = () => { for (const c of crystals) if (c.env) { c.env = 'moved'; c.face = 0; } };
 
   // ---------------------------------------------------------------- touched
   const _ray = new THREE.Ray(), _s = new THREE.Sphere(), _hit = new THREE.Vector3();
@@ -761,5 +952,7 @@ export function makeCrystals(kit) {
   }
   function dispose() { for (const x of made) x.dispose(); }
   light(1, 0);
-  return { grp, stands, light, pending, busy, capture, caustics, glare, hit, spin, step, dispose, spots: () => crystals.map((c) => ({ mid: c.mid, R: c.at.R })) };
+  // the outlines of those in the scene and shown (for post.js)
+  const glass = () => crystals.filter((c) => { let o = c.body; for (; o.parent; o = o.parent) if (!o.visible) return false; return o.isScene && o.visible; }).map((c) => c.mask);
+  return { grp, stands, light, glass, pending, busy, capture, caustics, glare, hit, spin, step, dispose, moveTo, bind, where, retake, spots: () => crystals.map((c) => ({ mid: c.mid, R: c.at.R })), pages, pageLight, alone, quiet, lightKey, studyLook, sights };
 }

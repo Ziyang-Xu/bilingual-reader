@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""The study's walnut from veneer scans of true size (Poly Haven, CC0, 1 m x 1 m each; ours is kept out of git).
+
+  walnut/       european_walnut_veneer_04: plain straight grain, for stiles, rails, mouldings and the cases
+  walnut_fine/  walnut_veneer_02: figured, for panels and the desk's top
+
+Both run their grain across the picture. The scans are raw sheets, pale and flat; polish wets them: every channel is
+stretched about its own slow mean (so a board's figure stays and its blotches do not) and set to the depth of oiled walnut.
+The page gives them their tone (pbr.js, pbrCanvas).
+
+  build_walnut.py SRC_DIR     SRC_DIR: <name>_{diff,rough,nor_gl}.jpg at 2k; missing ones are downloaded there
+"""
+import json, os, subprocess, sys
+import numpy as np
+from PIL import Image
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../web/assets/pbr')
+WOODS = {'walnut': ('european_walnut_veneer_04', .17, 2048), 'walnut_fine': ('walnut_veneer_02', .24, 2048)}
+
+def slow(a, r):
+    """a blurred by r px, wrapping (three box passes by running sums)"""
+    for ax in (0, 1):
+        for _ in range(3):
+            p = np.concatenate([np.take(a, range(-r, 0), ax), a, np.take(a, range(0, r + 1), ax)], ax)
+            s = np.cumsum(p, ax, dtype=np.float64)
+            n = a.shape[ax]
+            a = (np.take(s, range(2 * r, 2 * r + n), ax) - np.take(s, range(0, n), ax) + np.take(p, range(0, n), ax)) / (2 * r + 1)
+    return a
+
+def main(src):
+    os.makedirs(src, exist_ok=True)
+    meta = json.load(open(os.path.join(OUT, 'pbr.json')))
+    for key, (name, spread, size) in WOODS.items():
+        for t in ('diff', 'rough', 'nor_gl'):
+            f = os.path.join(src, f'{name}_{t}.jpg')
+            if not os.path.exists(f):
+                subprocess.run(['curl', '-sf', '-m', '120', '-o', f, f'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/{name}/{name}_{t}_2k.jpg'], check=True)
+        a = np.asarray(Image.open(os.path.join(src, f'{name}_diff.jpg')).convert('RGB').resize((size, size), Image.LANCZOS)).astype(np.float64)
+        mean = a.mean((0, 1))
+        k = a / (.55 * slow(a, size // 6) + .45 * mean)
+        lum = k @ [.3, .59, .11]
+        g = spread / max(lum.std(), 1e-6)
+        k = np.clip(k, .05, 4) ** g                                  # (dark pores darker, pale streaks only a little paler)
+        k /= k.mean((0, 1))
+        out = np.clip(np.array([118, 80, 54]) * k, 0, 255).astype(np.uint8)
+        d = os.path.join(OUT, key); os.makedirs(d, exist_ok=True)
+        Image.fromarray(out).save(os.path.join(d, 'diff.jpg'), quality=90)
+        for t, o in (('rough', 'rough.jpg'), ('nor_gl', 'nor.jpg')):
+            Image.open(os.path.join(src, f'{name}_{t}.jpg')).convert('RGB').resize((1024, 1024), Image.LANCZOS).save(os.path.join(d, o), quality=88)
+        meta[key] = {'files': {f: f'{key}/{f}' for f in ('diff.jpg', 'nor.jpg', 'rough.jpg')}, 'credit': f'Poly Haven: {name} (CC0)', 'mm': 1000}
+        print(key, name, 'spread', round(lum.std(), 4), '->', spread)
+    json.dump(meta, open(os.path.join(OUT, 'pbr.json'), 'w'), indent=1)
+
+if __name__ == '__main__':
+    main(sys.argv[1])

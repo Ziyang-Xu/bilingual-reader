@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 OUT = sys.argv[1]
+JUMPS_ONLY = os.environ.get('ONLY') == 'jumps'
 times = json.load(open(f'{OUT}/times.json'))
 acts = json.load(open(f'{OUT}/acts.json'))
 probe = json.load(open(f'{OUT}/probe.json'))
@@ -84,6 +85,27 @@ report_runs('书签穿到桌面以下', lambda r: r.get('markUnder') if (r.get('
 report_runs('右页纸面自己折回（纸往书脊方向倒卷）', lambda r: r.get('foldR') if (r.get('foldR') or 0) > .5 else None, ' px')
 report_runs('左页纸面自己折回（纸往书脊方向倒卷）', lambda r: r.get('foldL') if (r.get('phi') or 9) < .05 and (r.get('foldL') or 0) > .5 else None, ' px')
 report_runs('左右两张顶页互相穿过', lambda r: r.get('cross') if r.get('cross') else None, ' 处')
+# the leaf simulated in the true book (localStorage.trueTurn; book.js trueTurn, leaf.js): the paper keeps its length (the
+# simulation's, in its flat world: the picture of it on the pages' shapes is a shear, not measured here), and is nowhere under the page it lies over
+# (stretch: a whole row of the leaf against the length its own segments have (0.1%), or any one segment longer than it is by a tenth of a px; the worst segment against
+# its own length is noted, not failed: by the spine, in the gutter's wall, a segment is a third of a px, and the page's floor, a fifth of a px over the page, takes
+# a hundredth of a px off it, 3 to 6% of it: measured 0.017 px, s8)
+report_runs('模拟的翻页纸被拉长（纸不会伸长）：一整行比它自己的长度长', lambda r: r['leaf']['stRow'] * 100 if r.get('leaf') and r['leaf'].get('stRow', 0) > 1e-3 else None, '%')
+report_runs('模拟的翻页纸被拉长（纸不会伸长）：某一段比它该有的长度多出 0.1 px 以上', lambda r: r['leaf']['stAbs'] if r.get('leaf') and r['leaf'].get('stAbs', 0) > .1 else None, ' px')
+_st = [(r['leaf']['stretch'], r['leaf'].get('stAbs', 0)) for r in frames if r.get('leaf')]
+if _st: info(f'模拟的翻页纸：最差一段比自己的长度长 {max(x[0] for x in _st) * 100:.1f}%（只是 {max(x[1] for x in _st):.3f} px；书沟的墙边一段只有三分之一 px 长，页面的“地板”抬 0.2 px），一整行最多长 {max(r["leaf"].get("stRow", 0) for r in frames if r.get("leaf")) * 100:.4f}%')
+report_runs('模拟的翻页纸穿进它下面的那页', lambda r: r['leaf']['pen'] if r.get('leaf') and r['leaf']['pen'] > 1.5 else None, ' px')
+# (every leaf of the turn is measured, a jump's six as the one: book.js __tbLeaf. The lift: how far a leaf was raised so as not to go under the page it is over;
+# the drawn paper is never under it, but a leaf held up by a big part of its length off its own sheet is a leaf hanging in the air)
+report_runs('模拟的翻页纸被抬得太高（为不穿进下面的页）', lambda r: r['leaf']['lift'] if r.get('leaf') and r['leaf']['lift'] > 20 else None, ' px')
+report_runs('模拟的翻页纸被抬得较高（为不穿进下面的页）', lambda r: r['leaf']['lift'] if r.get('leaf') and 12 < r['leaf']['lift'] <= 20 else None, ' px', worse=warn)
+lifts = [r['leaf']['lift'] for r in frames if r.get('leaf')]
+if lifts: info(f'模拟的翻页纸为不穿进下面的页，最多被抬高 {max(lifts):.1f} px（> 12 警告，> 20 失败；画出来的纸不穿页；模拟本身在书沟的墙边有这么多不合）')
+# the leaves of a jump against one another: the section of each (in x and z, three rows of it) never crossing the one behind it, never touching it
+report_runs('跳页的两片叶子互相穿过（相邻两片的截面相交）', lambda r: r['leaf']['cross'] if r.get('leaf') and r['leaf'].get('cross') else None, ' 处')
+report_runs('跳页相邻两片叶子靠得比 0.02 px 还近', lambda r: .02 - r['leaf']['gap'] + 1e-6 if r.get('leaf') and r['leaf'].get('gap') is not None and r['leaf']['gap'] < .02 and not r['leaf'].get('cross') else None, ' px（不足量）')
+gaps_ = [r['leaf']['gap'] for r in frames if r.get('leaf') and r['leaf'].get('gap') is not None]
+if gaps_: info(f'跳页相邻两片叶子的截面最近 {min(gaps_):.3f} px（{max((r["leaf"].get("nl") or 1) for r in frames if r.get("leaf"))} 片）')
 # squeezed: columns of the page drawn at under 12% of the page's own width on the window (its
 # text a smear), or turned over (drawn mirrored) while the page faces the camera. A sliver of it
 # down in the gutter, as a leaf leaves the spine square to it, is as paper is: more than a
@@ -120,15 +142,27 @@ if gaps: warn(f'两张顶页在书脊处没接上（缝最大 {max(r["gap"] for 
 # jumps: a part moving on the window far more in one frame than in those around it
 parts = sorted({k for r in frames for k in (r.get('jump') or {})})
 for k in parts:
-    seq = [(r, r['jump'][k]) for r in frames if k in (r.get('jump') or {})]
-    for i, (r, v) in enumerate(seq):
-        nb = [x for _, x in seq[max(0, i - 6):i] + seq[i + 1:i + 7]]
+    # (per frame time step: the animation's clock is the frame's own, and a screencast of a big window passes every other frame late, so that
+    # steps of one vsync and of two alternate at an even wall-clock beat: 18 and 52 px by turns for the same motion. The step taken as it
+    # would be in a 60 Hz frame, its frame's length clamped at 34 ms: that, a step of one vsync against two, is all that is taken out. A frame that
+    # really took 80-100 ms, its parts a quarter of the way across the book, is not made small by dividing it by its length: it is looked at raw,
+    # below. None, if the frames carry no clock)
+    rows_k = [(r, r['jump'][k]) for r in frames if k in (r.get('jump') or {})]
+    seq = []
+    for j, (r, v) in enumerate(rows_k):
+        q_ = rows_k[max(0, j - 1)][0]
+        dt = r['at'] - q_['at'] if j and r.get('at') is not None and q_.get('at') is not None and r['at'] > q_['at'] else None
+        seq.append((r, v * 16.7 / min(34, max(8, dt)) if dt else v, v, dt))
+    for i, (r, v, raw, dt) in enumerate(seq):
+        nb = [x for _, x, _, _ in seq[max(0, i - 6):i] + seq[i + 1:i + 7]]
         if not nb: continue
         med = float(np.median(nb))
         bx = r.get('box'); WW, HH = float(os.environ.get('W', 1500)), float(os.environ.get('H', 950))
         if bx and (bx[1] > HH or bx[3] < 0 or bx[0] > WW or bx[2] < 0): continue   # (off the window: unseen)
         if v > 8 and v > 4 * max(med, 1.5) and not skipped(r['t']):
             fail(f'{k} 在一帧里跳了 {v:.1f} px（前后帧中位 {med:.1f} px），阶段 {r.get("st")}，{when(r["t"])}')
+        elif raw > 60 and dt and dt > 50 and not skipped(r['t']):
+            warn(f'{k} 在一个 {dt:.0f} ms 的慢帧里一步走了 {raw:.0f} px（没有折成 60 Hz：这是一次真的停顿后的瞬移），阶段 {r.get("st")}，{when(r["t"])}')
 
 # ------------------------------------------------------------------ the drawer: the book drawn smaller or larger
 # (app.js, steady: window.__vtLog). The book moves as one thing only if every visible part of it is
@@ -219,6 +253,21 @@ for x in taken:
 # across it. A stack is never less there than before the turn and after it (its leaves go from one
 # side to the other, they do not vanish meanwhile): the strength of those steps in each frame,
 # against the frames before and after
+leaf_rows = [r for r in frames if r.get('leaf') and r['leaf'].get('box')]
+leaf_t = [r['t'] for r in leaf_rows]
+def covered(i, box):
+    """the fraction of the window box (css px) that lies under an outline of a leaf in the air, in the frame i. A frame is shown a tick or two after the tick
+    that drew it (the screencast stamps it when it is composited), and a leaf of a jump goes 150 px and more a frame: the outlines of the ticks from 60 ms
+    before the frame's stamp to 20 ms after it are laid together (book.js probeLeaf), not the one nearest"""
+    lo = bisect.bisect_left(leaf_t, ts[i] - .06); hi = bisect.bisect_right(leaf_t, ts[i] + .02)
+    if lo >= hi: return 0.0
+    x0, y0, x1, y1 = box; sc_ = 2
+    m = Image.new('L', (max(1, int((x1 - x0) * sc_)), max(1, int((y1 - y0) * sc_))), 0)
+    d = ImageDraw.Draw(m)
+    for r in leaf_rows[lo:hi]:
+        for poly in r['leaf'].get('polys') or []:
+            if len(poly) >= 6: d.polygon([((poly[q] - x0) * sc_, (poly[q + 1] - y0) * sc_) for q in range(0, len(poly), 2)], fill=255)
+    return float(np.asarray(m).mean() / 255)
 def strip_energy(i, box):
     im = Image.open(fs[i]).convert('L'); s_ = im.width / float(os.environ.get('W', 1500))
     x0, y0, x1, y1 = [int(round(v * s_)) for v in box]
@@ -240,12 +289,17 @@ for x in taken:
         B0, B1 = strip_energy(i0, box), strip_energy(i1, box)
         if not B0 or not B1: continue
         ref = [min(a, b) for a, b in zip(B0, B1)]
-        worst, at = 1e9, None
+        worst, at, raw, rawat = 1e9, None, 1e9, None
         for i in range(i0 + 1, i1):
             E = strip_energy(i, box)
             r_ = float(np.median([e / max(rf, 1e-3) for e, rf in zip(E, ref)]))
+            if r_ < raw: raw, rawat = r_, i
+            # (a leaf lifted over the stack, nearer the eye and so larger, covers it with its own paper for a frame or two: the strip is then the leaf's, not
+            # the stack's. A frame with a quarter of the strip or more under a leaf's outline (book.js probeLeaf) is not a measure of the stack)
+            if covered(i, box) >= .25: continue
             if r_ < worst: worst, at = r_, i
-        (fail if worst < .6 else info)(f'{lab}：{name}侧书口在翻页中最弱时只有前后的 {worst:.0%}（帧 {at}）')
+        cov = f'；被叶片盖住一部分的那些帧里最低 {raw:.0%}（帧 {rawat}）' if rawat is not None and rawat != at else ''
+        (fail if worst < .6 else info)(f'{lab}：{name}侧书口在翻页中最弱时只有前后的 {worst:.0%}（帧 {at}）{cov}')
 
 # the stacks' widths beside the pages as the leaves turned together go: no sudden change (a side's
 # thickness gone at once as they lift, come back at once as they land), each side changing only as
@@ -262,14 +316,23 @@ for c in starts:
         step = max((abs(b - a) for a, b in zip(v, v[1:])), default=0)
         if tot > 1 and step > max(1.5, .35 * tot):
             fail(f'{lab}：{nm}书口一帧里变了 {step:.1f} px（总共变 {tot:.1f} px），厚度是突然消失或出现的')
-        else: info(f'{lab}：{nm}书口 {v[0]:.1f} → {v[-1]:.1f} px，单帧最大变化 {step:.2f} px')
+        else: info(f'{lab}：{nm}书口 {v[0]:.1f} → {v[-1]:.1f} px，单帧最大变化 {step:.2f} px（{"按画出来的墙量" if all(r.get("drawn") for r in rows) else "按写下的宽度"}）')
     mid = [r for r in rows if .3 <= r['ct'] <= .6]
-    if mid and rows:
+    if mid and rows and not (c.get('riffle') and not c.get('sim')):          # (the canvas's riffle: the stacks change a leaf at a time; the true book's are measured as drawn)
         if abs(mid[0]['off'] - rows[-1]['off']) > .5: fail(f'{lab}：纸叠在半空时，离开的一侧还没有变成剩下的厚度')
         if abs(mid[0]['on'] - rows[0]['on']) > .5: fail(f'{lab}：纸叠在半空时，落下的一侧已经变厚了')
 
 for c in starts:
     if c['N'] < 2: continue
+    if c.get('riffle') and c.get('sim'):             # (the true book's: every leaf measured in every frame, the probe's r.leaf: stretch, under the page, one through the next: above)
+        en_ = next((e['t'] for e in ends if e['t'] >= c['t']), 1e18)
+        lf_ = [r['leaf'] for r in frames if r.get('leaf') and c['t'] - .05 <= r['t'] <= en_ + .05]
+        if not lf_: fail(f'多张逐张翻（{c["N"]} 张，画 {c["M"]} 张，{when(c["t"])}）：叶片没有测量记录'); continue
+        g_ = [x['gap'] for x in lf_ if x.get('gap') is not None]
+        info(f'多张逐张翻（{c["N"]} 张，画 {c["M"]} 张，{when(c["t"])}）：{len(lf_)} 帧，每片叶子都量过：整行拉伸 ≤{max(x.get("stRow") or 0 for x in lf_) * 100:.4f}%，单段最多多出 {max(x.get("stAbs") or 0 for x in lf_):.3f} px（相对 {max(x["stretch"] for x in lf_) * 100:.1f}%，是书沟墙边 0.35 px 长的短段），穿页 ≤{max(x["pen"] for x in lf_):.2f} px，相邻两片最近 {min(g_) if g_ else float("nan"):.3f} px，相交 {sum(x.get("cross") or 0 for x in lf_)} 处')
+        continue
+    if c.get('riffle'):                              # (riffled one by one on the canvas: its order is unit tested)
+        info(f'多张逐张翻（{c["N"]} 张，画 {c["M"]} 张，{when(c["t"])}）'); continue
     rows = [r for r in curl if 'stretch' in r and c['t'] - .05 <= r['wall'] and r['wall'] <= next((e['t'] for e in ends if e['t'] >= c['t']), 1e18)]
     if not rows: fail(f'多张一起翻（{c["N"]} 张，{when(c["t"])}）：没有测量记录'); continue
     lab = f'多张一起翻（{c["N"]} 张，画 {c["M"]} 层，每层 {c["tau"] * c["N"] / c["M"]:.2f} px，{when(c["t"])}）'
@@ -305,6 +368,22 @@ def evidence(i, m):
     sheet = Image.new('RGB', (w * 3 + 8, h), (255, 255, 255))
     for k, im in enumerate(ims): sheet.paste(im, ((w + 4) * k, 0))
     sheet.save(f'{OUT}/evidence_{i:05d}.jpg', quality=88)
+# (where the leaves are on the window in a frame: the union of their boxes over the frame and its neighbours, a margin of 60 px for the shadow they throw)
+def leaf_box(i, pad=60):
+    bs = [leaf_rows[k]['leaf']['box'] for k in range(bisect.bisect_left(leaf_t, ts[max(0, i - 1)] - .03), bisect.bisect_right(leaf_t, ts[min(len(ts) - 1, i + 1)] + .03))]
+    return [min(b[0] for b in bs) - pad, min(b[1] for b in bs) - pad, max(b[2] for b in bs) + pad, max(b[3] for b in bs) + pad] if bs else None
+COMB = 30                                  # (px a frame the leaves go at least, for their comb to be sampled across its period: the leaves of a jump are 70-100 px apart)
+def leaf_speed(i):
+    """the furthest any point of the leaves moved between two frames drawn, px, over the frames i-1 .. i+1 (book.js probeLeaf)"""
+    lo, hi = bisect.bisect_left(leaf_t, ts[max(0, i - 1)] - .03), bisect.bisect_right(leaf_t, ts[min(len(ts) - 1, i + 1)] + .03)
+    return max([leaf_rows[k].get('jump', {}).get('leaf', 0) for k in range(lo, hi)], default=0)
+def outside_cells(m, box):
+    """how many of the cells that flashed (m > 6) lie wholly outside the box (window css px; none: all of them)"""
+    WW, HH = float(os.environ.get('W', 1500)), float(os.environ.get('H', 950)); n_ = 0
+    for r_, q_ in zip(*np.nonzero(m > 6)):
+        x0, x1, y0, y1 = q_ * WW / G[1], (q_ + 1) * WW / G[1], r_ * HH / G[0], (r_ + 1) * HH / G[0]
+        if not box or x1 < box[0] or x0 > box[2] or y1 < box[1] or y0 > box[3]: n_ += 1
+    return n_
 step_rows = []
 for k in range(len(acts) - 1):
     name, t0 = acts[k]; t1 = acts[k + 1][1]
@@ -324,11 +403,33 @@ for k in range(len(acts) - 1):
         if dk > 6: dips.append((i, round(dk, 1), round(darea, 2)))
         big = max(big, float(x.max()))
     step_rows.append((name, len(idx), big, flashes, dips))
+    # (a jump's leaves go over as a comb: six sheets a leaf's width or two apart, each frame 50-100 px on. Sampled every 17-50 ms the comb's picture
+    # now and then comes round to the one of two frames before, the frame between differing from both: a flash by this test, though the leaves' own
+    # positions run smoothly (the contact sheet of frames 492-503 of a jump, s8: each leaf's front edge a step further on in every frame). So a flash of a jump
+    # at real speed that lies inside the leaves' own box (and a margin: their shadow), over less than 40% of the window, while the leaves go at a comb's pace
+    # (COMB px a frame: its period), is noted, however strong (a comb's stripes are paper against shadow, 90-130 a cell), to be looked at slowed: run.sh plays
+    # the jumps once more at TTSLOW=6, where every flash is a fail. A flash outside that box, or wide, or while the leaves are slow, is a fail all the same)
+    alias = name.startswith('jump') and not os.environ.get('TTSLOW')
     for i, s, ar in flashes:
         if ar >= .2 and not skipped(ts[i]):
-            fail(f'闪一帧（大片画面只在这一帧不同）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）')
             a, b, c = L(i - 1), L(i), L(i + 1)
-            evidence(i, np.minimum(cells(np.abs(b - a)), cells(np.abs(c - b))) - cells(np.abs(c - a)))
+            m_ = np.minimum(cells(np.abs(b - a)), cells(np.abs(c - b))) - cells(np.abs(c - a))
+            evidence(i, m_)
+            msg = f'闪一帧（大片画面只在这一帧不同）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）'
+            if not alias: fail(msg); continue
+            out_, sp_ = outside_cells(m_, leaf_box(i)), leaf_speed(i)
+            if ar > .4 or out_ >= 2: fail(msg + f'——{"面积超过 40%" if ar > .4 else "在叶片的范围之外"}（{out_} 格在叶片的框外）：不是叶片梳齿的混叠')
+            elif sp_ < COMB: fail(msg + f'——叶片此刻只走了 {sp_:.0f} px/帧（梳齿的齿距 {COMB} px 以上才会混叠）：不是混叠')
+            else: info(msg + f'——叠翻的叶片排成梳齿，叶片这几帧走了 {sp_:.0f} px/帧（> {COMB}，近齿距），采样混叠，且都在叶片的框内、面积不到 40%；TTSLOW=6 慢放复核')
+    # (and a flash of less than a fifth of the window that lies outside the leaves' box and their shadow's margin, two cells or more: there is nothing there that
+    # moves with the leaves, so it is a stripe, a frame or a light coming and going, not the leaf's shadow or its comb: a fail)
+    for i, s, ar in flashes:
+        if ar < .2 and not skipped(ts[i]) and leaf_box(i):
+            a, b, c = L(i - 1), L(i), L(i + 1)
+            m_ = np.minimum(cells(np.abs(b - a)), cells(np.abs(c - b))) - cells(np.abs(c - a))
+            out_ = outside_cells(m_, leaf_box(i))
+            if out_ >= 2:
+                evidence(i, m_); fail(f'闪一帧（局部，不在叶片的范围里）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}，{out_} 格在叶片的框外（evidence_{i:05d}.jpg）')
     for i, s, ar in dips:
         if ar >= .2 and not skipped(ts[i]):
             fail(f'暗一帧（大片画面只在这一帧变暗）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）')
@@ -385,8 +486,10 @@ for e in evs:
     trip.paste(Image.fromarray(Bm[y0:y1, x0:x1].astype(np.uint8)), (x1 - x0, 0))
     trip.paste(Image.fromarray(np.clip(D * 6, 0, 255).astype(np.uint8)).convert('RGB'), (2 * (x1 - x0), 0))
     trip.thumbnail((3600, 1400)); trip.save(f'{OUT}/handoff_{len(hand)}.jpg', quality=88)
-    (fail if mean > 3 or p99 > 60 else warn if mean > 1.2 else info)(
-        f'交接（三维画面 → 页面）{when(e["t"])}：平均差 {mean:.2f}，99.5% 分位 {p99:.0f}（帧 {i0} → {i1}，handoff_{len(hand)}.jpg）')
+    # (ONLY=jumps, run.sh's slowed second run: the book opened cold, without the pinch tab's run before it that had its pictures made: the scene's last picture
+    # is of the low-resolution stand-ins, the page's the finished ones. The opening is checked in the first run, which is warm: noted here, not failed)
+    (info if JUMPS_ONLY else fail if mean > 3 or p99 > 60 else warn if mean > 1.2 else info)(
+        f'交接（三维画面 → 页面）{when(e["t"])}：平均差 {mean:.2f}，99.5% 分位 {p99:.0f}（帧 {i0} → {i1}，handoff_{len(hand)}.jpg）' + ('——只跑跳页的冷启动，不判定' if JUMPS_ONLY and (mean > 1.2 or p99 > 60) else ''))
 
 # and the other way: the page's last picture against the scene's first laid over it (a book put
 # away from reading, or the bookcase gone to), before the camera moves
@@ -491,3 +594,4 @@ for s_, rs in st.items():
 open(f'{OUT}/report.md', 'w').write('\n'.join(md) + '\n')
 print('\n'.join(md))
 print(f'\nFAIL {len(FAIL)}  WARN {len(WARN)}')
+sys.exit(1 if FAIL else 0)

@@ -8,8 +8,8 @@ html, body { margin: 0; height: 100%; }
    All textures are drawn for this app (img/*.svg): no game assets. The reading themes
    (light / dim / invert) change the pages; the chrome stays as it is. */
 body {
-  --slate: #2b3335; --slate-2: #232a2c; --slate-3: #1a2021; --wine: #4f1c2b; --wine-2: #3b1420;
-  --gold: #b39552; --gold-hi: #d2b675; --gold-lo: #7d6840; --teal: #24504b; --teal-hi: #3f7f76;
+  --slate: #1f1814; --slate-2: #18120f; --slate-3: #110d0b; --wine: #4f1c2b; --wine-2: #3b1420;
+  --gold: #b39552; --gold-hi: #d2b675; --gold-lo: #7d6840; --teal: #7e1f19; --teal-hi: #a8342a;
   --ink: #efe6cf; --ink-2: #b9b09a; --good: #7cc47f; --bad: #e0705f;
   --bg: #241216; --panel: var(--slate); --text: var(--ink); --muted: var(--ink-2); --line: #45413a;
   --btn: var(--slate-2); --btn-hover: #333d3f; --seg: var(--slate-3); --seg-on: var(--gold); --seg-on-text: #1b160d;
@@ -32,7 +32,7 @@ body {
   color: var(--text);
   /* the table: grain, the felt's patches (one piece, wider than any window: a small one repeated
      lay in stripes across it), the damask woven in, and the light falling off down it */
-  background: var(--noise), url("img/felt.png"), url("img/table-damask.svg"), radial-gradient(120% 80% at 50% 0%, #3c1c23, var(--bg));
+  background: var(--noise), url("img/felt.png"), url("img/table-damask.svg"), radial-gradient(120% 80% at 50% 0%, #401c26, #2e161d);   /* (book.js velvetAt, magnifier.js: the same) */
   background-size: auto, 3840px 2400px, auto, auto;
 }
 
@@ -44,7 +44,7 @@ body {
   border-bottom: 2px solid var(--gold-lo);
   position: fixed; left: 0; right: 0; top: 0; z-index: 30;
   box-shadow: 0 1px 0 var(--gold), 0 2px 0 #0b0e0e, 0 10px 24px rgba(0,0,0,.55);
-  transform: translateY(-115%); transition: transform .22s ease;
+  transform: translateY(calc(-100% - 48px)); transition: transform .22s ease;   /* (its ornament and shadow too: out of sight) */
 }
 body.bar-shown .toolbar, body.bar-pinned .toolbar { transform: none; }
 body.bar-pinned main { padding-top: calc(var(--bar-h, 48px) + 3px); }
@@ -66,7 +66,7 @@ body.bar-pinned main { padding-top: calc(var(--bar-h, 48px) + 3px); }
 button, select {
   font: inherit; color: var(--ink); cursor: pointer; height: 32px; padding: 0 12px;
   border: 1.5px solid var(--gold); border-radius: 16px;
-  background: radial-gradient(circle at 50% 30%, #33605a, var(--teal) 45%, #15302d);
+  background: radial-gradient(circle at 50% 30%, #3a2c24, #1d1511 45%, #0d0907);
   box-shadow: inset 0 0 0 1.5px #0c1a19, inset 0 2px 3px rgba(255,255,255,.12), 0 1px 3px rgba(0,0,0,.6);
   text-shadow: 0 1px 1px rgba(0,0,0,.6);
   transition: border-color .12s, box-shadow .12s, filter .12s;
@@ -80,7 +80,7 @@ button svg, .seg svg, .tabs svg, .chk svg, .selwrap > svg { width: 18px; height:
 svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; margin-right: 2px; }
 button.toggle.on, .chk:has(input:checked) {
   border-color: var(--gold-hi);
-  background: radial-gradient(circle at 50% 30%, #6aa79b, var(--teal-hi) 45%, #1f4a45);
+  background: radial-gradient(circle at 50% 30%, #c0503f, var(--teal-hi) 45%, #5a1410);
   box-shadow: inset 0 0 0 1.5px #0c1a19, 0 0 10px rgba(240,212,142,.5);
 }
 /* selects: a recessed slot with a thin gold edge */
@@ -107,7 +107,7 @@ select.wide { max-width: 240px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill svg { width: 17px; height: 17px; color: var(--gold-hi); }
 .chk { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; color: var(--ink);
-  border: 1.5px solid var(--gold); background: radial-gradient(circle at 50% 30%, #33605a, var(--teal) 45%, #15302d);
+  border: 1.5px solid var(--gold); background: radial-gradient(circle at 50% 30%, #3a2c24, #1d1511 45%, #0d0907);
   box-shadow: inset 0 0 0 1.5px #0c1a19, 0 1px 3px rgba(0,0,0,.6); }
 .chk input { position: absolute; opacity: 0; pointer-events: none; }
 .selwrap { position: relative; display: inline-flex; align-items: center; }
@@ -130,7 +130,7 @@ body:not(.spread) .spread-only { display: none; }
 }
 .phead::after, .dhead::after {
   content: ""; position: absolute; left: 50%; bottom: -10px; width: 160px; height: 18px; transform: translateX(-50%);
-  background: url("img/flourish.svg") center / contain no-repeat; pointer-events: none;
+  background: url("img/flourish.png") center / contain no-repeat; pointer-events: none;
 }
 .pop { position: fixed; right: 14px; top: 60px; z-index: 32; width: 380px; border-radius: 8px 8px 4px 4px; padding: 0 20px 16px; }
 .pop h3.phead { margin: 0 -20px 18px; padding: 12px 0 14px; font-size: 18px; border-radius: 7px 7px 0 0; }
@@ -145,6 +145,10 @@ main { flex: 1; display: flex; min-height: 0; height: 100vh; }
 .pane { flex: 1; overflow: auto; min-height: 0; min-width: 0; position: relative; padding: 6px; scrollbar-width: thin; }
 #pagebox, body:not(.mode-list) #trans { min-height: 100%; display: flex; flex-direction: column; justify-content: center; }
 body.fit-width #pagebox, body.fit-width:not(.mode-list) #trans { justify-content: flex-start; }
+/* the open book on the desk (app.js, deskplan.js): placed by the plan, never scrolled */
+body.desk-laid #pagebox, body.desk-laid:not(.mode-list) #trans { justify-content: center; }
+body:not(.book) .book-only { display: none; }
+body.book .flat-only { display: none; }
 #right { border-left: 1px solid var(--line); }
 body.layout-tb #right { display: none; }
 body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
@@ -154,6 +158,7 @@ body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
 /* page-sized sheets: identical sizes on both sides */
 .sheet { position: relative; overflow: hidden; background: #fff; box-shadow: var(--shadow); border-radius: 2px;
   flex: none; filter: var(--sheet-filter); transition: filter .2s; }
+body.snap .sheet { transition: none; }
 .sheet.blank { background: transparent; box-shadow: none; filter: none; display: grid; place-items: center; color: var(--muted); }
 .sheet.blank.todo { border: 1px dashed var(--line); }
 .sheet > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
@@ -193,6 +198,7 @@ body.mode-list #trans { max-width: 46em; }
 .sent { cursor: pointer; border-radius: 3px; }
 .sent.b { font-weight: 700; -webkit-text-stroke: var(--bold-stroke, 0em) currentColor; }
 .sent.i { font-style: italic; }
+.sent .zh em { font-style: normal; -webkit-text-emphasis: filled dot; text-emphasis: filled dot; text-emphasis-position: under right; }
 .sent .en { display: none; }
 body.mode-list.show-en .sent { display: block; margin-bottom: .5em; }
 body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13px/1.45 -apple-system, sans-serif; }
@@ -206,14 +212,50 @@ body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13
   mix-blend-mode: multiply; --pencil: #55524d; --rubric: #9a2a18; --hand: #2a1d14; }
 .marks path { fill: none; stroke-linecap: round; }
 .marks .pencil .line { stroke: var(--pencil); }
-.marks .ink .line, .marks .rule { stroke: var(--rubric); }
+.marks .ink .line, .marks .rule, .marks .word path { stroke: var(--rubric); }
 .marks text { fill: var(--hand); font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols2', serif; }
 body.theme-dim .sheet > .marks { --rubric: #bf371f; }
 body.mode-list:not(.theme-light) #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --rubric: #e56a4c; --hand: #e4d9c3; }
 
+/* ---------------------------------------------------------------- the dictionary card (dict.js):
+   德语助手's page in a card on the desk, tinted as the book's paper is (a filter on the whole frame:
+   their page draws some characters as pictures, which a theme of their own would leave white) */
+#dictCard { display: flex; flex-direction: column; right: auto; padding: 0; overflow: hidden; z-index: 33; }
+#dictCard[hidden] { display: none; }
+.dict-head { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px 9px;
+  background: var(--wine-bg); color: #f6ecd4; border-bottom: 2px solid var(--gold); }
+.dict-word { font: 600 19px/1.3 Georgia, serif; overflow-wrap: anywhere; }
+.dict-bar { display: flex; gap: 6px; align-items: center; grid-column: 2; grid-row: 1; }
+.dict-form { grid-column: 1 / -1; justify-self: start; }
+.dict-here { grid-column: 1 / -1; font-size: 13px; color: #e8d9b6; }
+.dict-here:empty, .dict-form[hidden] { display: none; }
+#dictCard button, #dictCard .dict-link { font: inherit; font-size: 12.5px; line-height: 1.6; color: #f6ecd4; background: none;
+  border: 1px solid var(--gold-lo); border-radius: 3px; padding: 0 7px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+#dictCard button:hover, #dictCard .dict-link:hover { border-color: var(--gold-hi); color: #fff; }
+#dictCard .dict-shut { font-size: 17px; line-height: 1.15; }
+#dictCard .dict-back { display: none; }
+#dictCard.gone .dict-back { display: inline-block; border-color: var(--gold-hi); }
+.dict-page { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; filter: sepia(.3) brightness(.97); }
+body.theme-dim .dict-page { filter: sepia(.35) brightness(.8); }
+body.theme-invert .dict-page { filter: invert(.9) hue-rotate(180deg); }
+
 /* ---------------------------------------------------------------- notes marks */
 .sent.noted { box-shadow: inset 0 -0.28em 0 rgba(46, 160, 90, .30); }
 .hlrect.noted { box-shadow: inset 0 -4px 0 #bfe6cb; }
+
+/* the translator's notes (a translation brought in by tools/align): a small vermilion reference
+   mark after a sentence that has one; the note itself in the bar when the sentence is picked */
+.sent.tnoted .zh::after { content: "※"; font-size: .58em; line-height: 0; vertical-align: super;
+  color: #9a2a18; -webkit-text-stroke: 0; font-weight: 400; font-style: normal; }
+body.theme-dim .sheet .sent.tnoted .zh::after { color: #bf371f; }
+body.mode-list:not(.theme-light) #trans .sent.tnoted .zh::after { color: #e56a4c; }
+.ncard.tcard .nmeta { color: var(--gold-hi); letter-spacing: .08em; }
+.ncard.tcard .ntext { white-space: normal; }
+.ncard.tcard .ntext b { color: var(--gold-hi); font-weight: 600; }
+.tcredit { margin: 7px 2px 0; font-size: 11px; color: var(--muted); text-align: right; }
+/* (the bar with them in it, put beside the book: features.js, besideBook) */
+#notePop.beside { transform: none; min-width: 0; max-width: none; max-height: calc(100vh - 84px); }
+#notePop.beside #npNotes:not(:empty), #notePop.beside #npEditor:not([hidden]) { width: auto; }
 
 /* ---------------------------------------------------------------- side drawer */
 /* Open drawer = a column on the right, under the top bar: the pages make room for it (no overlap). */
@@ -246,6 +288,20 @@ html[data-vt^=drawer] #notePop:not([hidden]) { view-transition-name: notepop; }
 ::view-transition-image-pair(lamp) { isolation: auto; }
 html[data-vt=drawer-open]::view-transition-new(drawer) { animation: vt-in .7s cubic-bezier(.45,.05,.25,1) both; }
 html[data-vt=drawer-close]::view-transition-old(drawer) { animation: vt-out .7s cubic-bezier(.45,.05,.25,1) both; }
+/* (the pages: the new picture alone, moved and scaled from where the old was. The two crossfaded were the old text and the new a little apart, one over
+   the other, both half seen through to the felt, in the fill's — its margins are not in step with the page's size) */
+html[data-vt^=drawer]::view-transition-old(vt-l), html[data-vt^=drawer]::view-transition-old(vt-r) { display: none; }
+html[data-vt^=drawer]::view-transition-new(vt-l), html[data-vt^=drawer]::view-transition-new(vt-r) { animation: none; opacity: 1; }
+/* (another arrangement of the pages: the old one gone before the new is up — faded across each
+   other, two sizes of the same lines lay over one another) */
+/* (through the table's dark: between the two pictures the browser's own white showed, a flash) */
+html[data-vt=layout]::view-transition { background: #241418; }
+html[data-vt=layout]::view-transition-old(root) { animation: vt-gone .16s ease-in both; }
+html[data-vt=layout]::view-transition-new(root) { animation: vt-come .2s .13s ease-out both; }
+@keyframes vt-gone { to { opacity: 0; } }
+html[data-vt=resize]::view-transition-old(root) { display: none; }
+html[data-vt=resize]::view-transition-new(root) { animation: none; opacity: 1; }
+@keyframes vt-come { from { opacity: 0; } }
 @keyframes vt-in { from { transform: translateX(100%); opacity: .4; } }
 @keyframes vt-out { to { transform: translateX(100%); opacity: .4; } }
 #drawer[hidden] { display: none; }                /* author display:flex would beat [hidden] */
@@ -447,7 +503,14 @@ body.native #viewPop .vsec:has(#modeSeg), body.native #viewPop .vrow:has(#layout
   border-radius: 4px; box-shadow: inset 0 2px 6px rgba(0,0,0,.5); }
 #libSummary .big { color: var(--ink); font-size: 26px; text-shadow: 0 1px 3px #000; }
 .bar { height: 7px; background: #0f1314; border: 1px solid #0b0e0e; border-radius: 1px; box-shadow: inset 0 1px 2px rgba(0,0,0,.7), 0 1px 0 rgba(200,168,98,.2); }
-.bar > i { background: linear-gradient(180deg, #6fb2c4, #2f6f86); border-radius: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
+/* a brass rule filling an engraved groove, scored at each tenth */
+.bar { position: relative; }
+.bar > i { background: linear-gradient(180deg, #ecd391, #b08c46 45%, #6e5022); border-radius: 0; box-shadow: inset 0 1px 0 rgba(255,250,225,.5); }
+.bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(12,8,3,.55) calc(10% - 1px) 10%); }
+/* a finished book needs no gauge: a hairline between the books instead */
+.lbook + .lbook { box-shadow: inset 0 1px 0 rgba(200,168,98,.16); border-radius: 0; }
+/* a tailpiece under an empty page of the drawer */
+.dlist .empty::after { content: ""; display: block; height: 34px; margin-top: 18px; background: url("img/flourish.png") center / contain no-repeat; opacity: .62; }
 .bar.small { height: 4px; }
 #libSummary .dot.on { background: var(--good); box-shadow: 0 0 0 3px rgba(124,196,127,.22); }
 
@@ -472,10 +535,10 @@ body {
   --btn-face-on: radial-gradient(circle at 50% 34%, #4f9286, #2f6b62 46%, #153a36 100%);
   --btn-shadow: 0 0 0 1px #060808, 0 3px 5px rgba(0,0,0,.7), 0 1px 1px rgba(0,0,0,.8), inset 0 -3px 5px rgba(0,0,0,.5), inset 0 1px 1px rgba(255,255,255,.08);
   --corners-img:
-    url("img/corner-tl.svg") left 3px top 3px / 44px no-repeat padding-box,
-    url("img/corner-tr.svg") right 3px top 3px / 44px no-repeat padding-box,
-    url("img/corner-bl.svg") left 3px bottom 3px / 44px no-repeat padding-box,
-    url("img/corner-br.svg") right 3px bottom 3px / 44px no-repeat padding-box;
+    url("img/corner-tl.png") left 2px top 2px / 54px no-repeat padding-box,
+    url("img/corner-tr.png") right 2px top 2px / 54px no-repeat padding-box,
+    url("img/corner-bl.png") left 2px bottom 2px / 54px no-repeat padding-box,
+    url("img/corner-br.png") right 2px bottom 2px / 54px no-repeat padding-box;
   --slate-pb: var(--noise) padding-box, var(--fans) padding-box, linear-gradient(180deg, #343e40, var(--slate) 160px, var(--slate-2)) padding-box;
 }
 
@@ -520,12 +583,12 @@ select:hover { filter: brightness(1.06); box-shadow: 0 0 0 1px #060808, 0 0 5px 
   box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 1px 0 #060808, 0 14px 30px rgba(0,0,0,.6), 0 4px 8px rgba(0,0,0,.5);
 }
 .toolbar::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: -12px; height: 18px; pointer-events: none;
-  background: url("img/vine.svg") 0 0 / 120px 18px repeat-x;
+  content: ""; position: absolute; left: 0; right: 0; bottom: -14px; height: 22px; pointer-events: none;
+  background: url("img/vine.png") 0 0 / 160px 22px repeat-x;
 }
 .toolbar > .group + .group::before {
-  width: 13px; height: 32px; margin: 0 3px; transform: none; box-shadow: none;
-  background: url("img/sep.svg") center / contain no-repeat;
+  width: 18px; height: 36px; margin: 0 3px; transform: none; box-shadow: none;
+  background: url("img/sep.png") center / contain no-repeat;
 }
 
 /* ---- framed panels: gold bevel frame, whiplash corners, deep layered shadow */
@@ -539,6 +602,8 @@ select:hover { filter: brightness(1.06); box-shadow: 0 0 0 1px #060808, 0 0 5px 
 #libSummary, .ncard { box-shadow: 0 0 0 1px #060808, inset 0 2px 10px rgba(0,0,0,.55), 0 3px 6px rgba(0,0,0,.45);
   background: var(--corners-img), linear-gradient(180deg, rgba(10,14,15,.55), rgba(10,14,15,.35)) padding-box, var(--slate-pb), var(--gold-edge) border-box; }
 #libSummary { padding: 14px 18px; background-size: 30px, 30px, 30px, 30px, auto, auto, auto, auto, auto; }
+/* (the index's lists end above its corners: a line of the contents over gilt could not be read) */
+#drawer { padding-bottom: 24px; background-size: 38px, 38px, 38px, 38px, auto, auto, auto, auto, auto; }
 .ncard { --corners-img: none; }
 
 /* headers: wine damask, a gold bevel along the bottom, the whiplash flourish hanging from it */
@@ -549,10 +614,10 @@ select:hover { filter: brightness(1.06); box-shadow: 0 0 0 1px #060808, 0 0 5px 
   box-shadow: inset 0 1px 0 rgba(255,210,190,.08), inset 0 -14px 20px -12px rgba(0,0,0,.65), 0 2px 3px rgba(0,0,0,.6);
   text-shadow: 0 1px 0 #2a0b14, 0 2px 4px rgba(0,0,0,.8);
 }
-.phead::after, .dhead::after { width: 260px; height: 34px; bottom: -18px; }
-.dhead { padding-bottom: 20px; }
-.tabs { margin-top: 26px; }
-.pop h3.phead { margin-bottom: 26px; padding-bottom: 18px; }
+.phead::after, .dhead::after { width: 300px; height: 42px; bottom: -22px; }
+.dhead { padding-bottom: 22px; }
+.tabs { margin-top: 28px; }
+.pop h3.phead { margin-bottom: 28px; padding-bottom: 20px; }
 
 /* tabs: bevelled gold edge, highlight on the top */
 .tabs { border-bottom: 0; background: linear-gradient(90deg, transparent, #8f7240 15%, #b89a5e 50%, #8f7240 85%, transparent) left bottom / 100% 1.5px no-repeat; padding-bottom: 1.5px; }
@@ -686,8 +751,34 @@ body.book .row.curling:not(.beneath) > .edges .under { display: none; }
 /* (the paper under the page itself stays: the old leaf's worn edge shows it as it rises) */
 body.book .edges.wait > svg > :not(polygon.under) { opacity: 0; }
 
+/* ================================================================ a slide deck on the desk (deck.js)
+   One loose sheet in the middle of the window, the stack of the unread under it, the pile of the read beyond it on the left.
+   No second page, no spine: the right pane is not there. */
+body.deck #right { display: none; }
+body.deck #left { padding: 0; scrollbar-width: none; }
+body.deck #left::-webkit-scrollbar { display: none; }
+body.deck main { isolation: isolate; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+body.deck .pane { overflow: visible; z-index: 1; }
+body.deck #pagebox > .row { margin: 0 auto; }
+.deck-row { position: relative; z-index: 3; }
+/* a sentence pointed at on a slide (marks.js draws nothing there: a pencil line is lost on a coloured ground): its box lit */
+body.deck .hl-layer { mix-blend-mode: normal; }
+body.deck .hlrect.hover { background: rgba(255, 216, 96, .2); box-shadow: 0 0 0 1.5px rgba(255, 216, 96, .55); }
+body.deck .hlrect.pin { background: rgba(255, 216, 96, .3); box-shadow: 0 0 0 2px rgba(255, 224, 120, .85); }
+.deck-stack, .deck-pile { position: absolute; pointer-events: none; }
+.deck-stack { z-index: 0; }
+.deck-pile { z-index: 1; }
+.pile-sheet, .stack-sheet { position: absolute; left: 0; top: 0; background: #f1ece1; filter: var(--sheet-filter);
+  box-shadow: 0 0 0 1px rgba(70,45,15,.55), 0 6px 14px rgba(0,0,0,.5); }
+.stack-sheet { background: #e7e0d0; }
+.pile-sheet > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+/* a sheet in the air: the shadow under it, its own element (only its opacity and place change as it moves) */
+.deck-lift { position: absolute; z-index: -1; pointer-events: none; opacity: 0; will-change: transform, opacity;
+  box-shadow: 0 34px 56px rgba(0,0,0,.55), 0 8px 18px rgba(0,0,0,.4); }
+
 /* the leaf in WebGL (pagecurl.js): over both pages while it turns */
 .leaf-gl { position: fixed; z-index: 26; pointer-events: none; }
+.leaf-gl.lit { z-index: 28; }                 /* (the light on the pages taken onto it: pagecurl.js) */
 
 /* the lamp's light (lamp.js): a picture of it over the book and the turning leaf, multiplying
    them; under the 3D scene (lit by itself) and the bars and panels. (The blending is the box's,
@@ -724,7 +815,30 @@ body.face.face-base .row .sheet { visibility: hidden !important; }
 
 /* the book as a thing on the table (book.js): taken up shut, opened at its bookmark */
 body.bk-hide #main { visibility: hidden; }
+/* the true book (book.js, localStorage.trueBook): the model on the desk shows the pages (their pictures on
+   its bent paper); the reader's own over it stay as the layer that is clicked and selected: invisible */
+body.book.bk-true #pagebox > .row:not(.turning), body.book.bk-true #trans > .row:not(.turning) { opacity: 0; }   /* (.book: the other layouts have no model, and showed an empty table) */
+/* (a leaf turning in the model, book.js trueTurn: the old pages' rows, kept for the turn, are not seen either) */
+body.bk-true.bk-leaf .row.turning { opacity: 0; }
 .bk-scene { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 28; display: block; }
+/* the same scene behind the reader's pages (book.js): the desk the book lies on; and a still of it
+   faded in or out as it comes in front or goes back */
+.bk-scene.desk { z-index: -1; pointer-events: none; }
+/* (the drawer moving the book: the desk behind goes with it, the camera moved in the scene as the
+   pages are: the new picture shown at once, live) */
+html[data-desk][data-vt^=drawer]::view-transition-old(root) { display: none; }
+html[data-desk][data-vt^=drawer]::view-transition-new(root) { animation: none; opacity: 1; }
+.star-hit { position: fixed; z-index: 26; border-radius: 50%; cursor: pointer; }
+.star-hit, .watch-hit { user-select: none; -webkit-user-select: none; }   /* (a double click on them selected the page's text) */
+.star-hit[hidden] { display: none; }
+/* the stars' light falling on the pages (book.js, pageGlow): light on paper gives back in proportion
+   to the paper — what its colour leaves behind multiplied away (#starShade), what it adds dodged on
+   (#starLight): the paper takes its colours, the ink stays ink */
+#starShade, #starLight { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 27; pointer-events: none; mix-blend-mode: multiply; }
+#starLight { mix-blend-mode: color-dodge; }
+#starShade canvas, #starLight canvas { position: absolute; }
+:is(#starShade, #starLight)[hidden], body.face :is(#starShade, #starLight), body.shelf :is(#starShade, #starLight) { display: none; }
+.bk-still { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 28; pointer-events: none; }
 .bk-scene.shelf { cursor: default; touch-action: none; }
 .bk-scene.shelf.over { cursor: pointer; }
 /* the bookcase looked at (book.js): the reader's chrome put away; what the case says over it */
@@ -760,7 +874,7 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
 /* (said once as the study is come to, then out of the way) */
 #shelfHud.on .sh-hint { animation: sh-hint-away .9s ease 8s forwards; }
 @keyframes sh-hint-away { to { opacity: 0; visibility: hidden; } }
-@media (max-width: 1419px) { .sh-hint { display: none; } }   /* (else it runs into the controls) */
+@media (max-width: 1580px) { .sh-hint { display: none; } }   /* (else it runs into the controls) */
 .sh-hint kbd { margin-right: 2px; opacity: .8; }
 /* where one looks in the study (book.js): the fire, the window across the desk, the cases of the run
    by their numbers, in brass along the foot; what is next that way at the window's sides; the hour
@@ -776,20 +890,24 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
 .sh-places button.step { min-width: 22px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--gold-hi); }
 .sh-places span { padding: 0 3px 0 10px; border-left: 1px solid rgba(207, 174, 106, .3); font: 12px/18px Baskerville, "Songti SC", serif; color: #cdb98e; letter-spacing: .12em; }
 .sh-turn { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
-  width: 30px; min-height: 96px; padding: 11px 0; border-radius: 999px; pointer-events: auto; cursor: pointer; opacity: .72; transition: opacity .2s ease;
-  color: #ecd9ab; font: 12px/1.2 Baskerville, "Songti SC", serif; text-shadow: 0 1px 2px #000;
-  background: linear-gradient(180deg, rgba(20, 24, 25, .78), rgba(34, 40, 42, .78)); border: 1px solid var(--gold-lo, #8a6f3a);
-  box-shadow: 0 0 0 1px rgba(6, 8, 8, .8), 0 5px 16px rgba(0, 0, 0, .5); }
-.sh-turn:hover { opacity: 1; filter: none; color: #fff4d6; }
-.sh-turn span { writing-mode: vertical-rl; letter-spacing: .24em; }
+  width: 32px; min-height: 110px; padding: 12px 0; border-radius: 999px; pointer-events: auto; cursor: pointer; opacity: .78; transition: opacity .2s ease;
+  color: #f3e2b8; font: 12px/1.2 Baskerville, "Songti SC", serif;
+  text-shadow: 0 -1px 0 rgba(255,244,210,.28), 0 1px 0 #2e1e08, 0 2px 3px rgba(0,0,0,.9);
+  background: linear-gradient(180deg, rgba(22, 27, 28, .86), rgba(35, 42, 44, .86)); border: 1.5px solid var(--gold-lo, #8a6f3a);
+  box-shadow: 0 0 0 1px rgba(6, 8, 8, .85), inset 0 1px 0 rgba(240, 214, 154, .22), 0 6px 18px rgba(0, 0, 0, .58); }
+.sh-turn:hover { opacity: 1; filter: none; color: #fff6dc; }
+.sh-turn span { writing-mode: vertical-rl; letter-spacing: .24em; white-space: nowrap; }
 .sh-turn i { font-style: normal; font-size: 21px; line-height: 14px; color: var(--gold-hi); }
 .sh-turn.left { left: 10px; }
 .sh-turn.right { right: 10px; flex-direction: column-reverse; }
 .sh-turn[hidden] { display: none; }
 .sh-sky { position: absolute; left: 16px; bottom: 12px; display: flex; align-items: center; gap: 8px; pointer-events: auto;
   font-size: 12.5px; color: var(--ink-2); text-shadow: 0 1px 2px #000; white-space: nowrap; }
-.sh-sky .sh-seg { box-shadow: 0 0 0 1px #060808, inset 0 1px 3px rgba(0, 0, 0, .6), 0 4px 14px rgba(0, 0, 0, .55); }
-@media (max-width: 880px) { .sh-sky { bottom: 46px; left: 10px; } .sh-sky > span:first-child { display: none; } }
+/* each picker and its name on one plate, so the name reads over the bright window as over the wall */
+.sh-desk, .sh-sky { padding: 1px 1px 1px 12px; border-radius: 999px; background: linear-gradient(180deg, rgba(17, 21, 22, .9), rgba(34, 40, 42, .9));
+  border: 1px solid var(--gold-lo, #8a6f3a); box-shadow: 0 0 0 1px #060808, 0 4px 14px rgba(0, 0, 0, .5); }
+#shelfHud .sh-desk .sh-seg, #shelfHud .sh-sky .sh-seg { border: 0; background: none; box-shadow: none; }
+@media (max-width: 880px) { .sh-sky { bottom: 46px; left: 10px; padding-left: 1px; } .sh-sky > span:first-child { display: none; } }
 body.face #shelfHud { display: none; }
 
 /* pinch zoom, the page's own (zoom.js): no scrollbars of the window from it; how far in, and back */
@@ -809,7 +927,7 @@ body.face #zoomBadge { display: none; }
 .toolbar > .group.end { justify-self: end; margin-left: 0; gap: 7px; }
 .toolbar > .group + .group::before { display: none; }
 .toolbar > .group.nav::before, .toolbar > .group.nav::after, .toolbar .rule {
-  content: ""; display: block; width: 13px; height: 32px; margin: 0 4px; background: url("img/sep.svg") center / contain no-repeat; }
+  content: ""; display: block; width: 18px; height: 34px; margin: 0 4px; background: url("img/sep.png") center / contain no-repeat; }
 .toolbar > .group.nav::after { transform: scaleX(-1); }
 
 .plate { position: relative; display: flex; align-items: center; gap: 10px; height: 40px; max-width: min(100%, 520px); min-width: 0;
@@ -844,7 +962,7 @@ button.word { display: inline-flex; align-items: center; gap: 6px; padding: 0 13
 .pop.card { position: absolute; top: 46px; right: -118px; left: auto; width: 348px; max-height: calc(100vh - 76px); overflow-y: auto;
   display: block; padding: 0 18px 14px; border-radius: 6px; font-size: 13px; text-align: left; scrollbar-width: thin; }
 .pop.card[hidden] { display: none; }
-.pop.card h3.phead { margin: 0 -18px 22px; }
+.pop.card h3.phead { margin: 0 -18px 28px; padding: 12px 0 18px; }
 .vsec { display: grid; gap: 9px; margin-bottom: 14px; }
 .vsec h4 { display: flex; align-items: center; gap: 10px; margin: 0 0 1px; font-weight: 400; font-size: 12.5px; letter-spacing: .45em; color: var(--gold-hi); }
 .vsec h4::before, .vsec h4::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--gold-lo)); }
@@ -886,7 +1004,8 @@ button.linkish svg { width: 15px; height: 15px; }
   animation: catalog-in .34s cubic-bezier(.2, .7, .2, 1); }
 #catalog[hidden] { display: none; }
 @keyframes catalog-in { from { opacity: 0; transform: translateX(28px); } }
-#catalog > .phead { margin: 0 -18px 24px; padding: 11px 0 17px; font-size: 19px; border-radius: 5px 5px 0 0; }
+#catalog > .phead { margin: 0 -18px 28px; padding: 11px 0 18px; font-size: 19px; border-radius: 5px 5px 0 0; }
+#catalog { padding-bottom: 22px; background-size: 38px, 38px, 38px, 38px, auto, auto, auto, auto, auto; }
 #catClose { position: absolute; right: 10px; top: 9px; }
 #catalog input[type=search] { font: inherit; height: 32px; margin-top: 10px; padding: 0 10px; color: var(--ink);
   background: linear-gradient(180deg, #121718, #1a2021); border: 1px solid var(--gold-lo); border-radius: 4px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6); }
@@ -899,15 +1018,555 @@ button.linkish svg { width: 15px; height: 15px; }
 .sh-cat { font-size: 13px; }
 .sh-cat kbd { margin-left: 4px; }
 /* (the 版式 card scrolls in a low window: corners at its head only) */
-.pop.card { background: url("img/corner-tl.svg") left 3px top 3px / 44px no-repeat padding-box, url("img/corner-tr.svg") right 3px top 3px / 44px no-repeat padding-box, var(--slate-pb), var(--gold-edge) border-box; }
-/* what the study says over itself kept quiet, the room the thing looked at: its name small on a dark
-   plate, a thin brass line about it; the cards' heads with a flourish */
-.sh-head { left: 18px; top: 12px; flex-direction: column; align-items: center; gap: 1px; padding: 6px 18px 7px; text-align: center;
-  border: 1px solid rgba(178, 150, 98, .5); border-radius: 4px; background: var(--noise), linear-gradient(180deg, rgba(36, 31, 24, .84), rgba(26, 22, 17, .84));
-  box-shadow: 0 0 0 1px rgba(8, 7, 5, .7), inset 0 0 0 3px rgba(0, 0, 0, .22), 0 4px 14px rgba(0, 0, 0, .38); text-shadow: 0 1px 2px #000; }
-.sh-title { font-size: 17px; padding-left: .42em; letter-spacing: .42em; color: #eadcb8; }
-.sh-count { font-size: 11px; color: #b9a784; letter-spacing: .08em; }
-#catalog > .phead::after, .pop.card h3.phead::after { content: ""; display: block; height: 15px; margin: 3px auto -9px; width: 140px; background: url("img/flourish.svg") center / contain no-repeat; }
+/* ================================================================ Austrian Habsburg Relief & Craftsmanship (§7.10)
+   Restrained imperial palette (walnut, aged antique gilt, dark wine, olive-stone), elevated with
+   chased Bandlwerk metalwork, layered cornice bevels, and true 3D embossed / engraved relief
+   typography on headers, brass plaques, buttons and section bands (body text kept crisp & readable). */
+.phead, .dhead {
+  color: #f6e7be;
+  text-shadow:
+    0 -1px 0 rgba(255, 248, 224, .45),
+    0 1px 0 #7b5b22,
+    0 2px 0 #4d3510,
+    0 3px 0 #261706,
+    0 5px 9px rgba(0, 0, 0, .92);
+}
+.sh-title {
+  color: #f5e5ba;
+  text-shadow:
+    0 -1px 0 rgba(255, 246, 218, .4),
+    0 1px 0 #785923,
+    0 2px 0 #45300f,
+    0 4px 7px rgba(0, 0, 0, .92);
+}
+.vsec h4, .dlist h5, #trans h4 {
+  color: #edd8a0;
+  text-shadow:
+    0 -1px 0 rgba(255, 246, 220, .32),
+    0 1px 0 #5c4014,
+    0 2px 3px rgba(0, 0, 0, .88);
+}
+#libSummary .big {
+  color: #f6e8c2;
+  text-shadow:
+    0 -1px 0 rgba(255, 248, 226, .42),
+    0 1px 0 #7a5c26,
+    0 2px 0 #473210,
+    0 4px 8px rgba(0, 0, 0, .9);
+}
+/* chased brass book title plaque: hand-engraved recessed lettering with bevel highlight */
+.plate {
+  border: 1.5px solid #3c290a;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 245, 210, .04) 0 1px, transparent 1px 3px),
+    linear-gradient(176deg, #f3e2ad 0%, #d2ae66 28%, #a67f37 54%, #c29c52 76%, #e4ca85 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, .75),
+    inset 0 0 0 2px rgba(255, 238, 190, .48),
+    inset 0 0 0 4px rgba(78, 54, 16, .58),
+    inset 0 -2px 4px rgba(56, 36, 8, .42),
+    0 3px 9px rgba(0, 0, 0, .72),
+    0 0 0 1px #060808;
+}
+.plate-zh {
+  color: #241604;
+  text-shadow:
+    0 1px 0 rgba(255, 248, 218, .76),
+    0 -1px 0 rgba(36, 20, 4, .35),
+    1px 1px 0 rgba(255, 242, 198, .42);
+}
+.plate-en {
+  color: #38240a;
+  opacity: .88;
+  text-shadow: 0 1px 0 rgba(255, 246, 214, .62);
+}
+/* raised relief labels & cast-metal 3D icons across ALL non-body UI controls (ISSUE-05) */
+.toolbar button, .toolbar .seg button, .pop button, .pop .seg button, .tabs button,
+.sh-cat, .sh-back, .sh-reset-desk, .sh-places button, .sh-seg button, .sh-cats button,
+.sh-turn, #drawer button, #catalog button, #worldMapUI button,
+.cact, .lcat, .lread, button.linkish, button.word {
+  text-shadow:
+    0 -1px 0 rgba(255, 246, 214, .26),
+    0 1px 0 #140d05,
+    0 2px 3px rgba(0, 0, 0, .86);
+}
+.toolbar button, .pop button:not(.swrow), .sh-cat, .sh-back, .sh-reset-desk,
+#drawer button:not(.icon), #catalog button:not(.icon), #worldMapUI .wm-tools button,
+#worldMapUI .wmc-acts button {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 212, .20),
+    inset 0 -1.5px 0 rgba(0, 0, 0, .55),
+    0 2px 4px rgba(0, 0, 0, .62);
+}
+.toolbar button:active, .pop button:not(.swrow):active, .sh-cat:active, .sh-back:active, .sh-reset-desk:active {
+  transform: translateY(0.5px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .72), 0 1px 0 rgba(255, 242, 200, .14);
+}
+.vrow > span:first-child, .vrange > span:first-child, .swrow > span,
+.sh-desk > span, .sh-sky > span, .sh-count, .nsp-brand, .nsp-cnt,
+.dhead, .lbook .name, .cat-label {
+  text-shadow:
+    0 -0.8px 0 rgba(255, 246, 218, .18),
+    0 1.2px 0 rgba(10, 6, 2, .92),
+    0 2px 4px rgba(0, 0, 0, .72);
+}
+/* Engraved brass active controls (bright solid-gold pills) */
+.sh-places button.on, .sh-seg button.on, .sh-cats button.on {
+  color: #1c1003;
+  font-weight: 600;
+  text-shadow:
+    0 1px 0 rgba(255, 248, 222, .74),
+    0 -0.8px 0 rgba(42, 24, 4, .32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, .68),
+    inset 0 -1px 2px rgba(72, 46, 10, .48),
+    0 1.5px 4px rgba(0, 0, 0, .58);
+}
+/* Raised gilded relief on dark-recessed active controls (.seg & .tabs) */
+.seg button.on, .tabs button.on {
+  color: #fff5d8;
+  font-weight: 600;
+  text-shadow:
+    0 -1px 0 rgba(255, 250, 226, .42),
+    0 1.2px 0 #140c03,
+    0 2.2px 4px rgba(0, 0, 0, .88);
+}
+kbd {
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .85), 0 -0.5px 0 rgba(255, 246, 218, .22);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, .22), 0 1.5px 2px rgba(0, 0, 0, .72);
+}
+/* Cast-gold 3D relief on ALL UI SVG icons & symbols (body reading content unaffected) */
+.toolbar svg, .pop svg, #drawer svg, #catalog svg, #shelfHud svg, .plate svg,
+button svg.ic, .swrow > svg, .tabs button svg, .seg button svg {
+  filter:
+    drop-shadow(0 -0.75px 0 rgba(255, 248, 220, .38))
+    drop-shadow(0 1.3px 0 rgba(14, 8, 2, .95))
+    drop-shadow(0 2.4px 2.6px rgba(0, 0, 0, .68));
+}
+.sh-places button.on svg, .plate svg {
+  filter:
+    drop-shadow(0 0.9px 0 rgba(255, 248, 220, .72))
+    drop-shadow(0 -0.6px 0 rgba(36, 20, 4, .45));
+}
+.seg button.on svg, .tabs button.on svg {
+  filter:
+    drop-shadow(0 -0.8px 0 rgba(255, 250, 224, .52))
+    drop-shadow(0 1.3px 0 rgba(14, 8, 2, .95))
+    drop-shadow(0 2.4px 3px rgba(0, 0, 0, .75));
+}
+.sh-head {
+  left: 14px;
+  top: 10px;
+  padding: 6px 15px 7px 14px;
+  border: 1.5px solid rgba(196, 164, 102, .62);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(30, 26, 20, .78), rgba(14, 12, 9, .78));
+  box-shadow:
+    0 0 0 1px rgba(8, 7, 5, .82),
+    inset 0 1px 0 rgba(255, 240, 196, .22),
+    inset 0 0 0 3px rgba(0, 0, 0, .28),
+    inset 0 0 0 4px rgba(188, 154, 92, .24),
+    0 6px 18px rgba(0, 0, 0, .52);
+}
+.pop.card { background: url("img/corner-tl.png") left 2px top 2px / 52px no-repeat padding-box, url("img/corner-tr.png") right 2px top 2px / 52px no-repeat padding-box, var(--slate-pb), var(--gold-edge) border-box; }
+#catalog > .phead::after, .pop.card h3.phead::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); bottom: -20px; height: 36px; width: 262px; margin: 0; background: url("img/flourish.png") center / contain no-repeat; }
 /* the book open on the desk, marked in the catalogue */
 .lbook.reading { background: linear-gradient(90deg, rgba(150, 52, 74, .42), rgba(150, 52, 74, .08)); box-shadow: inset 3px 0 0 var(--gold-hi); border-radius: 3px; }
 .lbook.reading .name::after { content: "正在读"; margin-left: 8px; padding: 0 6px; font-size: 10.5px; letter-spacing: .08em; color: #2a1c06; border-radius: 999px; background: linear-gradient(180deg, #f0dca2, #b9934a); vertical-align: 1px; }
+/* bookcase category ribbon (shown while browsing the full-wall shelves, §7.2) */
+.sh-cats { position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  max-width: calc(100vw - 40px); padding: 3px 6px; border-radius: 999px; pointer-events: auto; overflow-x: auto; scrollbar-width: none;
+  background: linear-gradient(180deg, rgba(18, 22, 24, .9), rgba(30, 36, 38, .9)); border: 1px solid var(--gold-lo, #8a6f3a);
+  box-shadow: 0 0 0 1px #060808, inset 0 1px 2px rgba(255, 240, 200, .1), 0 4px 14px rgba(0, 0, 0, .55); }
+.sh-cats[hidden] { display: none; }
+.sh-cats button { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: none;
+  color: var(--ink-2); font: 12px/22px Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
+.sh-cats button:hover { color: #f6ecd4; background: rgba(255, 240, 200, .06); }
+.sh-cats button.on { color: #241806; background: linear-gradient(180deg, #e0ca97, #b49456); text-shadow: 0 1px 0 rgba(255, 245, 214, .45); }
+.sh-cats button i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid rgba(255, 240, 198, .55); flex: none; }
+.sh-cats button em { font-style: normal; opacity: .72; font-size: 11px; }
+/* catalogue category dot & management controls */
+.cat-dir > summary { display: flex; align-items: center; gap: 6px; }
+.cat-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1px solid rgba(255, 238, 190, .55); flex: none; }
+.cat-acts { display: inline-flex; gap: 4px; margin-left: auto; margin-right: 4px; opacity: 0; transition: opacity .15s; }
+.cat-dir > summary:hover .cat-acts, .cat-acts:focus-within { opacity: 1; }
+.cact, .lcat { height: 19px; padding: 0 6px; font-size: 11px; line-height: 17px; border-radius: 3px; border: 1px solid rgba(196, 164, 102, .45);
+  background: rgba(26, 32, 34, .85); color: var(--gold-hi); cursor: pointer; box-shadow: none; }
+.cact:hover, .lcat:hover { background: rgba(196, 164, 102, .24); color: #fff6dc; }
+.lcat { visibility: hidden; flex: none; }
+.lbook:hover .lcat, .lbook .lcat:focus-visible { visibility: visible; }
+.tag-sub { font-size: 10.5px; padding: 0 5px; border-radius: 2px; background: rgba(196, 164, 102, .14); color: var(--ink-2); border: 1px solid rgba(196, 164, 102, .25); flex: none; }
+/* the study's light on the reader's pages (book.js): what falls on paper where they lie, taken from
+   the desk's own picture, multiplies them. Where the 3D book takes over (the camera rising) it is lit
+   by that same light itself. First in the body: under the drawer and what else stands at its height */
+#roomLight, #roomShine { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 26; pointer-events: none; mix-blend-mode: multiply; }
+#roomShine { mix-blend-mode: color-dodge; }
+#roomLight canvas, #roomShine canvas { position: absolute; }
+:is(#roomLight, #roomShine)[hidden], body.face :is(#roomLight, #roomShine), body.shelf :is(#roomLight, #roomShine) { display: none !important; }
+html[data-room] #lampBox, html[data-room] #bookShadow > canvas.lampcast { display: none; }   /* (the lamp's light and shadow are in the desk's) */
+html[data-room] :is(#bookCase, #bookMark, #bookShadow) { visibility: hidden; }   /* (the desk has them, lit: book.js) */
+/* (as the lamp's: the blending is the box's, the name in a view transition its picture's, else the
+   first held frame laid it on unblended, a white window) */
+html[data-vt^=drawer] #roomLight:not([hidden]) > canvas { view-transition-name: daylight; }
+html[data-vt^=drawer] #roomShine:not([hidden]) > canvas { view-transition-name: dayshine; }
+::view-transition-group(daylight) { mix-blend-mode: multiply; }
+::view-transition-group(dayshine) { mix-blend-mode: color-dodge; }
+::view-transition-old(daylight), ::view-transition-old(dayshine) { display: none; }
+::view-transition-new(daylight), ::view-transition-new(dayshine) { animation: none; mix-blend-mode: normal; opacity: 1; }
+::view-transition-image-pair(daylight), ::view-transition-image-pair(dayshine) { isolation: auto; }
+/* the watch beside the open book (deskwatch.js): drawn by its own renderer where the study's camera
+   has it, over the lamp's light (it works that out itself) and under the study's picture */
+.watch-read { position: fixed; z-index: 27; pointer-events: none; }
+.watch-hit { position: fixed; z-index: 27; cursor: pointer; touch-action: none; }
+.watch-read[hidden], .watch-hit[hidden] { display: none; }
+/* zoomed in, what is taken hold of on the desk is not where it is seen: not taken hold of then */
+body.zoomed .watch-hit, body.zoomed .star-hit { display: none; }
+/* Physical laid-paper stationery note stack beside the open book & full-desk search spread-out (§7.7) */
+#noteStack { position: fixed; z-index: 29; pointer-events: auto; user-select: none; transition: opacity .2s ease; }
+#noteStack[hidden], body.face #noteStack, body.shelf #noteStack { display: none !important; }
+#noteStack .ns-under { position: absolute; inset: 0; border-radius: 3px; background: linear-gradient(175deg, #ebe0c4, #d6c6a0);
+  border: 1px solid rgba(110, 84, 48, .35); box-shadow: 0 4px 12px rgba(0, 0, 0, .42); pointer-events: none; }
+#noteStack .ns-under.u1 { transform: rotate(-1.9deg) translate(-3px, 4px); }
+#noteStack .ns-under.u2 { transform: rotate(1.6deg) translate(3px, 7px); }
+#noteStack .ns-under.u3 { transform: rotate(-1.1deg) translate(-1px, 10px); }
+#noteStack .ns-sheet { position: relative; padding: 11px 12px 10px; border-radius: 3px; color: #2a2016;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 21px, rgba(122, 96, 62, .11) 21px 22px),
+    linear-gradient(168deg, #f7f0de 0%, #efe4ca 62%, #e2d3b2 100%);
+  border: 1px solid rgba(132, 98, 54, .48);
+  box-shadow: inset 0 0 0 3px rgba(255, 250, 236, .55), inset 16px 0 0 rgba(160, 62, 42, .06), 0 10px 26px rgba(0, 0, 0, .52); }
+#noteStack .ns-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 6px; margin-bottom: 7px;
+  border-bottom: 1px solid rgba(132, 98, 54, .34); }
+#noteStack .ns-title { font: 600 11.5px/1.2 Baskerville, "Songti SC", serif; letter-spacing: .08em; color: #543b1e; }
+#noteStack .ns-fan { height: 20px; padding: 0 7px; font-size: 10.5px; line-height: 18px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(132, 98, 54, .55); background: rgba(186, 146, 78, .22); color: #462f12; box-shadow: none; }
+#noteStack .ns-fan:hover { background: rgba(186, 146, 78, .42); }
+#noteStack .ns-entries { display: grid; gap: 8px; max-height: 54vh; overflow-y: auto; scrollbar-width: thin; }
+#noteStack .ns-entry { padding: 5px 6px; border-radius: 3px; cursor: pointer; transition: background .15s;
+  border-left: 2px solid rgba(154, 48, 32, .45); }
+#noteStack .ns-entry:hover { background: rgba(164, 126, 64, .14); }
+#noteStack .ns-meta { display: flex; justify-content: space-between; font: italic 600 11px/1.2 "Snell Roundhand", "Bradley Hand", Baskerville, serif; color: #8c2f1f; }
+#noteStack .ns-quote { font: italic 12px/1.55 "Kaiti SC", "STKaiti", "Apple Chancery", "Snell Roundhand", cursive; color: #544230; margin-top: 2px; }
+#noteStack .ns-body { font: 14px/1.62 "Xingkai SC", "HanziPen SC", "Kaiti SC", "STKaiti", "Bradley Hand", "Snell Roundhand", cursive; color: #241910; margin-top: 3px; white-space: pre-wrap; letter-spacing: .02em; }
+#noteStack .ns-entry.fresh-ink .ns-body { animation: ink-dry .95s ease-out both; }
+@keyframes ink-dry {
+  0% { opacity: 0; color: #193860; clip-path: inset(0 100% 0 0); }
+  55% { opacity: 1; color: #243b5c; clip-path: inset(0 0 0 0); }
+  100% { opacity: 1; color: #241910; clip-path: inset(0 0 0 0); }
+}
+#noteStack .ns-nav { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(132, 98, 54, .28); }
+#noteStack .ns-nav button { height: 22px; padding: 0 8px; font-size: 11px; border: 1px solid rgba(132, 98, 54, .42);
+  background: rgba(255, 250, 236, .6); color: #4c3518; border-radius: 3px; cursor: pointer; box-shadow: none; }
+#noteStack .ns-nav button:disabled { opacity: .35; cursor: default; }
+/* Direct on-desk note sheets spread-out (ISSUE-04: NO black full-screen modal! Transparent over the actual desk,
+   real normal letter-sheet proportions, lined archival laid paper & true handwriting typography) */
+#noteSpread { position: fixed; inset: 0; z-index: 44; display: flex; flex-direction: column; padding: 58px 34px 28px;
+  background: none; pointer-events: none; }
+#noteSpread[hidden] { display: none !important; }
+#noteSpread .nsp-bar { pointer-events: auto; align-self: center; width: min(860px, calc(100vw - 64px));
+  display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 999px; margin-bottom: 18px;
+  background: linear-gradient(180deg, rgba(26, 32, 34, .92), rgba(14, 18, 20, .94));
+  border: 1.5px solid var(--gold-lo, #8a6f3a); box-shadow: 0 0 0 1px #060808, 0 10px 26px rgba(0, 0, 0, .58); }
+#noteSpread .nsp-brand { font: 600 13.5px/1.2 Baskerville, "Songti SC", serif; letter-spacing: .18em; color: #f6e7be; white-space: nowrap; }
+#noteSpread .nsp-q { flex: 1; min-width: 150px; height: 28px; padding: 0 12px; color: var(--ink); font: inherit;
+  background: linear-gradient(180deg, #101516, #1a2022); border: 1px solid var(--gold-lo); border-radius: 999px; }
+#noteSpread .nsp-cnt { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+#noteSpread .nsp-close { height: 26px; padding: 0 12px; font-size: 12px; border-radius: 999px; }
+#noteSpread .nsp-grid { pointer-events: auto; flex: 1; overflow-y: auto; display: flex; flex-wrap: wrap;
+  justify-content: center; align-items: flex-end; align-content: flex-end; gap: 24px 28px;
+  padding: 26vh 18px 46px; perspective: 1350px; }
+/* Normal letter-sheet proportions (320 x 430 px laid stationery resting directly on the wooden/velvet desk!) */
+#noteSpread .nsp-sheet { position: relative; width: 324px; min-height: 428px; padding: 26px 24px 24px 44px; border-radius: 2px;
+  color: #241910;
+  background:
+    linear-gradient(90deg, transparent 34px, rgba(162, 58, 42, .26) 34px 35px, transparent 35px),
+    repeating-linear-gradient(180deg, transparent 0 25px, rgba(118, 96, 66, .16) 25px 26px),
+    linear-gradient(166deg, #faf3e2 0%, #f1e6cc 64%, #e5d6b4 100%);
+  border: 1px solid rgba(128, 96, 52, .48);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 252, 240, .65),
+    2px 4px 0 rgba(212, 198, 168, .65),
+    0 18px 34px rgba(0, 0, 0, .58),
+    0 4px 10px rgba(0, 0, 0, .38);
+  transform: rotate(var(--tilt, 0deg));
+  transition: transform .26s cubic-bezier(.2, .8, .2, 1), box-shadow .26s;
+  animation: sheet-deal .38s cubic-bezier(.2, .8, .2, 1) both; }
+#noteSpread .nsp-sheet:hover { transform: rotate(0deg) translateY(-6px) scale(1.02);
+  box-shadow: inset 0 0 0 1px rgba(255, 252, 240, .82), 0 24px 46px rgba(0, 0, 0, .68), 0 0 0 1.5px rgba(204, 166, 88, .85); z-index: 3; }
+@keyframes sheet-deal { from { opacity: 0; transform: translate(60px, 34px) scale(.9) rotate(4deg); } }
+#noteSpread .nsp-shead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  padding-bottom: 5px; margin-bottom: 12px; border-bottom: 1.5px double rgba(132, 98, 54, .45); }
+#noteSpread .nsp-sbook { font: 600 14px/24px "Kaiti SC", "STKaiti", Baskerville, serif; color: #4e3214; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#noteSpread .nsp-snum { font: italic 12px/24px "Snell Roundhand", "Bradley Hand", Baskerville, serif; color: #8c2f1f; white-space: nowrap; }
+#noteSpread .nsp-items { display: grid; gap: 14px; }
+#noteSpread .nsp-item { padding: 4px 6px; margin: 0 -6px; border-radius: 3px; cursor: pointer; transition: background .15s; }
+#noteSpread .nsp-item:hover { background: rgba(176, 134, 62, .14); }
+#noteSpread .nsp-idate { font: italic 600 12.5px/24px "Snell Roundhand", "Bradley Hand", "Kaiti SC", serif; color: #8c2f1f; }
+#noteSpread .nsp-iquote { margin: 0; padding-left: 8px; border-left: 2px solid rgba(154, 48, 32, .45);
+  font: italic 13.5px/26px "Kaiti SC", "STKaiti", "Apple Chancery", cursive; color: #54412e; }
+#noteSpread .nsp-ibody { font: 16px/26px "Xingkai SC", "HanziPen SC", "Kaiti SC", "STKaiti", "Bradley Hand", "Snell Roundhand", cursive;
+  color: #21160d; white-space: pre-wrap; letter-spacing: .025em; }
+#noteSpread .nsp-itags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+#noteSpread .nsp-tag { font: italic 11.5px/18px "Kaiti SC", "Bradley Hand", cursive; padding: 0 7px; border-radius: 999px; background: rgba(154, 48, 32, .11); color: #7a2618; }
+#noteSpread .nsp-empty-sheet { font: 15.5px/26px "Xingkai SC", "HanziPen SC", "Kaiti SC", "STKaiti", "Bradley Hand", cursive; color: #6a553c; padding-top: 26px; }
+#noteSpread .nsp-pages { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+#noteSpread .nsp-pages[hidden] { display: none; }
+#noteSpread .nsp-pages i { font-style: normal; }
+#noteSpread .nsp-pages button { width: 24px; height: 24px; padding: 0; border-radius: 999px; }
+/* on the study's desk (notepaper.js lays each there by its own transform, from the study's camera) */
+#noteSpread.on-desk { display: block; padding: 0; }
+#noteSpread.on-desk .nsp-bar { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 50; margin: 0; }
+#noteSpread.on-desk .nsp-grid { position: absolute; inset: 0; display: block; overflow: hidden; padding: 0; perspective: none; }
+#noteSpread.on-desk .nsp-sheet { position: absolute; left: 0; top: 0; width: 340px; height: 450px; min-height: 0; overflow: hidden;
+  transform-origin: 0 0; animation: none; transition: box-shadow .26s; will-change: transform;
+  box-shadow: inset 0 0 0 1px rgba(255, 252, 240, .65), 1px 3px 0 rgba(196, 180, 148, .6), 5px 9px 18px rgba(0, 0, 0, .46); }
+#noteSpread.on-desk .nsp-sheet:hover { box-shadow: inset 0 0 0 1px rgba(255, 252, 240, .82), 0 22px 38px rgba(0, 0, 0, .55), 0 0 0 1.5px rgba(204, 166, 88, .85); }
+body.notes-on #shelfHud { opacity: 0; pointer-events: none; }
+body.notes-on #shelfHud * { pointer-events: none !important; }
+/* thin-lens magnifier optical distance HUD (§7.8) */
+#lensHud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 45; pointer-events: none;
+  padding: 5px 16px; border-radius: 999px; font: 12.5px/1.3 Baskerville, "Songti SC", serif; letter-spacing: .08em;
+  color: #f4e6c2; background: linear-gradient(180deg, rgba(20, 25, 26, .92), rgba(12, 16, 17, .94));
+  border: 1px solid var(--gold-lo, #8a6f3a); box-shadow: 0 4px 16px rgba(0, 0, 0, .6);
+  opacity: 0; transition: opacity .28s ease; }
+#lensHud.on { opacity: 1; }
+/* perched green-cheeked conure museum morph selector card (§7.11) */
+.sh-reset-desk { font-size: 12.5px; }
+/* Left-wall 19th-century copperplate historical world map interactive overlay (§7.3) */
+#worldMapUI { position: fixed; inset: 54px 48px 48px 48px; z-index: 30; display: grid;
+  grid-template-rows: auto 1fr auto; grid-template-columns: auto 1fr; gap: 8px;
+  padding: 10px 12px; border-radius: 8px; pointer-events: auto;
+  background: linear-gradient(180deg, rgba(24, 18, 13, .92), rgba(16, 12, 9, .94));
+  border: 2px solid var(--gold-lo, #8a6f3a);
+  box-shadow: 0 0 0 1px #060808, inset 0 0 0 2px rgba(240, 212, 142, .14), 0 24px 60px rgba(0, 0, 0, .75); }
+#worldMapUI[hidden] { display: none !important; }
+#worldMapUI .wm-top { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#worldMapUI .wm-crumb { display: inline-flex; align-items: center; gap: 4px; color: #f6e7be; font: 600 13.5px/1.2 Baskerville, "Songti SC", serif; }
+#worldMapUI .wm-crumb button { height: 26px; padding: 0 10px; font-size: 12.5px; }
+#worldMapUI .wm-search { display: inline-flex; gap: 5px; flex: 1; min-width: 180px; max-width: 310px; }
+#worldMapUI .wm-search input { flex: 1; height: 26px; padding: 0 9px; font: 12.5px/1 inherit; color: var(--ink);
+  background: #121718; border: 1px solid var(--gold-lo); border-radius: 4px; }
+#worldMapUI .wm-search button { height: 26px; padding: 0 10px; font-size: 12px; }
+#worldMapUI .wm-layers, #worldMapUI .wm-proj { display: inline-flex; padding: 2px; border-radius: 999px;
+  background: #121617; border: 1px solid var(--gold-lo); gap: 2px; }
+#worldMapUI .wm-layers button, #worldMapUI .wm-proj button { height: 22px; padding: 0 8px; border: 0; border-radius: 999px;
+  background: none; color: var(--ink-2); font-size: 11.5px; cursor: pointer; box-shadow: none; }
+#worldMapUI .wm-layers button.on, #worldMapUI .wm-proj button.on { color: #241806; background: linear-gradient(180deg, #dfca96, #b09152); }
+#worldMapUI .wm-tools { display: flex; flex-direction: column; gap: 5px; padding: 6px 5px; border-radius: 6px;
+  background: rgba(18, 22, 24, .88); border: 1px solid rgba(176, 146, 86, .4); align-self: start; }
+#worldMapUI .wm-tools button { height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: 4px; white-space: nowrap; }
+#worldMapUI .wm-tools button.on { background: linear-gradient(180deg, #dfc994, #ab8b4d); color: #241806; }
+#worldMapUI .wm-stage { position: relative; min-width: 0; min-height: 0; display: flex; gap: 8px; overflow: hidden;
+  border-radius: 4px; border: 1px solid rgba(146, 114, 58, .55); background: #d8caa8; }
+#worldMapUI .wm-stage canvas { display: block; flex: 1; cursor: grab; touch-action: none; }
+#worldMapUI .wm-stage canvas:active { cursor: grabbing; }
+#worldMapUI .wm-hover { position: fixed; z-index: 40; pointer-events: none; padding: 4px 10px; border-radius: 4px;
+  background: rgba(246, 238, 218, .96); color: #2a1a08; border: 1px solid #8a6428;
+  font: 600 12px/1.3 "Songti SC", Baskerville, serif; box-shadow: 0 4px 12px rgba(0, 0, 0, .45); }
+#worldMapUI .wm-hover[hidden] { display: none; }
+#worldMapUI .wm-card { position: absolute; right: 20px; top: 54px; width: 288px; max-height: calc(100% - 120px); overflow-y: auto;
+  padding: 13px 15px; border-radius: 7px; color: var(--ink);
+  background: linear-gradient(180deg, rgba(28, 34, 36, .95), rgba(16, 20, 22, .96));
+  border: 1.5px solid var(--gold-lo); box-shadow: 0 14px 36px rgba(0, 0, 0, .72); }
+#worldMapUI .wm-card[hidden] { display: none; }
+#worldMapUI .wmc-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(196, 164, 102, .28); padding-bottom: 7px; }
+#worldMapUI .wmc-zh { font: 600 16px/1.25 "Songti SC", Baskerville, serif; color: #f6e7be; }
+#worldMapUI .wmc-orig { font: italic 11.5px/1.3 Baskerville, Georgia, serif; color: var(--gold-hi); margin-top: 2px; }
+#worldMapUI .wmc-x { width: 24px; height: 24px; padding: 0; border-radius: 50%; font-size: 16px; }
+#worldMapUI .wmc-facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: 0 0 10px; font-size: 12px; }
+#worldMapUI .wmc-facts dt { color: var(--gold-hi); }
+#worldMapUI .wmc-facts dd { margin: 0; color: var(--ink); }
+#worldMapUI .wmc-acts { display: flex; gap: 6px; margin-bottom: 8px; }
+#worldMapUI .wmc-acts button { flex: 1; height: 28px; font-size: 12px; }
+#worldMapUI .wmc-cmp { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-2); margin-bottom: 8px; padding-top: 6px; border-top: 1px solid rgba(196, 164, 102, .2); }
+#worldMapUI .wmc-cmp select { height: 24px; font-size: 11.5px; padding: 0 20px 0 6px; }
+#worldMapUI .wmc-cmp button { height: 24px; padding: 0 8px; font-size: 11.5px; }
+#worldMapUI .wmc-cmp button.on { background: linear-gradient(180deg, #dfc994, #ab8b4d); color: #241806; }
+#worldMapUI .wmc-sec { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(196, 164, 102, .22); }
+#worldMapUI .wmc-sec h5 { margin: 0 0 5px; font-size: 11.5px; color: var(--gold-hi); letter-spacing: .12em; }
+#worldMapUI .wmc-link { display: block; width: 100%; text-align: left; height: auto; padding: 4px 7px; margin-bottom: 4px;
+  font-size: 11.5px; border-radius: 4px; background: rgba(255, 245, 220, .05); border: 1px solid rgba(196, 164, 102, .22); color: var(--ink); box-shadow: none; }
+#worldMapUI .wmc-link:hover { background: rgba(196, 164, 102, .18); }
+#worldMapUI .wm-ruler { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 10px; border-radius: 999px;
+  background: linear-gradient(180deg, #2d2314, #1b140a); border: 1.5px solid #9c7c3e;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 196, .22), 0 4px 14px rgba(0, 0, 0, .55); }
+#worldMapUI .wm-miles { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 2px; scrollbar-width: none; }
+#worldMapUI .wm-miles button { height: 24px; padding: 0 9px; border: 0; border-radius: 999px; background: none;
+  color: #d6c39a; font: 600 12px/24px Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
+#worldMapUI .wm-miles button:hover { color: #fff6dc; background: rgba(255, 240, 196, .08); }
+#worldMapUI .wm-miles button.on { color: #241604; background: linear-gradient(180deg, #f2deaa, #c29a4f); text-shadow: 0 1px 0 rgba(255, 248, 220, .5); }
+#worldMapUI .wm-date { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #d6c39a; white-space: nowrap; }
+#worldMapUI .wm-date input { height: 24px; font-size: 11.5px; padding: 0 6px; color: #f6ecd4; background: #14120e; border: 1px solid #8a6f3a; border-radius: 4px; }
+
+/* The bar for a picked sentence is small: its corners smaller, its words clear of them, and no wider
+   than what is in it (it widens when there are notes to show or one to write) */
+#notePop { width: fit-content; min-width: 260px; max-width: min(560px, 94vw); padding: 11px 30px;
+  background: url("img/corner-tl.png") left 1px top 1px / 24px no-repeat padding-box, url("img/corner-tr.png") right 1px top 1px / 24px no-repeat padding-box,
+    url("img/corner-bl.png") left 1px bottom 1px / 24px no-repeat padding-box, url("img/corner-br.png") right 1px bottom 1px / 24px no-repeat padding-box,
+    var(--slate-pb), var(--gold-edge) border-box; }
+#notePop .nphead { gap: 22px; }
+#notePop #npNotes:not(:empty), #notePop #npEditor:not([hidden]) { width: min(500px, calc(94vw - 64px)); }
+
+/* a note pointed at: the lines of the book it was made from, beside its sheet (notepaper.js) */
+.nsp-slip { position: fixed; z-index: 60; margin: 0; padding: 8px 8px 5px; pointer-events: none; border-radius: 3px;
+  background: #f1e8d2; box-shadow: 0 0 0 1px rgba(90, 66, 30, .4), 0 3px 6px rgba(0, 0, 0, .35), 0 18px 42px rgba(0, 0, 0, .55);
+  animation: nsp-slip-in .18s ease-out; }
+@keyframes nsp-slip-in { from { opacity: 0; transform: translateY(5px); } }
+.nsp-slip-win { position: relative; overflow: hidden; background: #f4ecd6; isolation: isolate; }
+.nsp-slip-page { position: absolute; }
+.nsp-slip-page img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; mix-blend-mode: multiply; }
+.nsp-slip-page iframe { position: absolute; left: 0; top: 0; border: 0; mix-blend-mode: multiply; }
+.nsp-slip-page i { position: absolute; height: 2px; border-radius: 1px; background: rgba(172, 44, 28, .86); }
+.nsp-slip figcaption { margin-top: 5px; text-align: right; font: 11.5px/1.35 Baskerville, "Songti SC", serif; color: #4a3a22; }
+
+
+/* ================================================================ the shapes of the controls
+   (img/make_ornaments.py, controls()): no rounded boxes, pills or discs. Buttons are gilt-rimmed
+   enamel plates with their corners cut in; the bars and trays they sit in the same, sunk; the one
+   chosen a brass plate; a switch a brass bolt in its slot; the dots lozenges. Laid by border-image
+   over each box, whose size and place stay as they were. */
+button, .chk, button.toggle.on, .chk:has(input:checked), button.primary, button.primary:hover {
+  border-style: solid; border-radius: 0; background: none; box-shadow: none; }
+button, .chk { border-image: url("img/ui-btn.png") 30 fill / 10px / 3px stretch; }
+button.toggle.on, .chk:has(input:checked) { border-image: url("img/ui-btn-on.png") 30 fill / 10px / 3px stretch; }
+button.primary { border-image: url("img/ui-btn-go.png") 30 fill / 10px / 3px stretch; }
+button:hover, .chk:hover, button.toggle.on:hover { box-shadow: none; filter: brightness(1.18); }
+button:active { box-shadow: none; filter: brightness(.86); }
+.toolbar button, .pop button:not(.swrow), .sh-cat, .sh-back, .sh-reset-desk, #drawer button:not(.icon), #catalog button:not(.icon),
+#worldMapUI .wm-tools button, #worldMapUI .wmc-acts button, .toolbar button:active, .pop button:not(.swrow):active,
+.sh-cat:active, .sh-back:active, .sh-reset-desk:active { box-shadow: none; }
+
+/* sunk trays: segmented choices, the study's bars and pickers, what is written into */
+.seg, .sh-head, .sh-places, .sh-cats, .sh-desk, .sh-sky, .sh-hint, .sh-tip, .sh-turn, #zoomBadge, #noteSpread .nsp-bar,
+#drawer input[type=search], #catalog input[type=search], #noteSpread .nsp-q, #worldMapUI .wm-search input,
+#worldMapUI .wm-ruler, #worldMapUI .wm-layers, #worldMapUI .wm-proj, .tabs button {
+  border: 1.5px solid transparent; border-radius: 0; background: none; box-shadow: none;
+  border-image: url("img/ui-tray.png") 33 fill / 11px / 3px stretch; }
+.sh-turn:hover { filter: brightness(1.18); }
+#drawer input[type=search]:focus, #catalog input[type=search]:focus, #noteSpread .nsp-q:focus, #worldMapUI .wm-search input:focus {
+  outline: none; filter: brightness(1.3); }
+select, select:hover { border-radius: 0; background: #151b1c content-box; box-shadow: none;
+  border-image: url("img/ui-select.png") 30 66 30 33 fill / 10px 22px 10px 11px / 3px stretch; }
+
+/* the one chosen */
+.seg button, .seg button:hover { border-radius: 0; border-image: none; }
+.seg button.on { background: none; box-shadow: none; border-image: url("img/ui-frame.png") 21 fill / 7px stretch; }
+.sh-seg button, .sh-places button, .sh-cats button, #worldMapUI .wm-layers button, #worldMapUI .wm-proj button,
+#worldMapUI .wm-miles button { border: 1px solid transparent; border-radius: 0; border-image: none; }
+.sh-seg button.on, .sh-places button.on, .sh-cats button.on, #worldMapUI .wm-layers button.on, #worldMapUI .wm-proj button.on,
+#worldMapUI .wm-miles button.on, #worldMapUI .wm-tools button.on, #worldMapUI .wmc-cmp button.on, .chip.on {
+  background: none; box-shadow: none; color: #1c1003; border-image: url("img/ui-chosen.png") 21 fill / 7px stretch; }
+#shelfHud .sh-desk .sh-seg, #shelfHud .sh-sky .sh-seg { border: 0; border-image: none; }
+
+/* the drawer's tabs */
+.tabs { gap: 7px; padding: 0 3px 8px; }
+.tabs button:hover { box-shadow: none; }
+.tabs button.on { background: none; box-shadow: none; border-image: url("img/ui-btn-on.png") 30 fill / 10px / 3px stretch; }
+
+/* the small ones */
+.chip, .cact, .lcat, .cact:hover, .lcat:hover, .lbook .lread, .ncard .nact button, #noteSpread .nsp-close,
+#noteSpread .nsp-pages button, #worldMapUI .wm-tools button, #worldMapUI .wmc-x, #worldMapUI .wmc-link { border-radius: 0; }
+.chip, .cact, .lcat, .cact:hover, .lcat:hover { background: none; }
+.cact, .lcat { border: 1px solid transparent; border-image: url("img/ui-btn.png") 30 fill / 8px / 2px stretch; }
+#noteStack .ns-fan, #noteStack .ns-nav button, #noteStack .ns-fan:hover { border-radius: 0; background: none;
+  border-image: url("img/ui-slip.png") 21 fill / 7px stretch; }
+#noteStack .ns-fan:hover, #noteStack .ns-nav button:hover { filter: brightness(.88); }
+
+/* the brass plate with the book's name */
+.plate, .plate:hover { border-radius: 0; background: none; box-shadow: none;
+  border-image: url("img/ui-plate.png") 39 fill / 13px / 3px stretch; }
+.plate:hover { filter: brightness(1.08); }
+.plate-ic { border: 1px solid transparent; border-radius: 0; background: none; box-shadow: none;
+  border-image: url("img/ui-btn.png") 30 fill / 8px / 1px stretch; }
+.plate::after { border-radius: 0; transform: rotate(45deg); box-shadow: 0 0 0 1px rgba(70, 50, 14, .6);
+  background: linear-gradient(135deg, #fff1c6, #b08a44 55%, #6d5122); }
+.plate-bar { bottom: 5px; left: 49px; right: 25px; }
+
+/* switches and sliders: brass bolts */
+.sw { border-radius: 0; box-shadow: inset 0 1px 4px rgba(0, 0, 0, .8), 0 0 0 1px var(--gold-lo), 0 0 0 2px #060808; }
+.sw::after { width: 15px; border-radius: 1px;
+  background: repeating-linear-gradient(90deg, rgba(30, 20, 4, .5) 0 1px, transparent 1px 4px) 3px 3px / 10px 10px no-repeat,
+    linear-gradient(180deg, #a8987a, #6a5530 60%, #4c3a1c); }
+.swrow.on .sw::after, .swrow:has(input:checked) .sw::after {
+  background: repeating-linear-gradient(90deg, rgba(90, 62, 14, .6) 0 1px, transparent 1px 4px) 3px 3px / 10px 10px no-repeat,
+    linear-gradient(180deg, #fff3cd, #c8a255 50%, #8a6a32); }
+input[type=range] { -webkit-appearance: none; appearance: none; height: 20px; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(180deg, #070909, #222a2b);
+  box-shadow: 0 0 0 1px var(--gold-lo); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 20px; margin-top: -8px;
+  clip-path: polygon(50% 0, 100% 22%, 100% 78%, 50% 100%, 0 78%, 0 22%);
+  background: linear-gradient(90deg, #fff3cd, #c8a255 45%, #7a5a22); }
+
+/* a tick box: a brass-rimmed cell, a gilt lozenge in it when ticked (not the switches', which are
+   their own) */
+.pop.mini label.chk2 input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; cursor: pointer;
+  background: linear-gradient(180deg, #070909, #1d2324); box-shadow: 0 0 0 1px var(--gold-lo), 0 0 0 2px #060808, inset 0 1px 3px #000; }
+.pop.mini label.chk2 input[type=checkbox]:checked { background:
+    linear-gradient(135deg, #fff3cd, #c8a255 50%, #7a5a22) center / 100% 100% no-repeat;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); box-shadow: none; }
+
+/* dots and the lamp's mark: lozenges; panels, labels and keys: square corners */
+.sh-cats button i, .cat-dot, #libSummary .dot, #lampKnob { border-radius: 0; transform: rotate(45deg); }
+.pop, .pop.mini, .pop.card, #notePop, #drawer, #catalog, #libSummary, .ncard, .pop h3.phead, #catalog > .phead, #neText,
+.nsp-tag, #noteSpread .nsp-tag, .tag-sub, .tag-kind, .lbook.reading, .lbook.reading .name::after, kbd,
+#worldMapUI .wm-card, #worldMapUI .wm-tools, #worldMapUI .wm-stage { border-radius: 0; }
+
+/* the lost bullet (app.js sentSpan) */
+.sent.blt .zh, .sent.blt .en { font-family: "Zapf Dingbats", "Apple Symbols", serif; font-style: normal; font-weight: normal; font-size: .82em; }
+.tbox .tp.hang { text-indent: -1.1em; }
+.tbox .tp.hang .sent.blt .zh { display: inline-block; width: 1.34em; text-indent: 0; }
+
+/* ==== After the Kronprinzenwerk's binding (Vienna 1886–1902; binding.js, tools/study_assets/build_kpw_ui.py):
+   its border of rosettes under the bars and heads, the acanthus of its board's foot as the heads' centre piece
+   and of its lower corners in the panels' corners, one rosette upright between the toolbar's groups, its
+   endpapers as the grounds: the black-and-gold sprig behind the bars and panels, the roundels in wine behind
+   the heads. Taken up only where the pictures are on this machine (html.kpw). */
+html.kpw, html.kpw body {
+  --slate-bg: var(--noise), url("assets/kpw/ground.jpg") 0 0 / 180px, linear-gradient(180deg, #2a201a, #1d1612 140px, #140f0c);
+  --corners-img:
+    url("assets/kpw/corner-tl.png") left 3px top 3px / 58px no-repeat padding-box,
+    url("assets/kpw/corner-tr.png") right 3px top 3px / 58px no-repeat padding-box,
+    url("assets/kpw/corner-bl.png") left 3px bottom 3px / 58px no-repeat padding-box,
+    url("assets/kpw/corner-br.png") right 3px bottom 3px / 58px no-repeat padding-box;
+  --fans: url("assets/kpw/ground.jpg") 0 0 / 180px;
+  --damask: url("assets/kpw/ground.jpg");
+  /* (the cards and pop-ups on the strapwork endpaper, the bars and drawer on the sprigs) */
+  --slate-pb: var(--noise) padding-box, url("assets/kpw/ground-strap.jpg") 0 0 / 210px padding-box,
+    linear-gradient(180deg, rgba(40,30,24,.55), rgba(20,14,11,.35) 160px, rgba(12,9,7,.5)) padding-box;
+  --wine-bg: var(--noise), url("assets/kpw/ground-red.jpg") 0 0 / 150px, linear-gradient(180deg, #6a2233, var(--wine) 55%, var(--wine-2));
+}
+html.kpw .toolbar {
+  background: var(--noise), url("assets/kpw/ground.jpg") 0 0 / 180px, linear-gradient(180deg, #2a201a, #1a1310 60%, #110c0a);
+  padding-bottom: 6px;
+}
+html.kpw .toolbar::after { bottom: -11px; height: 12px; background: url("assets/kpw/band.png") 0 0 / auto 12px repeat-x;
+  filter: drop-shadow(0 3px 4px rgba(0,0,0,.6)); }
+html.kpw .phead, html.kpw .dhead { border-bottom: 0; box-shadow: 0 1px 0 #0b0e0e; }
+html.kpw .phead::before, html.kpw .dhead::before { content: ""; position: absolute; left: 0; right: 0; bottom: -10px; height: 10px;
+  background: url("assets/kpw/band.png") 0 0 / auto 10px repeat-x; pointer-events: none; }
+html.kpw .phead::after, html.kpw .dhead::after { bottom: -18px; width: 140px; height: 27px;
+  background: url("assets/kpw/frieze.png") center / contain no-repeat; filter: drop-shadow(0 1px 1px rgba(0,0,0,.8)); z-index: 1; }
+html.kpw #catalog > .phead::after, html.kpw .pop.card h3.phead::after { bottom: -20px; height: 34px; width: 176px;
+  background: url("assets/kpw/frieze.png") center / contain no-repeat; }
+html.kpw .dlist .empty::after { background: url("assets/kpw/frieze.png") center / contain no-repeat; opacity: .75; }
+html.kpw .pop.card { background: url("assets/kpw/corner-tl.png") left 3px top 3px / 56px no-repeat padding-box,
+  url("assets/kpw/corner-tr.png") right 3px top 3px / 56px no-repeat padding-box, var(--slate-pb), var(--gold-edge) border-box; }
+html.kpw #notePop { background: url("assets/kpw/corner-tl.png") left 1px top 1px / 26px no-repeat padding-box,
+  url("assets/kpw/corner-tr.png") right 1px top 1px / 26px no-repeat padding-box,
+  url("assets/kpw/corner-bl.png") left 1px bottom 1px / 26px no-repeat padding-box,
+  url("assets/kpw/corner-br.png") right 1px bottom 1px / 26px no-repeat padding-box, var(--slate-pb), var(--gold-edge) border-box; }
+html.kpw .toolbar > .group.nav::before, html.kpw .toolbar > .group.nav::after, html.kpw .toolbar .rule {
+  width: 12px; background: url("assets/kpw/sep.png") center / contain no-repeat; }
+
+/* a book on its way from the cloud (cloudbook.js) */
+#cloudLine { position: fixed; z-index: 60; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+  max-width: calc(100vw - 48px); padding: 8px 12px 8px 20px; color: #efe3c4; font: 14px/22px Baskerville, "Songti SC", serif; letter-spacing: .02em;
+  border: 1px solid transparent; border-image: url("img/ui-tray.png") 33 fill / 11px / 3px stretch; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55));
+  animation: cloud-in .25s ease-out; }
+body.shelf #cloudLine { bottom: 64px; }                         /* (over the study's row of places) */
+#cloudLine[hidden] { display: none; }
+#cloudLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#cloudLine button { flex: none; height: 26px; padding: 0 12px; font-size: 13px; }
+@keyframes cloud-in { from { opacity: 0; transform: translate(-50%, 8px); } }

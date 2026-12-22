@@ -1,0 +1,148 @@
+// What the page does when something else happens in the middle of a turn (docs/refactor-2026-12.md, stage 2: the lifecycle must not stick):
+// a window resize, Z (fill), the drawer, a jump by the contents list, and another book opened in the middle of a jump. Each: the turn asked for,
+// the interruption a moment after, then how long till the lifecycle is idle again (it must be about the turn's own time, not the watchdog's
+// 30 s) and whether anything threw. A deck is turned the same way (deck.js). Also a slide deck taken in the study (book.js openDeck: its volume drawn
+// from the pile or a case, its sheets laid on the desk) from a book and from a deck, and interrupted half way: Escape, another book asked for,
+// a resize, reduced motion, the slide's picture not to be had. After each: no sheets in the scene, no class of the study left, nothing on the move.
+//   BASE=http://127.0.0.1:8766 node tools/dev/stress.mjs
+// env: BOOK (id:page, a book read in the model), OTHER (id the book switch goes to), DECK (id:page), PORT (9337), LIMIT (ms a lifecycle may take to
+// settle, 6000), ONLY (comma: names of the cases)
+// A headless Chrome of its own, killed by pid after. Exit code 1 if a case stuck or threw.
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const BASE = process.env.BASE || 'http://127.0.0.1:8766';
+if (/:8765\b/.test(BASE)) { console.error('stress: not the user\'s 8765'); process.exit(2); }
+const PORT = +(process.env.PORT || 9337), LIMIT = +(process.env.LIMIT || 6000);
+const [BOOK, PAGE] = (process.env.BOOK || 'der-zauberberg-0be246:12').split(':');
+const OTHER = process.env.OTHER || 'ad1-6b3666';
+const [DECK, DECKP] = (process.env.DECK || '1011-84a533-print:3').split(':');
+const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
+const W = 1511, H = 900;
+const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/stressprof.`);
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`,
+  '--force-device-scale-factor=1', `--user-data-dir=${prof}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
+  const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  return f(input, init); }; })();`;
+let con = [], bad = 0;
+try {
+  for (let i = 0; i < 60; i++) { try { await fetch(`http://127.0.0.1:${PORT}/json/version`); break; } catch { await sleep(200); } }
+  const target = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json();
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  let id = 0; const pend = new Map();
+  const send = (method, params = {}) => new Promise((r) => { pend.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  ws.onmessage = (m) => { const d = JSON.parse(m.data);
+    if (pend.has(d.id)) { pend.get(d.id)(d.result ?? { error: d.error }); pend.delete(d.id); return; }
+    if (d.method === 'Runtime.exceptionThrown') con.push(`EXC ${(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text).slice(0, 240)}`);
+    if (d.method === 'Runtime.consoleAPICalled' && /error|warn/.test(d.params.type)) con.push(`${d.params.type} ${d.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 200)}`); };
+  await new Promise((r) => { ws.onopen = r; });
+  await send('Runtime.enable'); await send('Page.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: GUARD });
+  const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); return r.result?.value ?? r.exceptionDetails?.exception?.description; };
+  const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 0, mobile: false });
+  const key = async (k, vk) => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, windowsVirtualKeyCode: vk }); };
+  const open = async (book, page) => {
+    await size(W, H);
+    await send('Page.navigate', { url: `${BASE}/data/books.json` }); await sleep(300);
+    await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); 1`);
+    await send('Page.navigate', { url: `${BASE}/#book=${book}&page=${page}` });
+    await sleep(9000);
+    for (let i = 0; i < 100 && (await ev('S.turn.state')) !== 'idle'; i++) await sleep(200);
+  };
+  // the lifecycle's state, and what is left over of the turn
+  const state = () => ev(`JSON.stringify({ st: S.turn.state, pend: S.turn.pend.size, turning: document.querySelectorAll(".row.turning").length, id: S.book.id, ui: S.ui, units: S.units.length, quiet: Sched.quiet(),
+    sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, browsing: !!window.__bkState?.().browsing,
+    left: ['bk-hide', 'shelf-going', 'shelf', 'bk-wait'].filter((c) => document.body.classList.contains(c)) })`);
+  // (the study: opened from what is read, a deck of the pile or of a case picked out of what lies in it, and asked for)
+  const picked = { id: null };
+  const study = (where, ms = 0) => async () => {
+    await key('s', 83);
+    for (let i = 0; i < 150 && !(await ev('!!window.__bkState?.().browsing')); i++) await sleep(100);
+    for (let i = 0; i < 120 && !(await ev('!!window.__studyLook?.()?.settled')); i++) await sleep(100);
+    picked.id = await ev(`(() => { const d = new Set(S.books.filter((b) => b.deck && b.pages.length).map((b) => b.id));
+      const it = (window.__shelfItems?.() || []).filter((i) => d.has(i.id) && !i.gone && i.id !== S.book.id);
+      return (it.find((i) => ${where === 'pile' ? 'i.desk >= 0' : 'i.desk < 0'}) || {}).id || null; })()`);
+    if (!picked.id) throw new Error(`no deck on the ${where}`);
+    await ev(`openBook(${JSON.stringify(picked.id)}); 1`);
+  };
+  const reduced = (on) => send('Emulation.setEmulatedMedia', { media: '', features: on ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [] });
+  const settle = async () => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 40000) { const s = JSON.parse(await state()); if (s.st === 'idle') return Date.now() - t0; await sleep(50); }
+    return Infinity;
+  };
+  const cases = {
+    'resize-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => size(1180, 760), after: () => size(W, H) },
+    // (at other moments of the turn: while its pictures are waited for, its pages laid out, its leaf in the air)
+    'resize-mid-turn-500': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => size(1180, 760), after: () => size(W, H) },
+    'resize-mid-turn-900': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 900, then: () => size(1180, 760), after: () => size(W, H) },
+    'resize-mid-turn-1300': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 1300, then: () => size(1180, 760), after: () => size(W, H) },
+    'fill-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => key('z', 90), after: () => key('z', 90) },
+    'drawer-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => ev('openDrawer("toc"); 1'), after: () => ev('closeDrawer?.(); 1') },
+    'contents-jump-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => ev('go(S.book.id, S.units[Math.min(S.units.length - 1, S.ui + 20)][0], null); 1') },
+    'jump-then-other-book': { book: [BOOK, PAGE], go: () => ev('turnTo(Math.min(S.units.length - 1, S.ui + 15)); 1'), wait: 500, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), expect: OTHER },
+    'deck-resize-mid-turn': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 150, then: () => size(1180, 760), after: () => size(W, H) },
+    'deck-resize-mid-turn-40': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 40, then: () => size(1180, 760), after: () => size(W, H) },
+    'deck-resize-mid-turn-300': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 300, then: () => size(1180, 760), after: () => size(W, H) },
+    'deck-contents-jump-mid-turn': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 150, then: () => ev('go(S.book.id, S.units[S.units.length - 1][0], null); 1') },
+    'deck-other-book': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 200, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), expect: OTHER },
+    // (a deck taken in the study)
+    'study-deck-pile': { book: [BOOK, PAGE], go: study('pile'), wait: 200, then: () => {}, expect: () => picked.id },
+    'study-deck-case': { book: [BOOK, PAGE], go: study('case'), wait: 200, then: () => {}, expect: () => picked.id },
+    'study-deck-from-deck-pile': { book: [DECK, DECKP], go: study('pile'), wait: 200, then: () => {}, expect: () => picked.id },
+    'study-deck-from-deck-case': { book: [DECK, DECKP], go: study('case'), wait: 200, then: () => {}, expect: () => picked.id },
+    'study-deck-escape-mid': { book: [BOOK, PAGE], go: study('pile'), wait: 6500, then: () => key('Escape', 27), expect: () => picked.id },
+    'study-deck-case-escape-mid': { book: [BOOK, PAGE], go: study('case'), wait: 8600, then: () => key('Escape', 27), expect: () => picked.id },
+    'study-deck-other-mid': { book: [BOOK, PAGE], go: study('pile'), wait: 6500, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), expect: OTHER },
+    'study-deck-case-other-mid': { book: [DECK, DECKP], go: study('case'), wait: 3500, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), expect: OTHER },
+    'study-deck-resize-mid': { book: [BOOK, PAGE], go: study('pile'), wait: 6500, then: () => size(1180, 760), after: () => size(W, H), expect: () => picked.id },
+    'study-deck-case-resize-mid': { book: [BOOK, PAGE], go: study('case'), wait: 8600, then: () => size(1180, 760), after: () => size(W, H), expect: () => picked.id },
+    'study-deck-from-deck-resize-mid': { book: [DECK, DECKP], go: study('case'), wait: 3500, then: () => size(1180, 760), after: () => size(W, H), expect: () => picked.id },
+    'study-deck-reduced-motion': { book: [BOOK, PAGE], go: async () => { await reduced(true); await study('pile')(); }, wait: 200, then: () => {}, after: () => reduced(false), expect: () => picked.id },
+    // (the slide's picture not to be had: its volume put back, the old fade)
+    'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
+      await send('Network.enable');
+      await key('s', 83);
+      for (let i = 0; i < 150 && !(await ev('!!window.__bkState?.().browsing')); i++) await sleep(100);
+      for (let i = 0; i < 120 && !(await ev('!!window.__studyLook?.()?.settled')); i++) await sleep(100);
+      picked.id = await ev(`(() => { const d = new Set(S.books.filter((b) => b.deck && b.pages.length).map((b) => b.id));
+        return ((window.__shelfItems?.() || []).find((i) => d.has(i.id) && i.desk >= 0 && !i.gone) || {}).id || null; })()`);
+      if (!picked.id) throw new Error('no deck on the pile');
+      await send('Network.setBlockedURLs', { urls: [`*api/page?book=${picked.id}*`] });
+      await ev(`openBook(${JSON.stringify(picked.id)}); 1`);
+    }, wait: 200, then: () => {}, after: () => send('Network.setBlockedURLs', { urls: [] }), expect: () => picked.id },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    if (ONLY.length && !ONLY.includes(name)) continue;
+    con = [];
+    await open(...c.book);
+    await ev('window.__t0 = performance.now(); 1');
+    try { await c.go(); } catch (e) { bad++; console.log(`FAIL ${name}: ${e.message}`); await c.after?.(); continue; }
+    await sleep(c.wait ?? 120);
+    await c.then();
+    const took = await settle();
+    await sleep(1500);                                   // (the book switch and its animations out of the way before the end state is read)
+    for (let i = 0; i < 100 && (await ev('!!(window.BookAnim && BookAnim.busy()) || S.opening')); i++) await sleep(200);
+    const s = JSON.parse(await state());
+    await c.after?.();
+    await sleep(800);
+    const why = [];
+    if (took > LIMIT) why.push(`lifecycle took ${took === Infinity ? '> 40 s' : took + ' ms'} to idle`);
+    if (s.pend || s.turning) why.push(`left over: pend ${s.pend}, rows turning ${s.turning}`);
+    const want = typeof c.expect === 'function' ? c.expect() : c.expect;
+    if (want && s.id !== want) why.push(`book is ${s.id}, not ${want}`);
+    if (s.sheets) why.push('sheets left in the scene');
+    if (s.left.length) why.push(`classes left: ${s.left.join(' ')}`);
+    if (s.busy || s.browsing) why.push(`still on the move: busy ${s.busy}, browsing ${s.browsing}`);
+    if (s.ui >= s.units) why.push(`page ${s.ui} of ${s.units}`);
+    const errs = con.filter((l) => /^EXC|^error/.test(l));
+    if (errs.length) why.push(`${errs.length} errors: ${errs[0]}`);
+    if (why.length) bad++;
+    console.log(`${why.length ? 'FAIL' : 'ok  '} ${name}: idle after ${took === Infinity ? '>40 s' : took + ' ms'}, ${s.id} ui ${s.ui}/${s.units}${why.length ? ' | ' + why.join('; ') : ''}`);
+    if (con.length && !errs.length) console.log(`     (${con.length} warnings: ${con[0].slice(0, 120)})`);
+  }
+  ws.close();
+} finally { chrome.kill(); await sleep(500); try { chrome.kill('SIGKILL'); } catch {} fs.rmSync(prof, { recursive: true, force: true }); }
+process.exit(bad ? 1 : 0);

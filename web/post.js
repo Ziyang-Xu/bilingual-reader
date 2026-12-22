@@ -1,0 +1,620 @@
+// The study as an eye sees it (its shade wherever the camera is; what is out of focus only as one
+// sits back from the page): where things meet, the room's light does not get in (screen-space ambient occlusion);
+// what is nearer or further than what is looked at goes soft, the eye following the pointer (depth of
+// field; the view through the window as far off as can be); a faint glare about the window and the
+// flames. The scene is drawn into a target of its own with its depth; the passes work at half css
+// pixels (what they make is soft) and are laid back over it at full size, so a Retina window keeps
+// its sixty frames. While the view moves, each frame is mixed with those before, carried to where they
+// now fall: a hair line of gilt, a speck of light on a moulding, the shade in a frame's rebate blink
+// no more as the head moves (ISSUE-12). Still, nothing is mixed: the picture is the frame itself, with
+// no grain crawling in it (ISSUE-07).
+import * as THREE from './vendor/three.module.js';
+
+const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+// the point seen at uv, in the eye's frame
+const VIEW = `
+uniform sampler2D tDepth;
+uniform mat4 invProj;
+vec3 viewAt(vec2 uv) {
+  // (the depth and the point it was taken at of the same pixel: else a wall seen aslant came out ridged)
+  vec2 size = vec2(textureSize(tDepth, 0));
+  ivec2 at = ivec2(clamp(uv * size, vec2(0.0), size - 1.0));
+  float z = texelFetch(tDepth, at, 0).r;
+  vec4 p = invProj * vec4((vec2(at) + 0.5) / size * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+  return p.xyz / p.w;
+}`;
+// how much of the room's light gets to each point (r), how near it is, in dioptres (g; 0 out of the
+// window, as far as can be), and how much of the window is hidden from it (b: the shadows daylight
+// casts toward the reader)
+const AO_FS = `
+${VIEW}
+uniform sampler2D tGlass;                          // (the crystals: they neither take shade nor cast it here)
+uniform mat4 invView, view, proj;
+uniform vec4 roomOrg, winBox;
+uniform float outY, eyeZ, unit, radius, p00, p11, pw3, pw4, strength, winY, sun;
+uniform vec2 texel;
+varying vec2 vUv;
+const int N = 12, STEPS = 10;
+uniform vec3 pg0o, pg0a, pg0b, pg1o, pg1a, pg1b;   // (the open book's two sides: window px, y down)
+// The open book's pages take no shadow from the window: seen only as far as the window shows what
+// casts it, a thick book put down beyond the open one laid a stepped dark band across the heads of
+// its pages, and a different one in each of the book risen, the desk's picture and the light taken
+// from that for the reader's pages
+float onPage(vec2 p, vec3 o, vec3 a, vec3 b) {
+  float aa = dot(a.xy, a.xy), bb = dot(b.xy, b.xy);
+  if (aa < 1.0 || bb < 1.0) return 0.0;
+  vec2 d = p - o.xy, e = 14.0 / sqrt(vec2(aa, bb));
+  float u = dot(d, a.xy) / aa, v = dot(d, b.xy) / bb;
+  return smoothstep(-e.x, 0.0, u) * smoothstep(-e.x, 0.0, 1.0 - u) * smoothstep(-e.y, 0.0, v) * smoothstep(-e.y, 0.0, 1.0 - v);
+}
+// toward one of sixteen points about the middle of the window (by the pixel's place in a 4 x 4
+// pattern, which the blurs bring together: a soft edge, softer the further what casts it): is anything
+// in the way? (over the whole window, sixteen points left a fan of sixteen faint copies of a thin thing)
+float windowShadow(vec3 P, vec3 n, vec3 r, vec2 c4) {
+  // (the window's own wall, round the opening, sees nothing of it: its mouldings and the frames hung
+  // on it cast no shadow from daylight)
+  if (r.y > winY - 70.0 && (r.x < winBox.x - 5.0 || r.x > winBox.y + 5.0 || r.z < winBox.z - 5.0 || r.z > winBox.w + 5.0
+    || length(vec2(r.x - 0.5 * (winBox.x + winBox.y), max(0.0, r.z - winBox.w + 0.5 * (winBox.y - winBox.x)))) > 0.5 * (winBox.y - winBox.x) + 5.0)) return 0.0;
+  vec2 at = vec2(0.5, 0.55) + ((c4 + 0.5) * 0.25 - 0.5) * 0.36;
+  vec3 to = vec3(mix(winBox.x, winBox.y, at.x), winY, mix(winBox.z, winBox.w, at.y));
+  vec3 d = normalize(to - r);
+  float facing = dot(normalize(mat3(invView) * n), d);
+  if (facing < 0.04) return 0.0;
+  vec3 mm = mat3(view) * d * unit;                       // a millimetre toward it, in the eye's frame
+  vec3 from = P + n * unit * 2.5;
+  float j = mod(c4.x * 3.0 + c4.y, 4.0) * 0.25;
+  for (int i = 0; i < STEPS; i++) {
+    float f = (float(i) + 0.3 + j * 0.7) / float(STEPS);
+    vec3 Q = from + mm * (3.0 + 300.0 * f * f);
+    vec4 c = proj * vec4(Q, 1.0);
+    vec2 uv = c.xy / c.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+    float before = (viewAt(uv).z - Q.z) / unit;          // mm what is seen there stands before the ray
+    // (the window is broad: the further off what is in the way, the fainter its shadow, so that
+    // the far side of the bookcase's shadow on the wall fades out instead of ending in a line)
+    if (before > 3.0 && before < 120.0 && texture2D(tGlass, uv).r < 0.5) return min(1.0, facing * 4.0) * (1.0 - 0.9 * f * f);
+  }
+  return 0.0;
+}
+void main() {
+  vec3 P = viewAt(vUv);
+  float d = (eyeZ - P.z) / unit;
+  float iD = 1000.0 / max(d, 60.0);
+  vec3 W = (invView * vec4(P, 1.0)).xyz;
+  vec3 r = (W - roomOrg.xyz) * roomOrg.w;
+  // (the view, and the balcony before it)
+  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+  if (texture2D(tGlass, vUv).r > 0.5) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
+  float R = radius * unit;
+  float ruv = R * p11 / max(pw3 * P.z + pw4, 1e-4) * 0.5;
+  if (ruv < texel.y * 1.5) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
+  ruv = min(ruv, 0.09);
+  vec2 tx = vec2(texel.x * 2.0, 0.0), ty = vec2(0.0, texel.y * 2.0);
+  vec3 Pr = viewAt(vUv + tx), Pl = viewAt(vUv - tx), Pu = viewAt(vUv + ty), Pd = viewAt(vUv - ty);
+  vec3 dx = abs(Pr.z - P.z) < abs(P.z - Pl.z) ? Pr - P : P - Pl;
+  vec3 dy = abs(Pu.z - P.z) < abs(P.z - Pd.z) ? Pu - P : P - Pd;
+  vec3 n = normalize(cross(dx, dy));
+  // (turned by one of sixteen angles in a 4 x 4 pattern fixed to the screen, which the blur averages)
+  vec2 c4 = mod(floor(gl_FragCoord.xy), 4.0);
+  float turn = 6.2831853 * (c4.x + 4.0 * c4.y) / 16.0;
+  // (a depth comes in steps, coarser the further off, some tenths of a millimetre over the desk and more than one across the
+  // room: to the nearest samples, a few millimetres away, such a step was a slope, and a flat wall came out in a plaid)
+  float step_ = unit * 2.2 * min(1.0, d * d / 2.7e7), occ = 0.0;
+  for (int i = 0; i < N; i++) {
+    float a = (float(i) + 0.6) / float(N);
+    float th = a * 31.4159265 + turn;
+    vec2 off = vec2(cos(th) * p00 / p11, sin(th)) * (a * ruv);
+    if (texture2D(tGlass, vUv + off).r > 0.5) continue;
+    vec3 v = viewAt(vUv + off) - P;
+    float vv = dot(v, v) / (R * R);
+    float f = max(0.0, 1.0 - vv);
+    occ += max(0.0, (dot(n, v) - step_) / (length(v) + 1e-4) - 0.14) * f * f;
+  }
+  vec2 wp = vec2(W.x, -W.y);
+  float page = max(onPage(wp, pg0o, pg0a, pg0b), onPage(wp, pg1o, pg1a, pg1b));
+  float dark = sun > 0.0 && page < 1.0 ? windowShadow(P, n, r, c4) * (1.0 - page) : 0.0;
+  gl_FragColor = vec4(clamp(1.0 - strength * occ * 2.6 / float(N), 0.0, 1.0), iD, dark, 1.0);
+}`;
+const BLUR_FS = `
+uniform sampler2D tAO;
+uniform vec2 texel;
+varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(tAO, vUv);
+  vec2 sum = vec2(0.0);
+  float w = 0.0;
+  for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) {
+    vec3 s = texture2D(tAO, vUv + vec2(float(x), float(y)) * texel).rgb;
+    float k = max(0.0, 1.0 - abs(s.g - c.g) * 28.0 / max(c.g, 0.3));
+    sum += s.rb * k; w += k;
+  }
+  vec2 v = w > 0.01 ? sum / w : c.rb;
+  gl_FragColor = vec4(v.x, c.g, v.y, 1.0);
+}`;
+// the picture at the passes' size, the shade laid in (less on what is bright of itself: flames,
+// glints. Never on paper, however pale: told by brightness alone, the light grain of a printed page
+// took less shade than its dark grain and stood out in streaks on the book risen, and the page came
+// out otherwise than the reader shows it, whose light is taken from blank paper. So only what is
+// all but white, or bright and as warm as a flame); the daylight that is cut off the cooler part of it
+// (nor on the crystals, g: glass takes no shade of its own. Told by depth alone, a spike nearer the
+// window laid a dark band on those behind it, and the passes' half pixels stepped its edges)
+const SHADE = `
+uniform float winK;
+uniform sampler2D tGlass;
+vec3 shaded(vec3 c, vec4 a, float g) {
+  float l = dot(c, vec3(0.3, 0.6, 0.1));
+  float own = max(max(smoothstep(0.975, 1.0, l), smoothstep(0.62, 0.8, l) * smoothstep(0.36, 0.52, c.r - c.b)), g);
+  float ao = mix(a.r, 1.0, own);
+  float cut = a.b * winK * (1.0 - own);
+  return c * ao * (1.0 - cut * vec3(0.94, 1.0, 1.08));
+}`;
+const DOWN_FS = `
+uniform sampler2D tScene, tAO;
+uniform vec2 texel;
+varying vec2 vUv;
+${SHADE}
+void main() {
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 4; i++) s += texture2D(tScene, vUv + (vec2(float(i & 1), float(i >> 1)) - 0.5) * texel);
+  s *= 0.25;
+  gl_FragColor = vec4(shaded(s.rgb, texture2D(tAO, vUv), texture2D(tGlass, vUv).r), s.a);
+}`;
+// where the eye is focused (dioptres), easing toward what is at the point looked at
+const FOCUS_FS = `
+uniform sampler2D tAO, tPrev;
+uniform vec2 at, texel;
+uniform float ease;
+void main() {
+  float m = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) m = max(m, texture2D(tAO, at + vec2(float(x), float(y)) * texel * 5.0).g);
+  gl_FragColor = vec4(mix(texture2D(tPrev, vec2(0.5)).r, m, ease), 0.0, 0.0, 1.0);
+}`;
+// what is out of focus gathered over its circle of confusion (K px a dioptre); what is nearer than the
+// point may spread over what is behind it, never the other way
+const DOF_FS = `
+uniform sampler2D tColor, tAO, tFocus;
+uniform vec2 texel;
+uniform float K, maxR, iNear;
+varying vec2 vUv;
+const int N = 18;
+void main() {
+  float iF = texture2D(tFocus, vec2(0.5)).r;
+  vec4 c0 = texture2D(tColor, vUv);
+  float iD = texture2D(tAO, vUv).g;
+  float coc = min(maxR, K * abs(iF - iD));
+  float near = min(maxR, K * max(0.0, iNear - iF));
+  float R = max(coc, near);
+  if (R < 0.6) { gl_FragColor = vec4(c0.rgb, 0.0); return; }
+  vec3 sum = c0.rgb;
+  float wsum = 1.0, over = 0.0;
+  for (int i = 0; i < N; i++) {
+    float r = sqrt((float(i) + 0.5) / float(N)) * R;
+    float th = float(i) * 2.39996323;
+    vec2 uv = vUv + vec2(cos(th), sin(th)) * r * texel;
+    float iS = texture2D(tAO, uv).g;
+    float cs = min(maxR, K * abs(iF - iS));
+    bool front = iS > iD + 0.03;
+    if (!front) cs = min(cs, coc);
+    float w = smoothstep(r - 0.9, r + 0.4, cs);
+    sum += texture2D(tColor, uv).rgb * w;
+    wsum += w;
+    if (front) over += w;
+  }
+  gl_FragColor = vec4(sum / wsum, max(smoothstep(0.3, 1.1, coc), min(1.0, over * 2.5 / float(N))));
+}`;
+const BRIGHT_FS = `
+uniform sampler2D tSrc;
+uniform vec2 texel;
+uniform float from;
+varying vec2 vUv;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 4; i++) c += texture2D(tSrc, vUv + (vec2(float(i & 1), float(i >> 1)) - 0.5) * texel).rgb;
+  c *= 0.25;
+  float l = max(c.r, max(c.g, c.b));
+  gl_FragColor = vec4(c * (max(0.0, l - from) / max(l, 1e-3)), 1.0);
+}`;
+const SPREAD_FS = `
+uniform sampler2D tSrc, tAdd;
+uniform vec2 texel;
+uniform float keep;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tSrc, vUv).rgb * 4.0;
+  for (int i = 0; i < 4; i++) c += texture2D(tSrc, vUv + (vec2(float(i & 1), float(i >> 1)) * 2.0 - 1.0) * texel).rgb;
+  gl_FragColor = vec4(c / 8.0 + texture2D(tAdd, vUv).rgb * keep, 1.0);
+}`;
+const OUT_FS = `
+uniform sampler2D tScene, tAO, tDof, tBloom;
+uniform float glare;
+varying vec2 vUv;
+${SHADE}
+void main() {
+  vec4 s = texture2D(tScene, vUv);
+  vec3 c = shaded(s.rgb, texture2D(tAO, vUv), texture2D(tGlass, vUv).r);
+  vec4 d = texture2D(tDof, vUv);
+  c = mix(c, d.rgb, d.a);
+  c += texture2D(tBloom, vUv).rgb * glare * max(vec3(0.0), s.a - c);
+  gl_FragColor = vec4(c, s.a);
+}`;
+
+// a frame mixed with the one before, taken where each point of it then was (the camera having moved):
+// not where it was not then seen, and never far from what the frame has about it
+const MIX_FS = `
+uniform sampler2D tCur, tHist, tDepth, tAO, tAOPrev;
+uniform mat4 invVP, prevVP, prevView;
+uniform vec3 eye;
+uniform vec2 texel, aoTexel;
+uniform float alpha, prevEyeZ, unit;
+varying vec2 vUv;
+// (the history by Catmull-Rom: plain bilinear, carried frame after frame, would soften everything)
+vec3 sharp(vec2 uv) {
+  vec2 size = 1.0 / texel, at = uv * size, c = floor(at - 0.5) + 0.5, f = at - c;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+  vec2 a = (c - 1.0) * texel, b = (c + w2 / w12) * texel, d = (c + 2.0) * texel;
+  vec3 sum = texture2D(tHist, vec2(b.x, a.y)).rgb * (w12.x * w0.y) + texture2D(tHist, vec2(a.x, b.y)).rgb * (w0.x * w12.y)
+    + texture2D(tHist, b).rgb * (w12.x * w12.y) + texture2D(tHist, vec2(d.x, b.y)).rgb * (w3.x * w12.y) + texture2D(tHist, vec2(b.x, d.y)).rgb * (w12.x * w3.y);
+  return max(vec3(0.0), sum / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y));
+}
+void main() {
+  vec4 c = texture2D(tCur, vUv);
+  vec4 w = invVP * vec4(vUv * 2.0 - 1.0, texture2D(tDepth, vUv).r * 2.0 - 1.0, 1.0);
+  w /= w.w;
+  // (what is seen out of the window, marked so by the shade's pass, is as far off as can be: where it
+  // then was goes by the way one looks, not by where the pane is)
+  bool outdoors = texture2D(tAO, vUv).g == 0.0;
+  vec4 p = outdoors ? prevVP * vec4(normalize(w.xyz - eye), 0.0) : prevVP * w;
+  vec2 uv = p.xy / p.w * 0.5 + 0.5;
+  // how near it then was (dioptres), against what then stood there and round about
+  float then = 1000.0 / max((prevEyeZ - (prevView * w).z) / unit, 60.0), lo = 1e3, hi = 0.0;
+  for (int i = 0; i < 5; i++) {
+    vec2 o = i == 4 ? vec2(0.0) : vec2(i < 2 ? float(i) * 2.0 - 1.0 : 0.0, i < 2 ? 0.0 : float(i - 2) * 2.0 - 1.0);
+    float g = texture2D(tAOPrev, uv + o * aoTexel).g;
+    lo = min(lo, g); hi = max(hi, g);
+  }
+  float a = alpha, slack = 0.03 * then + 0.015;
+  // (out of the window only where all about it was out of the window: else each frame of a turn left
+  // the window frame's edge in the sky, and the glances stood there as a row of thin dark lines)
+  bool hidden = outdoors ? hi > 0.0 : then < lo - slack || then > hi + slack || texture2D(tAOPrev, uv).g == 0.0;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || hidden) a = 1.0;
+  vec3 mn = c.rgb, mx = c.rgb;
+  for (int i = 0; i < 4; i++) {
+    vec3 s = texture2D(tCur, vUv + vec2(i < 2 ? float(i) * 2.0 - 1.0 : 0.0, i < 2 ? 0.0 : float(i - 2) * 2.0 - 1.0) * texel).rgb;
+    mn = min(mn, s); mx = max(mx, s);
+  }
+  vec3 h = clamp(sharp(uv), mn - 0.09, mx + 0.09);
+  gl_FragColor = vec4(mix(h, c.rgb, a), c.a);
+}`;
+const COPY_FS = 'uniform sampler2D tSrc; varying vec2 vUv; void main() { gl_FragColor = texture2D(tSrc, vUv); }';
+
+// a part of the window drawn finer (the reading glass): shaded and its glare laid as the window's
+// own picture was (part: where it lies on that, uv x, y, w, h)
+const PART_FS = `
+uniform sampler2D tScene, tAO, tBloom;
+uniform float glare;
+uniform vec4 part;
+varying vec2 vUv;
+${SHADE}
+void main() {
+  vec4 s = texture2D(tScene, vUv);
+  vec2 w = part.xy + vUv * part.zw;
+  vec3 c = shaded(s.rgb, texture2D(tAO, w), texture2D(tGlass, w).r);
+  c += texture2D(tBloom, w).rgb * glare * max(vec3(0.0), s.a - c);
+  gl_FragColor = vec4(c, s.a);
+}`;
+
+export function makePost() {
+  const geo = new THREE.PlaneGeometry(2, 2), eye = new THREE.Camera(), stage = new THREE.Scene();
+  const quad = new THREE.Mesh(geo);
+  quad.frustumCulled = false;
+  stage.add(quad);
+  const mat = (fs, uniforms) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fs,
+    depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+  const u = (v) => ({ value: v });
+  const M = {
+    ao: mat(AO_FS, { tDepth: u(null), tGlass: u(null), invProj: u(new THREE.Matrix4()), invView: u(new THREE.Matrix4()), view: u(new THREE.Matrix4()), proj: u(new THREE.Matrix4()), roomOrg: u(new THREE.Vector4()), winBox: u(new THREE.Vector4()), winY: u(0), sun: u(0), outY: u(0), eyeZ: u(0), unit: u(1), radius: u(60), p00: u(1), p11: u(1), pw3: u(0), pw4: u(1), strength: u(1), texel: u(new THREE.Vector2()), pg0o: u(new THREE.Vector3()), pg0a: u(new THREE.Vector3()), pg0b: u(new THREE.Vector3()), pg1o: u(new THREE.Vector3()), pg1a: u(new THREE.Vector3()), pg1b: u(new THREE.Vector3()) }),
+    blur: mat(BLUR_FS, { tAO: u(null), texel: u(new THREE.Vector2()) }),
+    down: mat(DOWN_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), texel: u(new THREE.Vector2()), winK: u(0) }),
+    focus: mat(FOCUS_FS, { tAO: u(null), tPrev: u(null), at: u(new THREE.Vector2()), texel: u(new THREE.Vector2()), ease: u(1) }),
+    dof: mat(DOF_FS, { tColor: u(null), tAO: u(null), tFocus: u(null), texel: u(new THREE.Vector2()), K: u(0), maxR: u(0), iNear: u(0) }),
+    bright: mat(BRIGHT_FS, { tSrc: u(null), texel: u(new THREE.Vector2()), from: u(.8) }),
+    spread: mat(SPREAD_FS, { tSrc: u(null), tAdd: u(null), texel: u(new THREE.Vector2()), keep: u(1) }),
+    out: mat(OUT_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tDof: u(null), tBloom: u(null), glare: u(0), winK: u(0) }),
+    mix: mat(MIX_FS, { tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
+      prevView: u(new THREE.Matrix4()), texel: u(new THREE.Vector2()), aoTexel: u(new THREE.Vector2()), alpha: u(1), prevEyeZ: u(0), unit: u(1) }),
+    copy: mat(COPY_FS, { tSrc: u(null) }),
+    part: mat(PART_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tBloom: u(null), glare: u(0), winK: u(0), part: u(new THREE.Vector4()) }),
+  };
+  const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+  const clearWas = new THREE.Color();
+  black.needsUpdate = true;
+  const unshaded = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
+  unshaded.needsUpdate = true;
+  const target = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
+  let T = null, last = 0, fresh = true, flip = 0, release = 0;
+  // (the view of the frame before; how many frames it has stayed still; the history good)
+  const was = { VP: new THREE.Matrix4(), view: new THREE.Matrix4(), eyeZ: 0 }, VP = new THREE.Matrix4();
+  let still = 0, kept = false, seen = false, side = 0;
+  const innerWidthHeight = { x: 1, y: 1 };
+  const STILL = 6;                                  // frames after the view stops until nothing is mixed
+  // The scene at LOW of the window's width and height (half its pixels) while the view moves faster than FAST css px a frame: a Retina
+  // window's scene is most of a frame's cost, and a picture sliding past at that speed does not show its last pixels. At rest or moving
+  // slowly (the study's sway, the first and last of a glide) it is drawn whole as ever.
+  const LOW = .7, FAST = 4, FADE = 5;
+  // (the frames at the edge of that speed, between a quarter and four times it, keep the picture they draw for the next to be mixed with, and
+  // the five frames after the scene changed its size are mixed with it, more and more of the new: it comes to full size, or goes down, without a step)
+  let fade = 0, wasLow = false;
+
+  function drop() {
+    if (!T) return;
+    for (const t of Object.values(T).flat()) if (t?.isWebGLRenderTarget) t.dispose();
+    T.scene.depthTexture.dispose();
+    T.fine?.depthTexture.dispose();
+    T.lo?.depthTexture.dispose();
+    T = null;
+  }
+  // the targets for a window of this many device pixels, dpr of them to a css pixel
+  function sized(W, H, dpr) {
+    const k = Math.max(1, Math.min(2, dpr)) * 2;
+    const w = Math.max(2, Math.round(W / k)), h = Math.max(2, Math.round(H / k));
+    if (T && T.W === W && T.H === H && T.w === w) return T;
+    drop();
+    const depth = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
+    // (twice over on a dense screen, four times on an ordinary one: four on a Retina window cost the
+    // frames its sixty a second, and its pixels are fine enough without)
+    const full = new THREE.WebGLRenderTarget(W, H, { type: THREE.UnsignedByteType, samples: dpr >= 1.5 ? 2 : 4, depthTexture: depth });
+    const levels = [1, 2, 3].map((i) => target(Math.max(1, w >> i), Math.max(1, h >> i)));
+    const back = [1, 2].map((i) => target(Math.max(1, w >> i), Math.max(1, h >> i)));
+    const whole = () => target(W, H, { type: THREE.UnsignedByteType });
+    T = { W, H, w, h, scene: full, ao: target(w, h), aoPrev: target(w, h), soft: target(w, h), color: target(w, h), dof: target(w, h), levels, back,
+      focus: [target(1, 1), target(1, 1)], comp: whole(), hist: [whole(), whole()] };
+    fresh = true; kept = seen = false;
+    return T;
+  }
+  // the scene again at four samples a pixel (made when first wanted): where the picture lies still on a
+  // dense screen, whose usual two make a thin edge stepped and soft; moving, the frames count
+  const finer = (t) => t.fine || (t.fine = new THREE.WebGLRenderTarget(t.W, t.H, { type: THREE.UnsignedByteType, samples: 4,
+    depthTexture: new THREE.DepthTexture(t.W, t.H, THREE.UnsignedIntType) }));
+  // the scene at a part of the window's pixels, for the frames in which the view moves fast (made when first wanted): see LOW
+  const lower = (t) => t.lo || (t.lo = new THREE.WebGLRenderTarget(Math.round(t.W * LOW), Math.round(t.H * LOW), { type: THREE.UnsignedByteType,
+    samples: t.scene.samples, depthTexture: new THREE.DepthTexture(Math.round(t.W * LOW), Math.round(t.H * LOW), THREE.UnsignedIntType) }));
+  const pass = (gl, m, to) => { quad.material = m; gl.setRenderTarget(to); gl.render(stage, eye); };
+  // how far the view went since the last frame: the most any of ten points (the middle and four about it, at two depths before the eye)
+  // moved on the window, in css px
+  const _p = new THREE.Vector4(), _n = new THREE.Vector4(), _iv = new THREE.Matrix4();
+  function drift(VP_, was_, css) {
+    _iv.copy(was_.view).invert();
+    let m = 0;
+    for (const zv of [-1200, -3000]) for (let i = 0; i < 5; i++) {
+      _p.set(i === 4 ? 0 : (i & 1 ? .35 : -.35) * css.x, i === 4 ? 0 : (i & 2 ? .35 : -.35) * css.y, zv, 1).applyMatrix4(_iv);
+      _n.copy(_p).applyMatrix4(was_.VP); const wx = _n.x / _n.w, wy = _n.y / _n.w;
+      _n.copy(_p).applyMatrix4(VP_);
+      m = Math.max(m, Math.hypot((_n.x / _n.w - wx) * css.x / 2, (_n.y / _n.w - wy) * css.y / 2));
+    }
+    return m;
+  }
+  return {
+    // the shaders built and the targets laid before they are needed (no hitch as the camera rises)
+    warm(gl, W, H, dpr) {
+      clearTimeout(release);
+      const t = sized(W, H, dpr);
+      if (dpr >= 1.5) gl.initRenderTarget(lower(t));       // (the smaller scene too: laid, not in the middle of the first flight)
+      for (const m of Object.values(M)) { quad.material = m; gl.compile(stage, eye); }
+      gl.setRenderTarget(null);
+    },
+    // gone down from the study: the targets let go after a while
+    idle() { clearTimeout(release); release = setTimeout(drop, 30000); },
+    // `scene` as `cam` sees a part of the window, drawn into `fine` and laid into `to`: with the shade
+    // and glare of the last draw of the whole (shade: false, without)
+    enlarge(gl, scene, cam, fine, to, part, shade) {
+      gl.setRenderTarget(fine);
+      gl.render(scene, cam);
+      const t = shade ? T : null, m = M.part.uniforms;
+      m.tScene.value = fine.texture;
+      m.tAO.value = t ? t.aoPrev.texture : unshaded;
+      m.tGlass.value = t ? M.out.uniforms.tGlass.value : black;
+      m.tBloom.value = t ? t.back[0].texture : black;
+      m.glare.value = t ? M.out.uniforms.glare.value : 0;
+      m.winK.value = t ? M.out.uniforms.winK.value : 0;
+      m.part.value.set(...part);
+      pass(gl, M.part, to);
+      gl.setRenderTarget(null);
+    },
+    // shaders of `obj` made for the scene's own target (a program is made for the target drawn into, the window's or a texture's: compiled
+    // for the other, it was made again as the first frame drew it, a tenth of a second)
+    compile(gl, obj, cam, scene) {
+      if (T) gl.setRenderTarget(T.scene);
+      try { gl.compile(obj, cam, scene); } finally { gl.setRenderTarget(null); }
+    },
+    // the same made off the main thread (KHR_parallel_shader_compile): resolved when they can be drawn with, or after 4 s whatever
+    // (a material disposed of meanwhile leaves three's own promise unresolved)
+    compileSoon(gl, obj, cam, scene) {
+      let p;
+      if (T) gl.setRenderTarget(T.scene);
+      try { p = gl.compileAsync ? gl.compileAsync(obj, cam, scene) : void gl.compile(obj, cam, scene); } finally { gl.setRenderTarget(null); }
+      return Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+    },
+    // whether the scene's target is still as the last draw left it (see o.region)
+    holds: (W, H) => !!T && T.W === W && T.H === H && !(T.lo && T.last === T.lo),
+    // the view just come to rest: a few frames more to lay the history by
+    // (and the frames not yet drawn at full size: the last drawn small, or still being mixed with it)
+    // the next frame drawn whole and alone, not mixed with the picture the flight left (a still of it is taken to be handed to the reader's page,
+    // which must be the page's to the pixel)
+    settle() { fade = 0; wasLow = false; kept = false; },
+    converging: () => (still > 0 && still < STILL) || wasLow || fade > 0,
+    // whether the last frame's view was the one before it (what is drawn now, if no more has moved, is a still picture)
+    rested: () => still > 0,
+    // draws `scene` as seen by `cam` to the window. o: k, how far the effects are in (0..1); dofK the
+    // depth of field's; steady, frames mixed with those before while the view moves; unit,
+    // world px a mm; roomOrg, the room's origin (xyz) and 1/unit (w); outY, the window's view (mm);
+    // win, the window's opening {x0, x1, z0, z1} and winY its wall (mm); at, the point looked at (uv);
+    // dof, off or on; night, 0..1; low, whether the scene may be drawn smaller while the view moves fast (the camera's flights, not the desk behind the pages)
+    render(gl, scene, cam, o) {
+      clearTimeout(release);
+      const size = gl.getDrawingBufferSize(new THREE.Vector2());
+      const t = sized(size.x, size.y, size.x / Math.max(1, innerWidth));
+      const now = performance.now(), dt = Math.min(.25, Math.max(0, (now - last) / 1000));
+      last = now;
+      // (o.region, css px: only that of the scene drawn again, the rest as it was left last time — the
+      // caller knows nothing else has changed since, and no other scene has been drawn into it)
+      const at = o.region && !(t.lo && t.last === t.lo) ? o.region : null, px = size.x / Math.max(1, innerWidth);
+      VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      innerWidthHeight.x = innerWidth; innerWidthHeight.y = innerHeight;
+      let moved = false;
+      for (let i = 0; i < 16; i++) if (Math.abs(VP.elements[i] - was.VP.elements[i]) > 1e-7) { moved = true; break; }
+      // (a part drawn again goes where the last whole picture is, which it leaves as it is for the rest)
+      const dr = !at && o.low && moved && seen && px >= 1.5 ? drift(VP, was, innerWidthHeight) : 0, low = dr > FAST;
+      const edge = !at && moved && dr > FAST / 4 && dr < FAST * 4;
+      if (!o.low) { fade = 0; wasLow = false; }                 // (the desk behind the pages: drawn whole, never mixed with a picture of the flights)
+      else if (!at) { if (seen && low !== wasLow) fade = FADE; wasLow = low; }
+      const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
+      t.last = S;
+      if (at) {
+        const x0 = Math.max(0, Math.floor(at.x * px)), y0 = Math.max(0, Math.floor(size.y - (at.y + at.h) * px));
+        S.scissor.set(x0, y0, Math.max(1, Math.min(size.x - x0, Math.ceil(at.w * px) + 1)), Math.max(1, Math.min(size.y - y0, Math.ceil(at.h * px) + 1)));
+      }
+      S.scissorTest = !!at;
+      gl.setRenderTarget(S);
+      gl.render(scene, cam);
+      S.scissorTest = false;
+      // (where the crystals are, at the passes' size: o.glass, their outlines' meshes)
+      let gTex = black;
+      if (o.glass?.length) {
+        t.glass ||= target(t.w, t.h, { type: THREE.UnsignedByteType });
+        gl.setRenderTarget(t.glass);
+        const auto = gl.autoClear, alpha = gl.getClearAlpha();
+        gl.getClearColor(clearWas);
+        gl.setClearColor(0x000000, 0); gl.clear(true, false, false);
+        gl.autoClear = false;
+        for (const g of o.glass) gl.render(g, cam);
+        gl.autoClear = auto; gl.setClearColor(clearWas, alpha);
+        gTex = t.glass.texture;
+      }
+      M.ao.uniforms.tGlass.value = M.down.uniforms.tGlass.value = M.out.uniforms.tGlass.value = gTex;
+      const e = cam.projectionMatrix.elements;
+      const css = t.w / Math.max(1, innerWidth);                    // (the passes' px to a css px: half)
+      const a = M.ao.uniforms;
+      a.tDepth.value = S.depthTexture;
+      a.invProj.value.copy(cam.projectionMatrix).invert();
+      a.invView.value.copy(cam.matrixWorldInverse).invert();
+      a.roomOrg.value.copy(o.roomOrg);
+      a.outY.value = o.outY;
+      a.eyeZ.value = e[11] !== 0 ? -e[15] / e[11] : 1e5;
+      a.unit.value = o.unit;
+      a.radius.value = 62;
+      a.p00.value = e[0]; a.p11.value = e[5]; a.pw3.value = e[11]; a.pw4.value = e[15];
+      a.strength.value = 2.3 * o.k;
+      a.texel.value.set(1 / t.w, 1 / t.h);
+      // (the daylight's shadows: full by day, half gone at dusk, none by night)
+      const sun = o.win ? Math.max(0, 1 - o.night * 1.3) * o.k : 0;
+      a.sun.value = sun;
+      if (o.win) a.winBox.value.set(o.win.x0, o.win.x1, o.win.z0, o.win.z1);
+      a.winY.value = o.winY || 0;
+      ['pg0o', 'pg0a', 'pg0b', 'pg1o', 'pg1a', 'pg1b'].forEach((k, i) => (o.pages ? a[k].value.copy(o.pages[i]) : a[k].value.set(0, 0, 0)));
+      a.view.value.copy(cam.matrixWorldInverse);
+      a.proj.value.copy(cam.projectionMatrix);
+      M.down.uniforms.winK.value = M.out.uniforms.winK.value = .62 * sun;
+      pass(gl, M.ao, t.ao);
+      M.blur.uniforms.tAO.value = t.ao.texture;
+      M.blur.uniforms.texel.value.set(1 / t.w, 1 / t.h);
+      pass(gl, M.blur, t.soft);
+      // (twice: the daylight's shadows want a wider smoothing than the rest)
+      M.blur.uniforms.tAO.value = t.soft.texture;
+      pass(gl, M.blur, t.ao);
+      M.down.uniforms.tScene.value = S.texture;
+      M.down.uniforms.tAO.value = t.ao.texture;
+      M.down.uniforms.texel.value.set(1 / t.w / 2, 1 / t.h / 2);
+      pass(gl, M.down, t.color);
+      let dof = black;
+      const dofK = o.dofK ?? o.k;
+      if (o.dof && dofK > .001) {
+        const f = M.focus.uniforms;
+        f.tAO.value = t.ao.texture;
+        f.tPrev.value = t.focus[flip].texture;
+        f.at.value.set(o.at[0], o.at[1]);
+        f.texel.value.set(1 / t.w, 1 / t.h);
+        f.ease.value = fresh ? 1 : 1 - Math.exp(-dt / .2);
+        flip = 1 - flip;
+        pass(gl, M.focus, t.focus[flip]);
+        fresh = false;
+        const d = M.dof.uniforms, tall = innerHeight / 900;
+        d.tColor.value = t.color.texture;
+        d.tAO.value = t.ao.texture;
+        d.tFocus.value = t.focus[flip].texture;
+        d.texel.value.set(1 / t.w, 1 / t.h);
+        d.K.value = 1.5 * tall * css * dofK;
+        d.maxR.value = 5.5 * tall * css;
+        d.iNear.value = 1000 / 850;
+        pass(gl, M.dof, t.dof);
+        dof = t.dof.texture;
+      } else fresh = true;
+      // (the glare: what is brighter than most, spread wider and wider and laid back faintly)
+      const b = M.bright.uniforms;
+      b.tSrc.value = t.color.texture;
+      b.texel.value.set(1 / t.w, 1 / t.h);
+      b.from.value = .8 - .1 * o.night;
+      pass(gl, M.bright, t.levels[0]);
+      const s = M.spread.uniforms;
+      for (let i = 1; i < 3; i++) {
+        s.tSrc.value = t.levels[i - 1].texture; s.tAdd.value = black; s.keep.value = 0;
+        s.texel.value.set(1 / t.levels[i - 1].width, 1 / t.levels[i - 1].height);
+        pass(gl, M.spread, t.levels[i]);
+      }
+      for (let i = 1; i >= 0; i--) {
+        const wide = i === 1 ? t.levels[2] : t.back[1];
+        s.tSrc.value = wide.texture; s.tAdd.value = t.levels[i].texture; s.keep.value = 1;
+        s.texel.value.set(1 / wide.width, 1 / wide.height);
+        pass(gl, M.spread, t.back[i]);
+      }
+      const out = M.out.uniforms;
+      out.tScene.value = S.texture;
+      out.tAO.value = t.ao.texture;
+      out.tDof.value = dof;
+      out.tBloom.value = t.back[0].texture;
+      out.glare.value = (.1 + .1 * o.night) * o.k;
+      // (moving, up in the study: mixed with the frames before; come to rest, less and less, then not)
+      const eyeZ = a.eyeZ.value;
+      still = moved ? 0 : Math.min(STILL, still + 1);
+      const steady = (o.steady ?? o.k > .999) && still < STILL;
+      if (steady || (!at && (edge || fade > 0))) {
+        out.tBloom.value = t.back[0].texture;
+        pass(gl, M.out, t.comp);
+        const m = M.mix.uniforms;
+        m.tCur.value = t.comp.texture;
+        m.tHist.value = t.hist[side].texture;
+        m.tDepth.value = S.depthTexture;
+        m.tAO.value = t.ao.texture;
+        m.tAOPrev.value = t.aoPrev.texture;
+        // (where the eye is: the point the rays through the picture meet at)
+        const P = cam.projectionMatrix.elements;
+        m.eye.value.set(-(P[8] * eyeZ + P[12]) / P[0], -(P[9] * eyeZ + P[13]) / P[5], eyeZ).applyMatrix4(a.invView.value);
+        m.invVP.value.copy(VP).invert();
+        m.prevVP.value.copy(was.VP);
+        m.prevView.value.copy(was.view);
+        m.prevEyeZ.value = was.eyeZ;
+        m.unit.value = o.unit;
+        m.texel.value.set(1 / t.W, 1 / t.H);
+        m.aoTexel.value.set(1 / t.w, 1 / t.h);
+        m.alpha.value = !(kept && seen) ? 1 : steady ? Math.min(1, .2 + still * .16) : fade > 0 ? 1 - fade / (FADE + 1) : 1;
+        if (!at && fade > 0) fade = moved ? fade - 1 : Math.max(0, fade - 2);      // (twice as fast once the view has stopped: the frame handed over to the reader's page is the new one whole)
+        side = 1 - side;
+        pass(gl, M.mix, t.hist[side]);
+        M.copy.uniforms.tSrc.value = t.hist[side].texture;
+        pass(gl, M.copy, null);
+        kept = true;
+      } else {
+        pass(gl, M.out, null);
+        kept = false;
+      }
+      was.VP.copy(VP); was.view.copy(cam.matrixWorldInverse); was.eyeZ = eyeZ; seen = true;
+      const ao = t.ao; t.ao = t.aoPrev; t.aoPrev = ao;
+    },
+    dispose() {
+      clearTimeout(release);
+      drop();
+      geo.dispose(); black.dispose(); unshaded.dispose();
+      for (const m of Object.values(M)) m.dispose();
+    },
+  };
+}

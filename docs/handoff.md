@@ -1,56 +1,52 @@
-# 接手与交接记录（Antigravity → Claude）
+# 交接（2026-12-09）
 
-## 1. 接手背景与时间线
+接手顺序：根目录 `CLAUDE.md` → [agent-bus/ISSUES.md](../agent-bus/ISSUES.md)（用户评审问题单，权威）→ [agent-bus/BOARD.md](../agent-bus/BOARD.md) → 本文。原理见 [design.md](design.md)，历史经过见 `agent-bus/THREAD.md`。
 
-- **原 Claude 会话**：`a6a3f8be-12cb-442e-8658-884d8eea11f7`
-- **Claude 暂停时间**：`2026-12-04 16:35:39 (Europe/Paris)`（触发 5 小时用量上限，提示 `resets 5:50pm (Europe/Paris)`）。
-- **Antigravity 接手时间**：`2026-12-04 16:55 (Europe/Paris)`（按用户要求接手收尾并保留交接文档）。
+## 现状
 
----
+- 基线提交 `7740501`（`origin/main`）。之后的全部改动**尚未 commit / push**，等用户确认。
+- 问题单 12–29、31、32、34、35、37、38 已处理（design.md §1.7、§9、§10），待用户复核；各条的取舍和没达到原验收线的地方写在 ISSUES.md。
+- 问题单 30（翻页仍像半透明）、33（“填满”穿模）在无头浏览器里没找到；36（切换时卡顿）量到了原因（显卡每帧 20–28 ms、交接时长帧）但**没修好**。30、33 等用户补截图 / 录屏，不要在没有新信息时继续猜着改（design.md §10.11）。
+- 鹦鹉（02）暂告一段落（design.md §8）；世界地图（08）默认关闭，用户说先不做（[map.md](map.md)）。
 
-## 2. 接手时 Claude 已完成的进度
+## 下一步
 
-基于 `HEAD`（`311d3f8`）之后的工作区改动（均尚未 commit）：
+等用户实机复核 24–29、31、32、34、35、37、38，并补 30、33 的信息（37 是从“阴影比纸早消失”这个量到的错位改的，不一定就是用户感到的那个半透明）。要做的一件事是 36：相机移动时降低后处理的场景分辨率、交接时别连画两次整张桌面、填满时只重画移动的部分（量法 `tools/dev/jank.sh`）。积压，不急：
 
-1. **开书共面 & 多页翻书厚度模型**：调整了 `web/book.js` 的铰链枢轴 `pz = (left.Tz - right.Tz) / 2`，使摊开后前后硬板共面贴桌；并在 `web/pagecurl.js`、`web/app.js` 实现了多页跳转的翻页束（bundle）与两侧书口厚度渐变动画。
-2. **硬书皮左半边断口**：在 `web/book.js` 的 `probe()` 中增加了 `joint` 检测并修复接缝，开书全过程最大错位从 `13.7 px` 降至 `0`。
-3. **书签影子上下颠倒**：在 `web/book.js` 将阴影纹理设为 `stex.flipY = true`，并在 `tools/bookcheck/analyze.py` 增加了 `markShade` 校验（232 帧验证最大不符率 `0`）。
-4. **EPUB 翻页单帧闪烁**：通过常驻 `.leaf-gl` 画布及 `opacity: 0.002` 预热等方式消除，`seymour-epub:60` 翻页检查全部通过。
-5. **PDF 双指缩放残缺 / 闪烁**：在 `web/app.js` 将 `.leaf-under` 改为单张 `<canvas>` 预绘（`underPaint`），并在 `tools/bookcheck/drive.mjs` 与 `analyze.py` 加入 `Input.synthesizePinchGesture` 双指放大 2.5 倍对比检测，PDF 场景已通过。
+- 按 `B` 夹书签时读书画面没有任何可见反应；要不要在书页上露一条书签带，等用户定。
+- **重新翻译**：用户说先不做。工具在 `tools/translation/check.py`：`scan` 出报告、`fix` 生成提案、`apply` 写回（先备份，`undo <目录>` 撤销）；提案在 `cache/translation-fixes.jsonl`，一条都没写回。
+- PDF 文字层的毛病只在显示层补了项目符号；小标题并进正文首句、表格单元连成一句要改 `build.py` 的版面切分并重译。
+- 缩放时书架书脊小字轻微跳动（问题单 12 余项）。
+- 读书视图整桌重画约 35 ms、转水晶时约每秒重画 28 次（无头浏览器）；要更快就给桌面光照做缓存。
+- 左右 / 上下对开版式没有书桌；窗外只有一张照片；夜里不开台灯时书页偏暗；界面装饰对照实物重画、烘焙全局光照（design.md §6）。
 
-Claude 停下时正在定位最后一个阻塞项：**EPUB（`seymour-epub:60`）在双指放大 2.5 倍后依然有 76% 的格子丢失/不符**，已抓取到 EPUB 页面多达 141 个合成层（其中 108 个为 3 万多像素宽的 `<span class="s1">` 图层）。
+## 注意
 
----
+- 用户常驻的阅读器服务（`127.0.0.1:8765`）是在 `serve.py` 新增 `/api/shelves`、`/api/map` 之前启动的：**重启一次菜单栏应用后**，书目里的分类改名、合并、改类才会保存。`web/` 下的改动刷新页面即生效。
+- 纹样和控件边框（`web/img/ui-*.png`）要改就改 `web/img/make_ornaments.py` 再运行（需要 numpy、Pillow，约 3 秒），生成的 PNG 进 git；旧的 SVG 版已删。给按钮写样式时用 `border:` 简写会把 `border-image` 冲掉。
+- 开着“书房光照”时，阅读页的桌面和书房走同一套光照与后期（遮蔽、软影、辉光），只有景深随相机抬起才出现（开关记在 `localStorage.studyDof`）。改后期后要看 `studycheck` 的闪烁项和翻页回归。
+- `web/assets/` 不进 git。其中 `web/assets/models/raw/`（鹦鹉照片和混元原始重建）只此一份，换电脑要带走；其余可用 `tools/study_assets/` 的脚本重新下载和生成。
 
-## 3. 本次接手完成的工作（16:55 起）
+## 验证
 
-### 3.1 定位并修复 EPUB 双指放大文字丢失
-- **根因**：固定版式 EPUB（如 `seymour-epub`）内页将文本定位在放大了约 25 倍的坐标空间里（例如 `left: 19955.9px`、`font-size: 688px`），再由 `#TextContainer` 通过 `transform: scale(0.039730)` 缩回页面尺寸。外部 `web/app.js` 的 `pageFrame()` 此前对 `<iframe>` 再叠加了 `fr.style.transform = \`scale(${S.k})\``，使 Chromium 在双指缩放（`visualViewport.scale = 2.5`）重新栅格化时丢弃部分文字层的瓦片（[analyze.py](file:///Users/Ziyang/Desktop/vibe/bilingual-reader/tools/bookcheck/analyze.py) `pinch.jpg` 对比实测 76% 格子残缺）。
-- **修改**：
-  - [web/app.js](file:///Users/Ziyang/Desktop/vibe/bilingual-reader/web/app.js#L1227-L1246)：在 `pageFrame(sh, d, hideText)` 中将 `fr.style.transform = \`scale(${S.k})\`` 改为 `fr.style.zoom = S.k`（预加载复用分支与新建分支均已改），保留说明注释。
-  - [web/index.html](file:///Users/Ziyang/Desktop/vibe/bilingual-reader/web/index.html#L214)：将 `app.js` 的缓存版本号更新为 `?v=1796400001`，确保 `faces.py` 后台渲染同步刷新。
-- **行为确认**：实测确认 `fr.style.zoom = S.k` 下 `iframe` 内部 `getBoundingClientRect()`、`innerWidth`（仍为 `1556`）与鼠标悬停句子的坐标命中（`S.hover`）均保持原有页面坐标不变，3D 交接仍逐像素对齐。
+| 命令 | 作用 |
+|---|---|
+| `python3 tools/dev/bump.py` | 改完 `web/` 后更新 `?v=` 缓存版本号，并做语法与引用检查 |
+| `bash tools/dev/verify.sh` | 静态检查 + Python / JS 单测（不开浏览器） |
+| `BASE=http://127.0.0.1:8766 bash tools/dev/studycheck.sh <OUT>` | 书房与界面截图检查 |
+| `BASE=http://127.0.0.1:8766 bash tools/bookcheck/run.sh <OUT>` | 开书、翻页、换书、书架整套流程录屏回归 |
+| `BASE=http://127.0.0.1:8766 tools/dev/jank.sh [OUT.json]` | 每个视图切换的帧间隔和长帧来源（读书⇄书房、书桌⇄书架、填满、翻页、台灯、时辰）；改了相机、后处理、交接后跑一遍 |
+| `BASE=http://127.0.0.1:8766 tools/dev/tour.sh <OUT>` | 从开页起的全部动画各录一遍，每个场景一张对照图；改了界面或场景后跑一遍并逐张看（`ONLY=名字,…` 只跑几个，`KEEP=1` 留帧，`BOOK=id:页` 换书） |
 
-### 3.2 修复 `tools/bookcheck/drive.mjs` 双指截图等待竞态
-- **问题**：复核 EPUB 实屏 `pinch.jpg` 时发现，冷启动或 `faces.py` 耗时超过 `3s` 时，`drive.mjs` 第 45 行的单次轮询可能在 `openBook()` 尚未执行到 `bk-hide` 前就退出等待，导致抓到空桌面背景。
-- **修改**：[tools/bookcheck/drive.mjs](file:///Users/Ziyang/Desktop/vibe/bilingual-reader/tools/bookcheck/drive.mjs#L43-L52) 改为与 `idle()` 一致的连续静默检测（要求 `!BookAnim.busy() && !bk-hide && !!document.querySelector(".sheet:not(.blank)")` 连续 6 次成立后再截 `unzoomed.png`）。
+- **两个脚本不带 `BASE` 都会连用户的 8765**，务必带上。测试服务另起在 8766（8767 归 Antigravity），测试里对 `/api/` 的写请求在页面内拦掉。
+- 测完关掉无头 Chrome、删掉截图和帧图。
 
-### 3.3 文档更新
-- 更新 [docs/design.md](file:///Users/Ziyang/Desktop/vibe/bilingual-reader/docs/design.md) 的 §1.5（防闪烁与双指缩放规则）与 §1.6（补充双指放大、`markShade`、`boards` 与 `joint` 检查项）。
-- 撰写本文档，并在 Claude 项目记忆目录记录接手指针，便于 Claude 恢复后直接衔接。
+## 改代码时要守住的
 
----
-
-## 4. 验证与回归结果
-
-- **EPUB 专项（`BOOKS="seymour-epub:60" ONLY=turns`）**：**0 失败**；`pinch.jpg` 人工目检确认中英文双页文字、羊皮纸底纹与书沟弯曲均完整清晰，双指放大 2.50 倍最大格子差异由 `58`（76% 不符）降为 `1.7`（0% 不符）。
-- **三本书全量回归（`tools/bookcheck/run.sh`，覆盖 `seymour-pdf:124`、`ad16-e48b71:20`、`seymour-epub:60`）**：**0 失败**（详情以最后一次回归跑完为准，详见下一节输出摘要）。
-- **测试清理**：`run.sh` 退出时自动关闭 9333 端口无头 Chrome 并清理临时配置与帧图；本地 `127.0.0.1:8765` 的阅读器服务保持运行。
-
----
-
-## 5. 留给 Claude / 用户的待办事项
-
-1. **回复用户上一轮的机理问题**：Claude 暂停前尚未回答用户问的「为什么这件事这么难实现、为什么需要一帧一帧排查」（核心要点：WebGL 3D 场景与 DOM 阅读页双渲染器交接需逐像素对齐、Chromium 合成层与栅格化异步导致的单帧竞态、多部件物理/几何耦合，以及无头环境下只能通过帧录制 + 几何探针来客观定位瞬态画面问题）。
-2. **确认后再提交**：按仓库规则（不自动 commit，等用户确认后直接提交到 `main` 并 `git push origin main`）。目前未提交的改动包括：`README.md`、`docs/design.md`、`docs/handoff.md`、`serve.py`、`web/app.js`、`web/book.js`、`web/index.html`、`web/pagecurl.js`、`web/parchment.js`、`web/style.css` 及 `tools/bookcheck/`。
-   - 注：`README.md` 第 25 行仍有一句旧版“压书脊”描述（与 `docs/design.md` 现状不符），提交前可顺手确认是否删去。
+- 阅读页是 DOM，动画是 WebGL；交接要逐像素一致。房间的光只看 `roomOff`（“书房光照”开关），不要再按相机位置（`camOrtho`、`cam.u`）开关任何光；视线向量要归一化后再按 `camOrtho` 混合。
+- 阅读页的光照是从垫在页面下的那本三维书上取的（`lyingShow`、`roomTake`）。改 `build()`、`litFS` 或 `post.js` 的遮蔽和辉光后，要看 `bookcheck` 里“交接”和“接手”两项（design.md §10.7）。自己写对比脚本时，Chrome 的 `--force-device-scale-factor` 要与页面模拟倍率一致。
+- 参与抽屉缩放的贴图（如 `turnIn()` 的衬纸）用归一化坐标画，不能用固定像素，否则书壳缩放时变形。
+- 扫描资产的法线贴图是 OpenGL 约定（材质加 `norGL`）。
+- 页面下那本三维书的快照里**不要带水晶光**（`crystals.quiet`），否则叠两层且不随水晶转动（design.md §10.3）。挪书时过渡动画由 `deskMove` 逐帧推进，不要改回让合成器自己跑。
+- 回归脚本通过、缩略图正常**不代表看着对**：光和翻页要放大看原帧。
+- 书的物理：没有单独的压书步骤；书板保持矩形；书壳、飘口、堵头布不淡出；书沟的弯保留到读页；书签是硬的。

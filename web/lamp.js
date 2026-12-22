@@ -21,7 +21,7 @@ const Lamp = (() => {
   const face = /[?&]face=/.test(location.search);
   let el = null, box = null, knob = null;
 
-  const on = () => !face && L.on && document.body.classList.contains('book');
+  const on = () => !face && L.on && (document.body.classList.contains('book') || document.body.classList.contains('deck'));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -94,18 +94,30 @@ vec3 lampTable(vec3 p, float seen) {
   let memo = null;
   // the lamp as it stands now: its bulb S, its shade's axis D (and across it U), its cone, its aim
   // A on the page, its shade (for desklamp.js)
+  // (as the reader sees it: its px. The bulb is a thing of the desk, where the study has it; the aim
+  // and the pool are on the reader's pages. book.js, readerView: how the reader looks at the desk)
   function rig() {
-    const W = innerWidth, H = innerHeight, key = [W, H, L.x, L.y, L.size, L.oval, L.high].join();
+    const view = window.BookAnim?.readerView?.() || null;
+    const W = innerWidth, H = innerHeight, key = [W, H, L.x, L.y, L.size, L.oval, L.high, view ? [view.m.toFixed(4), view.x.toFixed(1), view.y.toFixed(1)] : ''].join();
     if (memo?.key === key) return memo;
     const u = H / 950, A = [L.x * W, L.y * H, 0];
     // one place on the desk, behind and to the left of where one reads, its shade clear of the
     // window as the reader shows it, its foot in sight from the study: whatever the camera does, it
     // stays there; aiming it (the knob) only turns its shade. (A library lamp, its bulb about a foot
     // over the desk)
-    const S = [-0.6 * H, -0.08 * H, (L.high + 0.32) * H];
+    const onDesk = [-0.6 * H, -0.08 * H, (L.high + 0.32) * H];
+    const S = view ? [view.x + view.m * (onDesk[0] - W / 2), view.y + view.m * (onDesk[1] - H / 2), view.zt + view.m * (onDesk[2] - (view.base ?? view.zt))] : onDesk;
     const R = turned(S, A, W, H);
-    memo = { ...R, A, key, u, size: 110 * u, high: L.high };
+    memo = { ...R, A, key, u, size: 110 * u, high: L.high, view };
     return memo;
+  }
+  // the same as it stands on the desk (the scene's px): where the bulb is whatever the book, its light
+  // on the pages as the reader has it
+  function worldRig() {
+    const R = rig(), v = R.view;
+    if (!v) return R;
+    const to = (p) => [innerWidth / 2 + (p[0] - v.x) / v.m, innerHeight / 2 + (p[1] - v.y) / v.m, (v.base ?? v.zt) + (p[2] - v.zt) / v.m];
+    return { ...R, S: to(R.S), A: to(R.A), k: R.k / (v.m * v.m), size: R.size / v.m };
   }
   // the shade turned so that its light lies about its aim: a little past it, as the light falls off
   // with distance and slant, it would otherwise lie brightest well on the lamp's side
@@ -148,15 +160,15 @@ vec3 lampTable(vec3 p, float seen) {
   // left of its foot and where that stands (desklamp.js's base): what the bookcase is set clear of
   // (shelf.js)
   function extent() {
-    const R = rig(), H = 950 * R.u;
+    const R = worldRig(), H = 950 * R.u;
     return { right: Math.max(shadeRight(R, R.u), R.S[0] + 140 * R.u), y: -R.S[1],
       left: R.S[0] - 0.24 * H - 105 * BUILD * R.u, footY: 0.13 * H - R.S[1] };
   }
 
-  // the numbers of the light now (GLSL's uniforms, by name)
+  // the numbers of the light now (GLSL's uniforms, by name): over the reader, and on the desk
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-  function vals() {
-    const R = rig();
+  const vals = () => valsOf(rig()), worldVals = () => valsOf(worldRig());
+  function valsOf(R) {
     return {
       lampS: [...R.S, on() ? 1 : 0], lampD: R.D, lampU: R.U, lampK: [R.tu, R.tv, R.k, 1 - L.dark],
       lampTint: mix([1, 1, 1], [1, 0.86, 0.66], L.warm), roomTint: mix([1, 1, 1], [0.88, 0.94, 1], L.warm),
@@ -177,11 +189,22 @@ vec3 lampTable(vec3 p, float seen) {
   const FS = {
     light: `precision highp float;
 uniform vec2 view;
+uniform vec4 uBook, uMark;
+uniform float uMarkA;
 ${GLSL}
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec3 p = vec3(gl_FragCoord.x, view.y - gl_FragCoord.y, 0.0);
-  vec3 m = lampLight(p, vec3(0.0, 0.0, 1.0), 1.0);
+  // (the desk behind the reader is lit in its own scene: this on the book and its bookmark only)
+  float on = 1.0;
+  if (uBook.z > uBook.x) {
+    vec2 d = max(uBook.xy - p.xy, p.xy - uBook.zw), q = p.xy - uMark.xy;
+    float c = cos(uMarkA), s = sin(uMarkA);
+    vec2 e = abs(vec2(c * q.x + s * q.y, c * q.y - s * q.x)) - uMark.zw;
+    on = clamp(0.5 - min(max(d.x, d.y), max(e.x, e.y)), 0.0, 1.0);
+    if (on <= 0.0) { gl_FragColor = vec4(1.0); return; }
+  }
+  vec3 m = mix(vec3(1.0), lampLight(p, vec3(0.0, 0.0, 1.0), 1.0), on);
   gl_FragColor = vec4(m + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);   // (dithered: 8 bits band in the dark)
 }`,
     // (the book's shadow, a piece of the table: black as much as lampTable darkens it there. area:
@@ -244,11 +267,27 @@ void main() {
     if (el.width !== innerWidth || el.height !== innerHeight) { el.width = innerWidth; el.height = innerHeight; painted = ''; }
     return true;
   }
+  // where its light is laid, with the desk drawn behind the reader: the book and the bookmark
+  function onBook() {
+    const none = { uBook: [0, 0, 0, 0], uMark: [0, 0, -1, -1], uMarkA: 0 };
+    if (!document.documentElement.dataset.desk) return none;
+    const c = document.getElementById('bookCase'), sh = document.getElementById('bookShadow');
+    const book = c && !c.hidden ? c : sh;
+    if (!book || book.hidden) return none;
+    const r = Zoom.rect(book), m = document.getElementById('bookMark');
+    const out = { ...none, uBook: [r.left, r.top, r.right, r.bottom] };
+    if (m && !m.hidden) {
+      const q = Zoom.rect(m);
+      out.uMark = [(q.left + q.right) / 2, (q.top + q.bottom) / 2, m.offsetWidth / 2, m.offsetHeight / 2];
+      out.uMarkA = +(/rotate\(([-\d.]+)rad\)/.exec(m.style.transform)?.[1] || 0);
+    }
+    return out;
+  }
   function paintLight(v, force) {
     if (!ready()) { el.hidden = box.hidden = true; return; }
-    const key = JSON.stringify(v);
+    const on_ = onBook(), key = JSON.stringify([v, on_]);
     if (key === painted && !force) return;
-    draw('light', el.width, el.height, { ...v, view: [el.width, el.height] });
+    draw('light', el.width, el.height, { ...v, ...on_, view: [el.width, el.height] });
     painted = key;
   }
   // the book's own shadow on the table, away from the bulb (book.js: lampLook, the book's two sides
@@ -295,7 +334,7 @@ void main() {
     paintCast(v);
   }
   // (the reader has laid its pages out anew: app.js, bookShadow)
-  const placed = () => { if (el) paintCast(on() ? vals() : null); };
+  const placed = () => { if (!el) return; const v = on() ? vals() : null; if (v) paintLight(v); paintCast(v); };
   // (changed: what shows it made anew, the scene's lamp too)
   const changed = () => { save(); paint(); document.dispatchEvent(new Event('lampchange')); };
 
@@ -362,8 +401,10 @@ void main() {
     new MutationObserver(() => { if (on() !== was) { was = on(); paint(); document.dispatchEvent(new Event('lampchange')); } })
       .observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
+  const set = (patch = {}) => { Object.assign(L, patch); memo = null; changed(); const cb = document.getElementById('lampOn'); if (cb) cb.checked = !!L.on; };
+  const get = () => ({ ...L });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
-  return { on, rig, vals, light, shade: () => shadeOf(rig(), rig().u), extent, placed, GLSL, setUniforms, BUILD };
+  return { on, rig, worldRig, vals, worldVals, light, shade: () => shadeOf(rig(), rig().u), extent, placed, GLSL, setUniforms, BUILD, set, get };
 })();
 window.Lamp = Lamp;

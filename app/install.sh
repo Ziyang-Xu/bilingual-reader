@@ -44,13 +44,12 @@ chmod +x "$APP/Contents/MacOS/launcher"
 SUPPORT="$HOME/Library/Application Support/BilingualReader"
 mkdir -p "$SUPPORT"
 if [ $# -ge 1 ]; then
-  /usr/bin/python3 - "$1" "$SUPPORT/config.json" <<'PY'
-import json, os, sys
+  /usr/bin/python3 -E - "$1" "$SUPPORT/config.json" "$REPO" <<'PY'
+import os, sys
 path, cfg_path = os.path.abspath(os.path.expanduser(sys.argv[1])), sys.argv[2]
-try: cfg = json.load(open(cfg_path))
-except Exception: cfg = {}
-cfg["library"] = path; cfg.setdefault("translate", True)
-json.dump(cfg, open(cfg_path, "w"), ensure_ascii=False, indent=1)
+sys.path.insert(0, sys.argv[3])
+import confio    # (the one way config.json is written: merged into what is there, atomically; the app may be running)
+confio.update(cfg_path, {"library": path}, {"translate": True})
 PY
 fi
 

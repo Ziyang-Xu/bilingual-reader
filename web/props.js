@@ -1,13 +1,15 @@
-// The things that lie on a Victorian writing desk, beside the books (shelf.js sets them on the wood
-// where there is room): a letter sealed in red wax with a dip pen across it, a brass pocket compass
-// open, a pair of dividers, a cut-glass inkwell with its quill, a reading glass. Each made in mm (x
-// across, y back, z up off the desk) as the thing is made; its shadow its own shape cast along the
-// light (cast, below).
+// The small things on the desk that are not modelled elsewhere (shelf.js sets them on the wood): the
+// reading glass and the brass candlestick (a Poly Haven scan, with its flame), and the shadows every
+// desk thing casts: its own shape thrown along the light (cast, below). Made in mm (x across, y
+// back, z up off the desk) as the thing is made. (The letter, pens, inkwell, compass, dividers and
+// teacup of the earlier desk were taken away: only useful things lie on it now.)
 import * as THREE from './vendor/three.module.js';
+import { makeFlame } from './flame.js?v=1797953876';
+import { pbrCanvas } from './pbr.js?v=1797953876';
+import { loadGLB } from './glb.js?v=1797953876';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797953876';
 
 const V2 = (a) => a.map(([r, h]) => new THREE.Vector2(r, h));
-// turned about the upright axis
-const lathe = (profile, seg = 40) => { const g = new THREE.LatheGeometry(V2(profile), seg); g.rotateX(Math.PI / 2); return g; };
 
 // kit: shelf.js's { mat, T, canvas, grain, gold, rng, once, own (a material of its own), LU }
 export function deskProps(kit) {
@@ -15,6 +17,8 @@ export function deskProps(kit) {
   const mesh = (g, geo, m, order = 4) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; o.renderOrder = order; g.add(o); return o; };
   const flat = (key, rgb, o) => once('flat|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); return mat(T(c), o); });
   const brassTex = () => once('propBrass', () => {
+    const scanned = pbrCanvas('brass', { w: 256, h: 256, tint: [226, 184, 110], tintAlpha: .42, contrast: 1.04 });
+    if (scanned) return T(scanned, { repeat: true });
     const [c, x] = canvas(128, 128, 1), r = rng(311);
     x.fillStyle = 'rgb(176,136,70)'; x.fillRect(0, 0, 128, 128);
     for (let i = 0; i < 260; i++) { x.fillStyle = r() < .65 ? `rgba(70,45,15,${.06 + r() * .2})` : `rgba(255,232,170,${.05 + r() * .16})`; x.beginPath(); x.ellipse(r() * 128, r() * 128, 1 + r() * 9, .6 + r() * 4, r() * 3, 0, 7); x.fill(); }
@@ -22,7 +26,6 @@ export function deskProps(kit) {
     return T(c, { repeat: true });
   });
   const brass = once('propBrassM', () => mat(brassTex(), { k: .5, lo: .35, gloss: 1, rough: .26, metal: 1 }));
-  const steel = flat('steel', '150,148,140', { k: .5, lo: .35, gloss: 1, rough: .2, metal: 1 });
   const ebony = flat('ebony', '24,16,12', { k: .5, lo: .35, gloss: 1, rough: .12, f0: .05 });
   // -------------------------------------------------------------- their shadows
   // a thing's shadow on the desk: its own shape cast along the light (the room's, from a window up to
@@ -97,9 +100,9 @@ export function deskProps(kit) {
       fragmentShader: `uniform sampler2D map; uniform vec4 lampS; varying vec2 vUv;
         void main() { vec2 l = texture2D(map, vUv).rg; float on = step(0.5, lampS.w); float d = (1.0 - mix(l.r, l.g, on)) * mix(0.78, 0.84, on); if (d < 0.004) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, d); }`,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
-    mesh(g, geo, m, at ? 5 : -6).userData.isShadow = true;   // (on the letter: drawn after it)
+    mesh(g, geo, m, at ? 5 : -6).userData.isShadow = true;   // (cast onto a thing: drawn after it)
   }
-  // a thing cast onto the desk, and onto what it lies on (userData.onto: the pen on the letter)
+  // a thing cast onto the desk, and onto what it lies on (userData.onto: that thing's height)
   function shadows(g, room, lamp) {
     cast(g, room, lamp);
     for (const o of [...g.children]) {
@@ -107,233 +110,6 @@ export function deskProps(kit) {
       const own = []; o.traverse((m) => { if (m.isMesh) own.push(m); });
       cast(g, room, lamp, own, o.userData.onto);
     }
-  }
-
-  // -------------------------------------------------------------- a sealed letter, a pen across it
-  function letter() {
-    const g = new THREE.Group(), W = 150, H = 98;
-    const [c, x] = canvas(W, H, 5), r = rng(1871);
-    x.fillStyle = 'rgb(200,176,132)'; x.fillRect(0, 0, W, H);
-    for (let i = 0; i < 70; i++) { x.fillStyle = `rgba(${r() < .5 ? '110,80,40' : '230,212,170'},${r() * .1})`; x.beginPath(); x.ellipse(r() * W, r() * H, 3 + r() * 26, 2 + r() * 16, r() * 3, 0, 7); x.fill(); }
-    // (the envelope's folded flaps, from the corners to under the seal; a crease's light and shade)
-    const mid = [W * .5, H * .52];
-    for (const [a, b] of [[[0, 0], mid], [[W, 0], mid], [[0, H], [W * .4, H * .46]], [[W, H], [W * .6, H * .46]]]) {
-      x.strokeStyle = 'rgba(92,64,30,.42)'; x.lineWidth = .45; x.beginPath(); x.moveTo(...a); x.quadraticCurveTo((a[0] + b[0]) / 2 + (r() - .5) * 3, (a[1] + b[1]) / 2 + (r() - .5) * 3, ...b); x.stroke();
-      x.strokeStyle = 'rgba(244,228,186,.45)'; x.lineWidth = .35; x.beginPath(); x.moveTo(a[0], a[1] + .55); x.lineTo(b[0], b[1] + .55); x.stroke();
-    }
-    // postmarks, a hand-struck box, the address in a running hand
-    x.strokeStyle = 'rgba(38,28,22,.55)'; x.fillStyle = 'rgba(38,28,22,.55)';
-    for (const [px, py, R] of [[27, 20, 12.5], [49, 27, 11]]) {
-      x.lineWidth = .6; x.beginPath(); x.arc(px, py, R, 0, 7); x.stroke(); x.lineWidth = .3; x.beginPath(); x.arc(px, py, R * .66, 0, 7); x.stroke();
-      x.font = `600 ${R * .26}px Baskerville, serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
-      const word = px < 40 ? 'LONDON · E.C. · 1871 · ' : 'PAID · AU 14 · ';
-      [...word].forEach((ch, i) => { const a = i / word.length * Math.PI * 2; x.save(); x.translate(px + Math.cos(a) * R * .83, py + Math.sin(a) * R * .83); x.rotate(a + Math.PI / 2); x.fillText(ch, 0, 0); x.restore(); });
-    }
-    x.lineWidth = .8; x.strokeRect(112, 9, 22, 15); x.font = '600 9px Baskerville, serif'; x.textAlign = 'center'; x.fillText('P.P.', 123, 17.5);
-    x.save(); x.translate(W * .52, H * .79); x.rotate(-.035); x.fillStyle = 'rgba(52,30,16,.82)';
-    x.font = 'italic 8.5px "Snell Roundhand", "Zapfino", cursive'; x.fillText('J. Seymour, Esquire', 0, 0);
-    x.font = 'italic 6.4px "Snell Roundhand", cursive'; x.fillText('Fachongle Isaf, Pembrokeshire', 8, 10); x.restore();
-    for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(24,14,30,${.25 + r() * .5})`; x.beginPath(); x.arc(W * .8 + (r() - .5) * r() * 30, H * .36 + (r() - .5) * r() * 22, .2 + r() ** 3 * 1.6, 0, 7); x.fill(); }
-    for (let i = 0; i < 4; i++) { const v = x.createLinearGradient(...[[0, 0, 7, 0], [W, 0, W - 7, 0], [0, 0, 0, 7], [0, H, 0, H - 7]][i]); v.addColorStop(0, 'rgba(100,66,26,.4)'); v.addColorStop(1, 'rgba(100,66,26,0)'); x.fillStyle = v; x.fillRect(0, 0, W, H); }
-    grain(x, W, H, 13);
-    const paper = mat(T(c), { k: .5, lo: .4, gloss: .25, rough: .7 });
-    // (lying not quite flat: a corner and the middle lifted by the seal's fold)
-    const face = new THREE.PlaneGeometry(W, H, 24, 16), p = face.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const px = p.getX(i) / W + .5, py = p.getY(i) / H + .5;
-      p.setZ(i, 1.5 + 2.6 * Math.max(0, px - .72) ** 2 * Math.max(0, py - .6) * 20 + .7 * Math.exp(-((px - .5) ** 2 + (py - .48) ** 2) * 40));
-    }
-    face.computeVertexNormals();
-    const uv = face.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-    mesh(g, face, paper);
-    mesh(g, new THREE.BoxGeometry(W - .4, H - .4, 1.4).translate(0, 0, .75), flat('letterEdge', '168,146,108', { k: .5, lo: .4 }));
-    // the seal: a pool of red wax, its edge as it ran, pressed with a monogram in a beaded ring
-    {
-      const [sc, sx] = canvas(32, 32, 8);
-      sx.fillStyle = 'rgb(112,18,14)'; sx.fillRect(0, 0, 32, 32);
-      sx.strokeStyle = 'rgba(52,4,2,.75)'; sx.lineWidth = 1.1; sx.beginPath(); sx.arc(16, 16, 9.6, 0, 7); sx.stroke();
-      sx.strokeStyle = 'rgba(190,70,52,.55)'; sx.lineWidth = .5; sx.beginPath(); sx.arc(16.3, 16.3, 8.4, 0, 7); sx.stroke();
-      for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; sx.fillStyle = 'rgba(168,48,36,.8)'; sx.beginPath(); sx.arc(16 + Math.cos(a) * 10.9, 16 + Math.sin(a) * 10.9, .55, 0, 7); sx.fill(); }
-      sx.font = '600 11.5px Baskerville, serif'; sx.textAlign = 'center'; sx.textBaseline = 'middle';
-      sx.fillStyle = 'rgba(48,2,0,.85)'; sx.fillText('S', 16.4, 16.9); sx.fillStyle = 'rgba(176,52,38,.9)'; sx.fillText('S', 15.8, 16.2);
-      grain(sx, 32, 32, 10);
-      const wax = mat(T(sc), { k: .55, lo: .35, gloss: 1, rough: .2, f0: .05, bump: 2.2 });
-      const dome = new THREE.CylinderGeometry(1, 1.04, 1, 72, 6), q = dome.attributes.position, ru = [];
-      for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; ru.push(13.5 * (1 + .09 * Math.sin(a * 3 + 1.4) + .05 * Math.sin(a * 7) + .1 * Math.max(0, Math.cos(a - 4.1)) ** 12)); }
-      dome.rotateX(Math.PI / 2);
-      for (let i = 0; i < q.count; i++) {
-        const px = q.getX(i), py = q.getY(i), pz = q.getZ(i), rr = Math.hypot(px, py);
-        const a = (Math.atan2(py, px) + Math.PI * 2) % (Math.PI * 2), R = ru[Math.round(a / (Math.PI * 2) * 72)];
-        const top = pz > 0, k = rr * R;
-        // (a raised lip round the pressed middle)
-        const h = top ? 3.4 - 1.5 * Math.exp(-((k / 9) ** 6)) + 1.1 * Math.exp(-(((k - 11.2) / 1.5) ** 2)) - 2.4 * Math.max(0, rr - .86) / .14 : 0;
-        q.setXYZ(i, px * R, py * R, top ? h : 0);
-      }
-      dome.computeVertexNormals();
-      const du = dome.attributes.uv; for (let i = 0; i < du.count; i++) du.setXY(i, .5 + q.getX(i) / 30, .5 - q.getY(i) / 30);
-      const seal = mesh(g, dome, wax); seal.position.set(-1, -3, 1.9);
-    }
-    // the pen laid across: an ebony holder, a brass ferrule, its nib
-    {
-      const pen = new THREE.Group();
-      const body = [[0, -92], [1.2, -91], [2.2, -86], [3.2, -60], [4, -20], [4.3, 8], [3.9, 20], [4, 22], [0, 22]];
-      const gh = new THREE.LatheGeometry(V2(body), 24); mesh(pen, gh, ebony);
-      mesh(pen, new THREE.LatheGeometry(V2([[0, 22], [4.5, 22], [4.7, 24], [4.5, 25], [4.4, 37], [4.8, 38.5], [4.4, 40], [0, 40]]), 24), brass);
-      mesh(pen, new THREE.LatheGeometry(V2([[0, -93], [1.6, -92], [1, -90.5], [0, -90]]), 16), brass);
-      // (the nib: a bent sheet narrowing to its point)
-      const nib = new THREE.PlaneGeometry(1, 1, 6, 16), n = nib.attributes.position;
-      for (let i = 0; i < n.count; i++) {
-        const u = n.getX(i) * 2, t = n.getY(i) + .5;             // across -1..1, along 0..1
-        const w = 3.4 * (t < .45 ? 1 + .18 * Math.sin(t / .45 * Math.PI) : Math.max(.03, 1 - (t - .45) / .55) ** .85);
-        n.setXYZ(i, u * w, 40 + t * 26, -(u * u) * w * .5 + 1.2);
-      }
-      nib.computeVertexNormals();
-      mesh(pen, nib, mat(brassTex(), { k: .5, lo: .4, gloss: 1, rough: .2, metal: 1, side: THREE.DoubleSide }));
-      mesh(pen, new THREE.BoxGeometry(.35, 12, .2).translate(0, 58, 2.1), ebony);
-      pen.rotation.set(0, 0, -1.75); pen.position.set(30, -33, 7.4);
-      pen.userData.onto = 2.4;                            // (its shadow on the letter as well)
-      g.add(pen);
-    }
-    return g;
-  }
-
-  // -------------------------------------------------------------- a pocket compass, its lid open
-  function compass() {
-    const g = new THREE.Group();
-    mesh(g, lathe([[0, 0], [24, 0], [27, 1.5], [28, 4], [27.6, 10], [28.6, 11], [28.4, 13.4], [26.6, 14.4], [24.8, 13.6], [24.4, 9], [0, 9]], 56), brass);
-    const [c, x] = canvas(50, 50, 6);
-    x.fillStyle = 'rgb(222,208,170)'; x.beginPath(); x.arc(25, 25, 25, 0, 7); x.fill();
-    x.strokeStyle = 'rgba(40,28,14,.85)'; x.lineWidth = .35;
-    for (const R of [23.6, 19.6]) { x.beginPath(); x.arc(25, 25, R, 0, 7); x.stroke(); }
-    for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, l = i % 9 ? 1.2 : 2.6; x.beginPath(); x.moveTo(25 + Math.cos(a) * 23.6, 25 + Math.sin(a) * 23.6); x.lineTo(25 + Math.cos(a) * (23.6 - l), 25 + Math.sin(a) * (23.6 - l)); x.stroke(); }
-    const point = (a, R, w, fill) => { x.save(); x.translate(25, 25); x.rotate(a); x.fillStyle = fill; x.beginPath(); x.moveTo(0, -R); x.lineTo(w, -w); x.lineTo(0, 0); x.closePath(); x.fill(); x.stroke(); x.fillStyle = 'rgb(222,208,170)'; x.beginPath(); x.moveTo(0, -R); x.lineTo(-w, -w); x.lineTo(0, 0); x.closePath(); x.fill(); x.stroke(); x.restore(); };
-    for (let i = 0; i < 8; i++) point(i * Math.PI / 4 + Math.PI / 8, 11, 1.8, 'rgb(92,66,38)');
-    for (let i = 0; i < 4; i++) point(i * Math.PI / 2 + Math.PI / 4, 14, 2.6, 'rgb(112,30,20)');
-    for (let i = 0; i < 4; i++) point(i * Math.PI / 2, 18, 3.2, 'rgb(34,24,14)');
-    x.fillStyle = 'rgb(36,24,12)'; x.font = '600 4.6px Baskerville, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    ['N', 'E', 'S', 'W'].forEach((s, i) => { const a = i * Math.PI / 2 - Math.PI / 2; x.fillText(s, 25 + Math.cos(a) * 21.6, 25 + Math.sin(a) * 21.6); });
-    grain(x, 50, 50, 8);
-    const dial = new THREE.CircleGeometry(24.4, 56).translate(0, 0, 9.2);
-    const du = dial.attributes.uv; for (let i = 0; i < du.count; i++) du.setY(i, 1 - du.getY(i));
-    mesh(g, dial, mat(T(c), { k: .45, lo: .45 }));
-    // the needle on its pivot, blued steel and gilt
-    const needle = new THREE.Group();
-    for (const [dir, m] of [[1, flat('blued', '38,46,92', { k: .5, lo: .4, gloss: 1, rough: .18, metal: .8 })], [-1, brass]]) {
-      const s = new THREE.Shape(); s.moveTo(0, 20 * dir); s.lineTo(2.1, 0); s.lineTo(-2.1, 0); s.closePath();
-      mesh(needle, new THREE.ExtrudeGeometry(s, { depth: .5, bevelEnabled: false }), m);
-    }
-    mesh(needle, lathe([[0, 0], [2.2, 0], [2, 1.2], [.8, 2], [0, 2.1]], 20), brass);
-    needle.position.z = 10.4; needle.rotation.z = .42; g.add(needle);
-    // its glass: only what it mirrors
-    const clear = once('glassClear', () => { const [cc, xx] = canvas(4, 4, 1); xx.fillStyle = 'rgba(8,10,10,.05)'; xx.fillRect(0, 0, 4, 4); const m = mat(T(cc), { k: 0, lo: 1, gloss: 1.6, rough: .03, f0: .06, glass: true }); m.depthWrite = false; return m; });
-    const dome = new THREE.SphereGeometry(60, 40, 8, 0, Math.PI * 2, 0, Math.asin(24.6 / 60)).rotateX(Math.PI / 2).translate(0, 0, 13.4 - 60 * Math.cos(Math.asin(24.6 / 60)));
-    mesh(g, dome, clear, 6);
-    // the lid, hinged at the back, standing open
-    const lid = new THREE.Group();
-    mesh(lid, lathe([[0, 6.4], [25, 6], [27.4, 4.6], [28.4, 2.4], [28.2, 0], [26.4, 0], [25.8, 2.6], [0, 3.4]], 56), brass);
-    // (inside it, engraved: its rings and its maker)
-    const lidIn = once('lidIn', () => {
-      const [cc, xx] = canvas(52, 52, 6);
-      xx.fillStyle = 'rgb(178,150,92)'; xx.fillRect(0, 0, 52, 52);
-      xx.strokeStyle = 'rgba(66,44,14,.7)'; for (const [R, w] of [[24.4, .5], [22.8, .25], [13, .22], [3, .3]]) { xx.lineWidth = w; xx.beginPath(); xx.arc(26, 26, R, 0, 7); xx.stroke(); }
-      for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 2; xx.lineWidth = .18; xx.beginPath(); xx.moveTo(26 + Math.cos(a) * 22.8, 26 + Math.sin(a) * 22.8); xx.lineTo(26 + Math.cos(a) * 24.4, 26 + Math.sin(a) * 24.4); xx.stroke(); }
-      xx.fillStyle = 'rgba(62,40,12,.85)'; xx.textAlign = 'center'; xx.textBaseline = 'middle';
-      const arc = (text, R, a0, step, flip) => [...text].forEach((ch, i) => { const a = a0 + (i - (text.length - 1) / 2) * step; xx.save(); xx.translate(26 + Math.cos(a) * R, 26 + Math.sin(a) * R); xx.rotate(a + (flip ? -Math.PI / 2 : Math.PI / 2)); xx.fillText(ch, 0, 0); xx.restore(); });
-      xx.font = '600 3.4px Baskerville, serif'; arc('TROUGHTON & SIMMS', 18, -Math.PI / 2, .17, false); arc('LONDON · 1868', 18, Math.PI / 2, -.17, true);
-      xx.font = 'italic 4px "Snell Roundhand", cursive'; xx.fillText('to J. S.', 26, 31);
-      xx.beginPath(); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, R = i % 2 ? 3.4 : 8; const p = [26 + Math.cos(a) * R, 22 + Math.sin(a) * R * .8]; i ? xx.lineTo(...p) : xx.moveTo(...p); } xx.closePath(); xx.lineWidth = .3; xx.stroke();
-      grain(xx, 52, 52, 14);
-      return mat(T(cc), { k: .5, lo: .4, gloss: .7, rough: .16, metal: .75, bump: .6 });
-    });
-    const inside = new THREE.CircleGeometry(25.6, 48), iu = inside.attributes.uv;
-    for (let i = 0; i < iu.count; i++) iu.setY(i, 1 - iu.getY(i));
-    mesh(lid, inside.rotateX(Math.PI).translate(0, 0, 2.2), lidIn);
-    lid.position.set(0, 28, 13.6); lid.rotation.x = -1.85;
-    lid.children.forEach((m) => m.geometry.translate(0, -28, 0));
-    g.add(lid);
-    mesh(g, new THREE.TorusGeometry(6, 1.5, 10, 28).rotateX(.18).translate(0, -34.5, 8), brass);
-    mesh(g, lathe([[0, 0], [3.4, 0], [3.8, 3], [2.2, 4.4], [0, 4.8]], 20).rotateX(Math.PI / 2).translate(0, -27.6, 8), brass);
-    mesh(g, new THREE.CylinderGeometry(2.1, 2.1, 20, 16).rotateZ(Math.PI / 2).translate(0, 28, 13.2), brass);
-    return g;
-  }
-
-  // -------------------------------------------------------------- a pair of dividers, lying open
-  function dividers() {
-    const g = new THREE.Group();
-    const leg = (a) => {
-      const l = new THREE.Group();
-      const body = new THREE.LatheGeometry(V2([[0, 0], [4, 0], [4.4, -6], [3.2, -14], [3, -62], [3.8, -64], [3.8, -68], [2.2, -70], [0, -70]]), 16);
-      mesh(l, body.translate(0, 0, 4.2), brass);
-      mesh(l, new THREE.LatheGeometry(V2([[0, -70], [2, -70], [1.6, -84], [.8, -104], [.1, -120], [0, -120]]), 12).translate(0, 0, 3.4), steel);
-      l.rotation.z = a; return l;
-    };
-    g.add(leg(.2), leg(-.2));
-    const head = (z, r) => mesh(g, lathe([[0, 0], [r, 0], [r + .6, 1], [r, 2], [0, 2.4]], 32).translate(0, 0, z), brass);
-    head(1.2, 9); head(7.4, 7.4);
-    mesh(g, lathe([[0, 0], [2.6, 0], [2.4, 1.2], [0, 1.6]], 16).translate(0, 0, 9.6), steel);
-    mesh(g, new THREE.LatheGeometry(V2([[0, 0], [3.4, 0], [3.4, 3], [2, 4], [2, 9], [4.6, 11], [4.4, 17], [2.4, 19], [0, 19.4]]), 24).translate(0, 7, 4.6), brass);
-    return g;
-  }
-
-  // -------------------------------------------------------------- a cut-glass inkwell and its quill
-  function inkwell() {
-    const g = new THREE.Group();
-    // (an eight-sided body of cut glass, its shoulder cut in facets: each facet catches the room
-    // its own way; the ink standing in it)
-    const cut = (profile, twist = 0) => { const geo = lathe(profile, 8).toNonIndexed(); geo.rotateZ(Math.PI / 8 + twist); geo.computeVertexNormals(); return geo; };
-    mesh(g, cut([[0, 5], [20, 5], [20, 25], [0, 25]]), flat('inkBody', '12,9,24', { k: .5, lo: .35, gloss: .8, rough: .08 }), 4);
-    const glassM = once('inkGlass', () => { const [cc, xx] = canvas(64, 64, 2); xx.fillStyle = 'rgba(52,78,84,.16)'; xx.fillRect(0, 0, 64, 64);
-      // (cut flutes down each facet, a star of fine cuts)
-      xx.strokeStyle = 'rgba(214,236,240,.3)'; xx.lineWidth = .7; for (let i = 2; i < 64; i += 8) { xx.beginPath(); xx.moveTo(i, 4); xx.lineTo(i + 3, 60); xx.moveTo(i + 6, 4); xx.lineTo(i + 3, 60); xx.stroke(); }
-      const m = mat(T(cc, { repeat: true }), { k: .35, lo: .55, gloss: 2.6, rough: .03, f0: .12, glass: true }); m.depthWrite = false; return m; });
-    mesh(g, cut([[0, 1], [23, 1], [27, 4], [27, 27], [24, 33], [18, 37.5], [17, 40.5], [0, 40.5]]), glassM, 5);
-    // (its cut edges, bright)
-    const edge = once('inkEdge', () => { const [cc, xx] = canvas(4, 4, 1); xx.fillStyle = 'rgba(200,226,232,.34)'; xx.fillRect(0, 0, 4, 4); const m = mat(T(cc), { k: .2, lo: .7, gloss: 3, rough: .02, f0: .14, glass: true }); m.depthWrite = false; return m; });
-    for (let i = 0; i < 8; i++) {
-      const a = Math.PI / 8 + i * Math.PI / 4, at = (r, z) => new THREE.Vector3(Math.sin(a) * r, -Math.cos(a) * r, z);
-      mesh(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(23.3, 1.4), at(27.1, 4), at(27.1, 27), at(24.2, 33), at(18.2, 37.6)], false, 'catmullrom', .05), 40, .45, 4), edge, 6);
-    }
-    mesh(g, lathe([[0, 40], [17, 40], [18.4, 41.4], [16, 43], [13.4, 43.4], [13, 49], [15.4, 50], [15, 52.4], [12, 52.6], [11.6, 50], [0, 50]], 40), brass);
-    mesh(g, new THREE.CircleGeometry(11.4, 32).translate(0, 0, 50.2), flat('ink', '6,5,12', { k: .4, lo: .4, gloss: 1.2, rough: .03 }));
-    const cap = new THREE.Group();
-    mesh(cap, lathe([[0, 5], [9, 4.4], [14, 2.6], [15.6, 0], [13.6, 0], [0, .6]], 40).translate(0, -15.6, 0), brass);
-    mesh(cap, new THREE.SphereGeometry(3, 16, 12).translate(0, -15.6, 7), brass);
-    cap.position.set(0, 14.6, 52); cap.rotation.x = -2.8; g.add(cap);
-    // (its hinge, at the back of the collar)
-    mesh(g, new THREE.CylinderGeometry(2.4, 2.4, 11, 16).rotateZ(Math.PI / 2).translate(0, 15, 51.6), brass);
-    mesh(g, new THREE.BoxGeometry(5, 4.4, 3).translate(0, 13.4, 50.2), brass);
-    // a goose quill standing in it, leaning back and away
-    const quill = new THREE.Group();
-    const shaft = new THREE.CatmullRomCurve3([[0, 0, 0], [3, 1, 55], [9, 3, 115], [19, 6, 168], [31, 9, 205]].map((p) => new THREE.Vector3(...p)));
-    mesh(quill, new THREE.TubeGeometry(shaft, 60, 1.25, 8), flat('quillShaft', '214,202,174', { k: .5, lo: .45, gloss: .8, rough: .3 }));
-    const [c, x] = canvas(48, 190, 3), r = rng(58);
-    for (let i = 0; i < 150; i++) {
-      const t = i / 150, y = 186 - t * 180, w = 21 * Math.sin(Math.PI * Math.min(1, t * .86 + .06)) * (t > .9 ? 1 - (t - .9) * 6 : 1);
-      for (const s of [-1, 1]) {
-        const ww = w * (s < 0 ? .62 : 1) * (r() < .04 ? .6 : 1);
-        const v = r(); x.strokeStyle = `rgba(${Math.round(210 + v * 28)},${Math.round(201 + v * 28)},${Math.round(182 + v * 27)},${.82 + r() * .18})`; x.lineWidth = .8 + r() * .6;
-        x.beginPath(); x.moveTo(24, y); x.quadraticCurveTo(24 + s * ww * .55, y - 4, 24 + s * ww, y - 13 - r() * 4); x.stroke();
-      }
-    }
-    for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(110,90,66,${r() * .3})`; x.fillRect(r() * 48, r() * 190, 1 + r() * 5, .5); }
-    const vane = new THREE.PlaneGeometry(1, 1, 8, 40), p = vane.attributes.position, uv = vane.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i) + .5, t = p.getY(i) + .5, q = shaft.getPoint(.24 + .76 * t), half = (u - .5) * 46;
-      p.setXYZ(i, q.x + half * .93, q.y + half * .22 + Math.abs(half) * .12, q.z - Math.abs(half) * .18);
-      uv.setXY(i, u, 1 - t);
-    }
-    vane.computeVertexNormals();
-    const feather = mesh(quill, vane, mat(T(c), { k: .35, lo: .55, side: THREE.DoubleSide }), 5);
-    // (what of it casts a shadow: the barbs' outline, not the card they are drawn on)
-    const cut_ = vane.clone(), fp = cut_.attributes.position;
-    for (let i = 0; i < fp.count; i++) {
-      const u = vane.attributes.uv.getX(i), t = 1 - vane.attributes.uv.getY(i), w = Math.sin(Math.PI * Math.min(1, t * .86 + .06)) * (t > .9 ? 1 - (t - .9) * 6 : 1);
-      const q = shaft.getPoint(.24 + .76 * t), half = (u - .5) * 46 * w * (u < .5 ? .5 : .8);
-      fp.setXYZ(i, q.x + half * .93, q.y + half * .22 + Math.abs(half) * .12, q.z - Math.abs(half) * .18);
-    }
-    feather.userData.shadowGeo = cut_;
-    quill.position.set(0, 0, 38); quill.rotation.set(-.12, -.3, 0); g.add(quill);
-    return g;
   }
 
   // -------------------------------------------------------------- a reading glass
@@ -351,51 +127,63 @@ export function deskProps(kit) {
     return g;
   }
 
-  // -------------------------------------------------------------- tea: a bone-china cup, banded cobalt
-  // and gilt, in its saucer, a silver spoon laid in it (chamber.js: its steam)
-  function teacup() {
+  // -------------------------------------------------------------- movable Austrian brass candlestick (ISSUE-09)
+  // Real Poly Haven CC0 photogrammetry museum scan (brass_candleholder_01: chased guilloché antique
+  // brass candlestick + melted beeswax taper, 1K diffuse + OpenGL tangent normal + ARM metallic/rough/AO)
+  // paired with a flame that moves as a candle's does (flame.js) & warm subsurface wax glow!
+  function candle() {
     const g = new THREE.Group();
-    const china = (key, rows, paint) => once('china|' + key, () => {
-      const [c, x] = canvas(512, rows, 1), r = rng(1840 + rows);
-      x.fillStyle = 'rgb(231,227,216)'; x.fillRect(0, 0, 512, rows);
-      paint(x, r, (j, n) => j / (n - 1) * rows);        // (row of a profile's point j of n: v down)
-      grain(x, 512, rows, 4);
-      return mat(T(c, { repeat: true }), { k: .42, lo: .52, gloss: 1, rough: .07, f0: .045 });
+    const notify = () => document.dispatchEvent(new Event('parrotchange'));
+
+    // Grounded soft contact shadow right under the round chased brass foot (sync frame 0!)
+    const shadowM = once('deskCandleShadow', () => {
+      const [c, x] = canvas(128, 128, 1);
+      const sg = x.createRadialGradient(64, 64, 12, 64, 64, 60);
+      sg.addColorStop(0, 'rgba(6, 3, 2, 0.60)');
+      sg.addColorStop(0.58, 'rgba(6, 3, 2, 0.28)');
+      sg.addColorStop(1, 'rgba(6, 3, 2, 0.0)');
+      x.fillStyle = sg; x.fillRect(0, 0, 128, 128);
+      const m = mat(T(c), { k: 0, lo: 1 }); m.depthWrite = false; return m;
     });
-    const band = (x, y0, y1, fill) => { x.fillStyle = fill; x.fillRect(0, y0, 512, y1 - y0); };
-    const gilt = 'rgb(190,148,72)', blue = 'rgb(34,52,112)';
-    const saucer = [[0, 2.5], [34, 2.5], [37, 1], [41, .5], [43, 3], [56, 6], [70, 11], [76, 13.4], [75, 15], [72, 14], [60, 9], [46, 5.6], [40, 4.6], [30, 5.4], [0, 5.4]];
-    mesh(g, lathe(saucer, 64), china('saucer', 280, (x, r, at) => {
-      band(x, at(6.7, 15), at(9.1, 15), gilt); band(x, at(9.5, 15), at(10.5, 15), blue); band(x, at(10.55, 15), at(10.75, 15), gilt); band(x, at(11.9, 15), at(12.15, 15), gilt);
-      for (let i = 0; i < 46; i++) { x.fillStyle = 'rgba(224,196,120,.9)'; x.beginPath(); x.arc(i * 512 / 46 + 5, at(10, 15), 1.9, 0, 7); x.fill(); }
-    }));
-    const cup = [[0, 4.5], [20, 4.5], [21, 5.5], [22.5, 8], [21.5, 10], [28, 13], [35, 21], [41, 34], [44, 48], [45.5, 62], [46.6, 66], [45.6, 67], [44, 66], [43, 60], [39.5, 44], [35, 30], [27, 20], [16, 15], [0, 14]];
-    mesh(g, lathe(cup, 64).translate(0, 0, 4.5), china('cup', 360, (x, r, at) => {
-      band(x, at(7.65, 19), at(8.55, 19), blue); band(x, at(7.45, 19), at(7.6, 19), gilt); band(x, at(8.6, 19), at(8.75, 19), gilt); band(x, at(9.45, 19), at(11.4, 19), gilt);
-      for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(224,196,120,.95)'; x.beginPath(); x.arc(i * 12.8 + 4, at(8.1, 19), 2.2, 0, 7); x.fill(); }
-      band(x, at(2.6, 19), at(2.9, 19), gilt);
-      // (a sprig of forget-me-nots, five times round)
-      for (let k = 0; k < 5; k++) {
-        const cx = (k + .5) * 102.4, cy = at(6.35, 19);
-        x.strokeStyle = 'rgba(66,104,70,.9)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(cx - 20, cy + 10); x.quadraticCurveTo(cx, cy - 4, cx + 22, cy - 8); x.stroke();
-        for (let i = 0; i < 9; i++) { x.fillStyle = 'rgba(74,112,76,.85)'; x.beginPath(); x.ellipse(cx - 18 + r() * 40, cy - 8 + r() * 18, 4.4, 1.7, r() * 3, 0, 7); x.fill(); }
-        for (const [dx, dy] of [[-8, -2], [6, -9], [17, -3], [2, 5]]) { x.fillStyle = 'rgb(92,124,196)'; for (let q = 0; q < 5; q++) { const a = q / 5 * Math.PI * 2; x.beginPath(); x.arc(cx + dx + Math.cos(a) * 2.7, cy + dy + Math.sin(a) * 2.2, 1.9, 0, 7); x.fill(); } x.fillStyle = 'rgb(232,198,92)'; x.beginPath(); x.arc(cx + dx, cy + dy, 1.3, 0, 7); x.fill(); }
+    const sh = mesh(g, new THREE.CircleGeometry(38, 36).translate(0, 0, 0.2), shadowM, 1);
+    sh.userData.isShadow = true;
+
+    const candleMat = once('scannedCandlePBR', () => {
+      const diff = loadPbrTex('assets/polyhaven/brass_candleholders/textures/brass_candleholders_01_diff_1k.jpg', { onLoad: notify });
+      const nor = loadPbrTex('assets/polyhaven/brass_candleholders/textures/brass_candleholders_01_nor_gl_1k.jpg', { normal: true, onLoad: notify });
+      const arm = loadPbrTex('assets/polyhaven/brass_candleholders/textures/brass_candleholders_01_arm_1k.jpg', { onLoad: notify });
+      return kit.own(makePbrMat(kit.LU, diff, {
+        norMap: nor, norGL: true, armMap: arm,
+        tint: [1.34, 1.14, 0.86],
+        // (box: all metal, it showed only what little the dim room gave back — a black stick under
+        // its own flame: a broad soft light mirrored in it, as in the other brass)
+        metal: 1.0, rough: 0.94, aoStr: 0.92, norStr: 1.15, sss: 0.52, box: 0.7,
+      }));
+    });
+
+    const modelRoot = new THREE.Group();
+    g.add(modelRoot);
+    loadGLB('assets/models/candle_scanned.glb?v=2').then(({ parts }) => {
+      for (const { geo } of parts) {
+        const o = new THREE.Mesh(geo, candleMat);
+        o.frustumCulled = true;
+        o.renderOrder = 4;
+        modelRoot.add(o);
       }
-    }));
-    const plain = china('plain', 16, () => {}), gold_ = flat('chinaGilt', '188,148,74', { k: .45, lo: .4, gloss: 1, rough: .18, metal: 1 });
-    const handle = new THREE.CatmullRomCurve3([[44, 0, 60], [59, 0, 64.5], [67.5, 0, 52], [60.5, 0, 36], [38, 0, 27]].map((p) => new THREE.Vector3(...p)));
-    mesh(g, new THREE.TubeGeometry(handle, 40, 3.5, 12), plain);
-    mesh(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(handle.getPoints(20).map((p, i) => { const t = handle.getTangent(i / 20); return p.clone().add(new THREE.Vector3(t.z, 0, -t.x).normalize().multiplyScalar(3.5)); })), 40, .7, 6), gold_);
-    mesh(g, new THREE.CircleGeometry(42.7, 56).translate(0, 0, 62.5), flat('tea', '104,42,10', { k: .35, lo: .5, gloss: 1.4, rough: .03, f0: .04 }));
-    mesh(g, new THREE.TorusGeometry(42.2, .9, 6, 64).translate(0, 0, 62.9), flat('teaEdge', '150,72,22', { k: .35, lo: .55, gloss: .8, rough: .1 }));   // (the meniscus, amber at the wall)
-    // (the spoon laid in the saucer before it)
-    const silver = flat('silver', '178,176,170', { k: .5, lo: .35, gloss: 1, rough: .16, metal: 1 });
-    const stem = new THREE.CatmullRomCurve3([[-16, -55, 10.5], [10, -59, 10], [34, -57, 12.4], [60, -48, 16.8]].map((p) => new THREE.Vector3(...p)));
-    mesh(g, new THREE.TubeGeometry(stem, 30, 1.5, 8), silver);
-    mesh(g, new THREE.SphereGeometry(1, 28, 14).scale(13, 8.5, 2.6).rotateZ(-.15).translate(-27, -53.6, 10.2), silver);
-    mesh(g, new THREE.SphereGeometry(1, 16, 10).scale(6.5, 3.8, 1.3).rotateZ(.34).translate(63, -46.8, 17), silver);
+      g.userData.loaded = true;
+      notify();
+    }).catch((err) => console.warn('candle_scanned.glb load failed:', err));
+
+    // the flame, rooted just under the wick's tip (flame.js)
+    const flame = makeFlame([0, 0.3, 179]);
+    kit.own(flame.mat);
+    flame.mesh.renderOrder = 6;
+    flame.mesh.userData.isShadow = true;
+    g.add(flame.mesh);
+    g.userData.flame = flame;
+    g.userData.flameZ = 192;
     return g;
   }
 
-  return { letter, compass, dividers, inkwell, lens, teacup, shadows };
+  return { lens, candle, shadows };
 }

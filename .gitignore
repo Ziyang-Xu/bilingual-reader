@@ -22,3 +22,15 @@ __pycache__/
 
 # Pictures for the study fetched by tools/study_assets (a photograph, paintings): for this machine only
 web/assets/
+
+# Translations brought in (tools/align): the translator's text, the alignments, Bertalign's clone
+bitext/
+.venv-align/
+
+# Whole-novel translations (tools/novel): the book's text, drafts, reviews, typeset pages
+novels/
+
+# The agents' own exchange (messages, logs, results) and test pictures (they show pages and covers of books)
+agent-bus/
+physics/keep/
+.claude/

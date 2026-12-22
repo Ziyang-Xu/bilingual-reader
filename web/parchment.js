@@ -36,22 +36,65 @@ const Parchment = (() => {
     };
   }
 
-  // value noise on a G×G lattice (wraps), smoothstep interpolation; fbm sums octaves
+  // value noise on a G×G lattice (wraps; G is a power of 2), smoothstep interpolation; fbm sums octaves
   function lattice(r, G) {
-    const v = new Float32Array(G * G);
+    const v = new Float32Array(G * G), mask = G - 1;
     for (let i = 0; i < v.length; i++) v[i] = r();
-    return (x, y) => {
+    const fn = (x, y) => {
       const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
-      const x0 = ((xi % G) + G) % G, y0 = ((yi % G) + G) % G, x1 = (x0 + 1) % G, y1 = (y0 + 1) % G;
+      const x0 = xi & mask, y0 = yi & mask, x1 = (x0 + 1) & mask, y1 = (y0 + 1) & mask;
       const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-      const a = v[y0 * G + x0], b = v[y0 * G + x1], c = v[y1 * G + x0], d = v[y1 * G + x1];
+      const r0 = y0 * G, r1 = y1 * G;
+      const a = v[r0 + x0], b = v[r0 + x1], c = v[r1 + x0], d = v[r1 + x1];
       return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
     };
+    fn.v = v; fn.G = G;
+    return fn;
   }
   function fbm(n, x, y, oct) {
     let s = 0, amp = .5, f = 1, norm = 0;
     for (let o = 0; o < oct; o++) { s += amp * n(x * f, y * f); norm += amp; amp *= .5; f *= 2.03; }
     return s / norm;
+  }
+  // Precompute x-axis lattice lookup tables for W columns across `oct` octaves of a power-of-2 lattice
+  function makeXGrid(W, G, scale, oct) {
+    const mask = G - 1, out = [];
+    let f = 1;
+    for (let o = 0; o < oct; o++) {
+      const x0 = new Int32Array(W), x1 = new Int32Array(W), sx = new Float64Array(W);
+      for (let x = 0; x < W; x++) {
+        const px = (x / W) * scale * f, xi = Math.floor(px), fx = px - xi;
+        const i0 = xi & mask;
+        x0[x] = i0; x1[x] = (i0 + 1) & mask;
+        sx[x] = fx * fx * (3 - 2 * fx);
+      }
+      out.push({ x0, x1, sx, f });
+      f *= 2.03;
+    }
+    return out;
+  }
+  // Fill row buffer `dst` (length W) with 3-octave fbm values at row `v = y / W` using precomputed x tables
+  function fbm3Row(lat, xg, scale, v, W, dst) {
+    const arr = lat.v, G = lat.G, mask = G - 1;
+    const g0 = xg[0], g1 = xg[1], g2 = xg[2];
+    const py0 = v * scale, yi0 = Math.floor(py0), fy0 = py0 - yi0, sy0 = fy0 * fy0 * (3 - 2 * fy0);
+    const r0a = (yi0 & mask) * G, r0b = ((yi0 + 1) & mask) * G;
+    const py1 = v * scale * g1.f, yi1 = Math.floor(py1), fy1 = py1 - yi1, sy1 = fy1 * fy1 * (3 - 2 * fy1);
+    const r1a = (yi1 & mask) * G, r1b = ((yi1 + 1) & mask) * G;
+    const py2 = v * scale * g2.f, yi2 = Math.floor(py2), fy2 = py2 - yi2, sy2 = fy2 * fy2 * (3 - 2 * fy2);
+    const r2a = (yi2 & mask) * G, r2b = ((yi2 + 1) & mask) * G;
+    const x0_0 = g0.x0, x1_0 = g0.x1, sx_0 = g0.sx;
+    const x0_1 = g1.x0, x1_1 = g1.x1, sx_1 = g1.sx;
+    const x0_2 = g2.x0, x1_2 = g2.x1, sx_2 = g2.sx;
+    for (let x = 0; x < W; x++) {
+      const a0 = arr[r0a + x0_0[x]], b0 = arr[r0a + x1_0[x]], c0 = arr[r0b + x0_0[x]], d0 = arr[r0b + x1_0[x]], s0 = sx_0[x];
+      const n0 = a0 + (b0 - a0) * s0 + (c0 - a0) * sy0 + (a0 - b0 - c0 + d0) * s0 * sy0;
+      const a1 = arr[r1a + x0_1[x]], b1 = arr[r1a + x1_1[x]], c1 = arr[r1b + x0_1[x]], d1 = arr[r1b + x1_1[x]], s1 = sx_1[x];
+      const n1 = a1 + (b1 - a1) * s1 + (c1 - a1) * sy1 + (a1 - b1 - c1 + d1) * s1 * sy1;
+      const a2 = arr[r2a + x0_2[x]], b2 = arr[r2a + x1_2[x]], c2 = arr[r2b + x0_2[x]], d2 = arr[r2b + x1_2[x]], s2 = sx_2[x];
+      const n2 = a2 + (b2 - a2) * s2 + (c2 - a2) * sy2 + (a2 - b2 - c2 + d2) * s2 * sy2;
+      dst[x] = (.5 * n0 + .25 * n1 + .125 * n2) / .875;
+    }
   }
   const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -87,37 +130,105 @@ const Parchment = (() => {
     // ---- per-pixel pass: tint, toning, worn edges, corners, vignette
     const nTone = lattice(r, 32), nEdge = lattice(r, 64), nStreak = lattice(r, 128);
     const inBook = leaves.get(seed);
-    const tone = inBook ? bookTone(inBook) : (u, v) => toneAmp * smooth(.38, .9, fbm(nTone, u * toneScale, v * toneScale, 3));
     const img = ctx.createImageData(W, H), px = img.data;
-    const cr = Math.max(W, H) * .22;
+    const cr = Math.max(W, H) * .22, invCr = 1 / cr;
+    const edgeLim = edgeW * (1 + edgeRough), edgeRim = edgeW * .12, edgeSpan = edgeW * edgeRough;
+    const b0 = 255 * base[0], b1 = 255 * base[1], b2 = 255 * base[2];
+    const kb0 = 1 - brown[0], kb1 = 1 - brown[1], kb2 = 1 - brown[2];
+    const spineL = spine === 'l', spineR = spine === 'r';
+    const c0 = !spineL ? corners[0] : 0, c1 = !spineR ? corners[1] : 0;
+    const c2 = !spineL ? corners[2] : 0, c3 = !spineR ? corners[3] : 0;
+
+    // Precompute x lookup tables for tone, streak and edge noise (exact match to per-pixel fbm/lattice)
+    const rowToneA = new Float64Array(W), rowToneB = inBook ? new Float64Array(W) : null;
+    let toneA, toneB, xgA, xgB, toneS = 0, toneNorm = 1, tAmp = toneAmp;
+    if (inBook) {
+      const f = inBook[1] / TONE, t0 = Math.floor(f), s0 = f - t0;
+      toneS = s0 * s0 * (3 - 2 * s0);
+      toneA = toneField(inBook[0], t0); toneB = toneField(inBook[0], t0 + 1);
+      tAmp = toneA.amp + (toneB.amp - toneA.amp) * toneS;
+      toneNorm = 1 / Math.sqrt((1 - toneS) ** 2 + toneS * toneS);
+      xgA = makeXGrid(W, 32, toneA.scale, 3);
+      xgB = makeXGrid(W, 32, toneB.scale, 3);
+    } else {
+      xgA = makeXGrid(W, 32, toneScale, 3);
+    }
+    const streakSx = grainDir ? 6 : 70, streakSy = grainDir ? 70 : 6;
+    const stX = makeXGrid(W, 128, streakSx, 1)[0], stV = nStreak.v;
+    const xgEdge = makeXGrid(W, 64, 9, 3), eArr = nEdge.v;
+    const e0 = xgEdge[0], e1 = xgEdge[1], e2 = xgEdge[2];
+    const vigDx2 = new Float64Array(W);
+    for (let x = 0; x < W; x++) { const dx = (x / W - .5) * 1.1; vigDx2[x] = dx * dx; }
+    const edgePxLim = Math.ceil(edgeLim * W);
+    const invW = 1 / W;
+
     for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const u = x / W, v = y / W;                          // square units
-        let dark = 0;
-        dark += tone(u, v);
-        const st = grainDir ? nStreak(u * 6, v * 70) : nStreak(u * 70, v * 6);
-        dark += .018 * st;
+      const v = y * invW;
+      if (inBook) {
+        fbm3Row(toneA.n, xgA, toneA.scale, v, W, rowToneA);
+        fbm3Row(toneB.n, xgB, toneB.scale, v, W, rowToneB);
+      } else {
+        fbm3Row(nTone, xgA, toneScale, v, W, rowToneA);
+      }
+      const py = v * streakSy, yi = Math.floor(py), fy = py - yi, sy = fy * fy * (3 - 2 * fy);
+      const sr0 = (yi & 127) * 128, sr1 = ((yi + 1) & 127) * 128;
+      // Precompute y-axis indices for 3-octave nEdge (G=64, scale=9) once per row
+      const ep0 = v * 9, ey0 = Math.floor(ep0), ef0 = ep0 - ey0, esy0 = ef0 * ef0 * (3 - 2 * ef0);
+      const er0a = (ey0 & 63) * 64, er0b = ((ey0 + 1) & 63) * 64;
+      const ep1 = ep0 * e1.f, ey1 = Math.floor(ep1), ef1 = ep1 - ey1, esy1 = ef1 * ef1 * (3 - 2 * ef1);
+      const er1a = (ey1 & 63) * 64, er1b = ((ey1 + 1) & 63) * 64;
+      const ep2 = ep0 * e2.f, ey2 = Math.floor(ep2), ef2 = ep2 - ey2, esy2 = ef2 * ef2 * (3 - 2 * ef2);
+      const er2a = (ey2 & 63) * 64, er2b = ((ey2 + 1) & 63) * 64;
+      const dy = y / H - .5, dy2 = dy * dy;
+      const dY = y < H - 1 - y ? y : H - 1 - y;
+      const nearYEdge = dY < edgePxLim;
+      const inTopC = y < cr, inBotC = y > H - cr;
+      const yBot = H - y;
+      let i = y * W * 4;
+      for (let x = 0; x < W; x++, i += 4) {
+        let dark;
+        if (inBook) {
+          const a = rowToneA[x], b = rowToneB[x];
+          const t = .5 + ((a + (b - a) * toneS) - .5) * toneNorm;
+          dark = tAmp * smooth(.38, .9, t);
+        } else {
+          dark = tAmp * smooth(.38, .9, rowToneA[x]);
+        }
+        const sx0 = stX.x0[x], sx1 = stX.x1[x], ssx = stX.sx[x];
+        const sa = stV[sr0 + sx0], sb = stV[sr0 + sx1], sc = stV[sr1 + sx0], sd = stV[sr1 + sx1];
+        dark += .018 * (sa + (sb - sa) * ssx + (sc - sa) * sy + (sa - sb - sc + sd) * ssx * sy);
         // distance to the nearest edge, made ragged by noise
-        let d = Math.min(spine === 'l' ? 1e9 : x, spine === 'r' ? 1e9 : W - 1 - x, y, H - 1 - y) / W;
-        if (d < edgeW * (1 + edgeRough)) {                  // only near the edges
-          d += (fbm(nEdge, u * 9, v * 9, 3) - .5) * edgeW * edgeRough;
-          const e = 1 - smooth(0, edgeW, d);
-          dark += edgeDark * e * e + (d < edgeW * .12 ? .25 * age : 0);
+        if (nearYEdge || (!spineL && x < edgePxLim) || (!spineR && W - 1 - x < edgePxLim)) {
+          let d = Math.min(spineL ? 1e9 : x, spineR ? 1e9 : W - 1 - x, dY) * invW;
+          if (d < edgeLim) {
+            const ea0 = eArr[er0a + e0.x0[x]], eb0 = eArr[er0a + e0.x1[x]], ec0 = eArr[er0b + e0.x0[x]], ed0 = eArr[er0b + e0.x1[x]], es0 = e0.sx[x];
+            const en0 = ea0 + (eb0 - ea0) * es0 + (ec0 - ea0) * esy0 + (ea0 - eb0 - ec0 + ed0) * es0 * esy0;
+            const ea1 = eArr[er1a + e1.x0[x]], eb1 = eArr[er1a + e1.x1[x]], ec1 = eArr[er1b + e1.x0[x]], ed1 = eArr[er1b + e1.x1[x]], es1 = e1.sx[x];
+            const en1 = ea1 + (eb1 - ea1) * es1 + (ec1 - ea1) * esy1 + (ea1 - eb1 - ec1 + ed1) * es1 * esy1;
+            const ea2 = eArr[er2a + e2.x0[x]], eb2 = eArr[er2a + e2.x1[x]], ec2 = eArr[er2b + e2.x0[x]], ed2 = eArr[er2b + e2.x1[x]], es2 = e2.sx[x];
+            const en2 = ea2 + (eb2 - ea2) * es2 + (ec2 - ea2) * esy2 + (ea2 - eb2 - ec2 + ed2) * es2 * esy2;
+            d += ((.5 * en0 + .25 * en1 + .125 * en2) / .875 - .5) * edgeSpan;
+            const e = 1 - smooth(0, edgeW, d);
+            dark += edgeDark * e * e + (d < edgeRim ? .25 * age : 0);
+          }
         }
         // rubbed corners
-        if (x < cr || x > W - cr) for (let k = 0; k < 4; k++) {
-          if (!corners[k] || (k & 1 ? spine === 'r' : spine === 'l')) continue;
-          const c = Math.hypot(k & 1 ? W - x : x, k & 2 ? H - y : y);
-          if (c < cr) dark += corners[k] * .35 * (1 - c / cr) ** 2;
+        if (x < cr) {
+          if (c0 && inTopC) { const c = Math.sqrt(x * x + y * y); if (c < cr) { const q = 1 - c * invCr; dark += c0 * .35 * q * q; } }
+          if (c2 && inBotC) { const c = Math.sqrt(x * x + yBot * yBot); if (c < cr) { const q = 1 - c * invCr; dark += c2 * .35 * q * q; } }
+        } else if (x > W - cr) {
+          const xR = W - x;
+          if (c1 && inTopC) { const c = Math.sqrt(xR * xR + y * y); if (c < cr) { const q = 1 - c * invCr; dark += c1 * .35 * q * q; } }
+          if (c3 && inBotC) { const c = Math.sqrt(xR * xR + yBot * yBot); if (c < cr) { const q = 1 - c * invCr; dark += c3 * .35 * q * q; } }
         }
         // vignette
-        const dx = u - .5, dy = (y / H) - .5;
-        dark += vig * Math.max(0, Math.hypot(dx * 1.1, dy) - .3) * 2.2;
-        dark = Math.min(.6, dark * STRENGTH);
-        const i = (y * W + x) * 4;
-        px[i] = 255 * base[0] * (1 - dark * (1 - brown[0]));
-        px[i + 1] = 255 * base[1] * (1 - dark * (1 - brown[1]));
-        px[i + 2] = 255 * base[2] * (1 - dark * (1 - brown[2]));
+        const vr = Math.sqrt(vigDx2[x] + dy2) - .3;
+        if (vr > 0) dark += vig * vr * 2.2;
+        dark *= STRENGTH;
+        if (dark > .6) dark = .6;
+        px[i] = b0 * (1 - dark * kb0);
+        px[i + 1] = b1 * (1 - dark * kb1);
+        px[i + 2] = b2 * (1 - dark * kb2);
         px[i + 3] = 255;
       }
     }
@@ -187,9 +298,12 @@ const Parchment = (() => {
   // through the book (its reach, in leaves, either way) and where it is on the sheet. On a leaf
   // `dk` from an event's own, the event shows with weight w = (1 - |dk| / reach)^1.4: the same
   // place, a little smaller and fainter, its outline drifting slowly from leaf to leaf.
-  const BLOCK = 10, REACH = 24;                    // (no event reaches further than REACH leaves)
+  const BLOCK = 10, REACH = 24, eventCache = new Map();        // (no event reaches further than REACH leaves)
   function events(book, j) {
-    const r = rng((book ^ Math.imul(j + 7919, 0x9e3779b1)) >>> 0), out = [];
+    const key = `${book}:${j}`;
+    let out = eventCache.get(key);
+    if (out) return out;
+    const r = rng((book ^ Math.imul(j + 7919, 0x9e3779b1)) >>> 0); out = [];
     const span = () => 1 + Math.floor(r() * r() * (REACH - 1));      // mostly short, now and then long
     const at = () => j * BLOCK + r() * BLOCK;
     const nWater = r() < .5 ? 1 + (r() < .25) : 0;
@@ -200,6 +314,8 @@ const Parchment = (() => {
       n: 6 + Math.floor(r() * r() * 70), seed: (r() * 4294967296) >>> 0 });
     if (r() < .18) out.push({ kind: 'fold', k0: at(), reach: 1 + Math.floor(r() * 6), vert: r() < .7, p0: .3 + r() * .4,
       skew: (r() - .5) * .08, deep: .7 + r() * .6 });
+    eventCache.set(key, out);
+    if (eventCache.size > 256) eventCache.delete(eventCache.keys().next().value);
     return out;
   }
   // The book's toning (the clouded, uneven browning of the paper): a field every TONE leaves, its
@@ -232,7 +348,7 @@ const Parchment = (() => {
         const dk = k - e.k0, w = Math.max(0, 1 - Math.abs(dk) / e.reach) ** 1.4;
         if (w < .02) continue;
         if (e.kind === 'water') {
-          const cx = e.x * W, cy = e.y * H, R = W * e.R * (.7 + .3 * w), n = lattice(rng(e.seed), 16);
+          const cx = e.x * W, cy = e.y * H, R = W * e.R * (.7 + .3 * w), n = (e._n ||= lattice(rng(e.seed), 16));
           const ph = e.ph + dk * .12;                            // the outline drifts leaf by leaf
           ctx.beginPath();
           for (let i = 0; i <= 72; i++) {
@@ -249,13 +365,23 @@ const Parchment = (() => {
           ctx.filter = 'none';
         } else if (e.kind === 'fox') {
           // each spot goes so deep (a share of the reach): further out the spots go one by one
-          const r = rng(e.seed);
-          let fx = e.x * W, fy = e.y * H;
-          for (let s = 0; s < e.n; s++) {
-            if (r() < .2) { fx = e.x * W + (r() - .5) * W * .3; fy = e.y * H + (r() - .5) * W * .3; }
-            const x = fx + (r() - .5) * W * .22, y = fy + (r() - .5) * W * .22, rad0 = .5 + r() * r() * 3.2;
-            const depth = .25 + .75 * r(), a0 = .35 + r() * .3;
-            const v = 1 - Math.abs(dk) / (e.reach * depth);
+          let spots = e._spots;
+          if (!spots || e._sW !== W || e._sH !== H) {
+            const r = rng(e.seed);
+            spots = [];
+            let fx = e.x * W, fy = e.y * H;
+            for (let s = 0; s < e.n; s++) {
+              if (r() < .2) { fx = e.x * W + (r() - .5) * W * .3; fy = e.y * H + (r() - .5) * W * .3; }
+              const x = fx + (r() - .5) * W * .22, y = fy + (r() - .5) * W * .22, rad0 = .5 + r() * r() * 3.2;
+              const depth = .25 + .75 * r(), a0 = .35 + r() * .3;
+              spots.push([x, y, rad0, depth, a0]);
+            }
+            e._spots = spots; e._sW = W; e._sH = H;
+          }
+          const adk = Math.abs(dk);
+          for (let s = 0; s < spots.length; s++) {
+            const [x, y, rad0, depth, a0] = spots[s];
+            const v = 1 - adk / (e.reach * depth);
             if (v <= 0) continue;
             const rad = rad0 * (.55 + .45 * v), a = a0 * Math.min(1, v * 1.6);
             const g = ctx.createRadialGradient(x, y, 0, x, y, rad * 1.8);
@@ -291,20 +417,117 @@ const Parchment = (() => {
     return { rgb: c.base.map((v, i) => Math.round(255 * v * (1 - dark * (1 - c.brown[i])))), wear: c.age * (.5 + .5 * Math.min(1, c.edgeRough / 1.7)) };
   }
 
+  // Fast bit-exact 8-bit indexed PNG (PLTE=all white, tRNS=0..255 alpha) using uncompressed stored
+  // DEFLATE blocks: avoids GPU canvas readback and slow zlib encoding in cv.toBlob('image/png') while
+  // decoding to identical RGBA (255, 255, 255, alpha) pixels.
+  const PNG_CRC = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    PNG_CRC[n] = c >>> 0;
+  }
+  function pngCrc32(buf, off, len) {
+    let c = 0xffffffff;
+    const end = off + len;
+    for (let i = off; i < end; i++) c = PNG_CRC[(c ^ buf[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function pngU32(buf, off, v) {
+    buf[off] = (v >>> 24) & 255; buf[off + 1] = (v >>> 16) & 255;
+    buf[off + 2] = (v >>> 8) & 255; buf[off + 3] = v & 255;
+  }
+  function pngMakeChunk(type, data) {
+    const out = new Uint8Array(12 + data.length);
+    pngU32(out, 0, data.length);
+    out[4] = type.charCodeAt(0); out[5] = type.charCodeAt(1);
+    out[6] = type.charCodeAt(2); out[7] = type.charCodeAt(3);
+    out.set(data, 8);
+    pngU32(out, 8 + data.length, pngCrc32(out, 4, 4 + data.length));
+    return out;
+  }
+  const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const PNG_PLTE_TRNS = (() => {
+    const plte = new Uint8Array(768); plte.fill(255);
+    const trns = new Uint8Array(256); for (let i = 0; i < 256; i++) trns[i] = i;
+    const c1 = pngMakeChunk('PLTE', plte), c2 = pngMakeChunk('tRNS', trns);
+    const both = new Uint8Array(c1.length + c2.length);
+    both.set(c1, 0); both.set(c2, c1.length);
+    return both;
+  })();
+  const PNG_IEND = pngMakeChunk('IEND', new Uint8Array(0));
+
+  function alphaToPngBlob(alpha, W, H, flipX) {
+    const stride = W + 1;
+    const rowsPerBlk = Math.max(1, Math.floor(65535 / stride));
+    const nBlks = Math.ceil(H / rowsPerBlk);
+    const idatLen = 2 + H * stride + nBlks * 5 + 4;
+    const totalLen = 8 + 25 + PNG_PLTE_TRNS.length + 12 + idatLen + 12;
+    const out = new Uint8Array(totalLen);
+    let p = 0;
+    out.set(PNG_SIG, p); p += 8;
+    // IHDR (colorType=3 indexed, bitDepth=8)
+    pngU32(out, p, 13);
+    out[p + 4] = 73; out[p + 5] = 72; out[p + 6] = 68; out[p + 7] = 82;
+    pngU32(out, p + 8, W); pngU32(out, p + 12, H);
+    out[p + 16] = 8; out[p + 17] = 3; out[p + 18] = 0; out[p + 19] = 0; out[p + 20] = 0;
+    pngU32(out, p + 21, pngCrc32(out, p + 4, 17));
+    p += 25;
+    out.set(PNG_PLTE_TRNS, p); p += PNG_PLTE_TRNS.length;
+    // IDAT
+    const idatOff = p;
+    pngU32(out, p, idatLen);
+    out[p + 4] = 73; out[p + 5] = 68; out[p + 6] = 65; out[p + 7] = 84;
+    p += 8;
+    out[p++] = 0x78; out[p++] = 0x01;                        // zlib header (deflate, fastest)
+    let s1 = 1, s2 = 0;
+    for (let y = 0; y < H; ) {
+      const rb = Math.min(rowsPerBlk, H - y);
+      const blen = rb * stride;
+      out[p++] = (y + rb >= H) ? 1 : 0;                      // BFINAL, BTYPE=00 (stored)
+      out[p++] = blen & 255; out[p++] = (blen >>> 8) & 255;
+      const nlen = (~blen) & 0xffff;
+      out[p++] = nlen & 255; out[p++] = (nlen >>> 8) & 255;
+      for (let r = 0; r < rb; r++, y++) {
+        out[p++] = 0;                                        // filter = None
+        s2 += s1;
+        const rowOff = y * W;
+        if (!flipX) {
+          for (let x = 0; x < W; x++) {
+            const v = alpha[rowOff + x];
+            out[p++] = v;
+            s1 += v; s2 += s1;
+          }
+        } else {
+          for (let x = W - 1; x >= 0; x--) {
+            const v = alpha[rowOff + x];
+            out[p++] = v;
+            s1 += v; s2 += s1;
+          }
+        }
+        s1 %= 65521; s2 %= 65521;
+      }
+    }
+    pngU32(out, p, ((s2 << 16) | s1) >>> 0); p += 4;
+    pngU32(out, p, pngCrc32(out, idatOff + 4, 4 + idatLen)); p += 4;
+    out.set(PNG_IEND, p);
+    return new Blob([out], { type: 'image/png' });
+  }
+
   // The sheet's worn outline, as an alpha mask: its outer edges frayed a little and uneven, its
   // corners rounded or chipped, the older the sheet the more. The edge at the spine (`spine`:
-  // 'l' or 'r') is bound and stays straight. A promise of a URL of it, decoded, cached (encoded off
-  // the page's thread: done on it, a new book's sheets held up its animation a tenth of a second)
+  // 'l' or 'r') is bound and stays straight. A promise of a URL of it, decoded, cached.
   const masks = new Map();
   function mask(seed, aspect, spine) {
     const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
     let m = masks.get(key);
     if (m) { masks.delete(key); masks.set(key, m); return m.ready; }
-    // bound on the right: the back of the sheet bound on the left (paint, flipped)
-    const cv = maskCanvas(seed, aspect, spine === 'r' ? 'l' : spine, spine === 'r');
+    // reuse maskPic so the worn-edge canvas is never computed twice for the same sheet
+    const cv = maskPic(seed, aspect, spine);
     m = {};
-    m.ready = new Promise((res) => cv.toBlob(res, 'image/png')).then(async (b) => {
-      m.url = URL.createObjectURL(b);
+    const b = cv._alpha ? alphaToPngBlob(cv._alpha, cv.width, cv.height, !!cv._flipX) : null;
+    const blobReady = b ? Promise.resolve(b) : new Promise((res) => cv.toBlob(res, 'image/png'));
+    m.ready = blobReady.then(async (blob) => {
+      m.url = URL.createObjectURL(blob);
       m.img = new Image(); m.img.src = m.url;                // (held, so it is there when laid on)
       await m.img.decode().catch(() => {});
       return m.url;
@@ -317,14 +540,22 @@ const Parchment = (() => {
     }
     return m.ready;
   }
-  // the same, as a canvas (cached)
+  // the same, as a canvas (cached; bound on the right mirrors the cached left-bound sheet)
   const maskPics = new Map();
   function maskPic(seed, aspect, spine) {
     const key = `${seed}:${aspect.toFixed(3)}:${spine}`;
-    if (maskPics.has(key)) return maskPics.get(key);
-    const cv = maskCanvas(seed, aspect, spine === 'r' ? 'l' : spine, spine === 'r');
+    const hit = maskPics.get(key);
+    if (hit) { maskPics.delete(key); maskPics.set(key, hit); return hit; }
+    let cv;
+    if (spine === 'r') {
+      const left = maskPic(seed, aspect, 'l');
+      cv = flipped(left);
+      if (left._alpha) { cv._alpha = left._alpha; cv._flipX = true; }
+    } else {
+      cv = maskCanvas(seed, aspect, spine, false);
+    }
     maskPics.set(key, cv);
-    if (maskPics.size > 24) maskPics.delete(maskPics.keys().next().value);
+    if (maskPics.size > 32) maskPics.delete(maskPics.keys().next().value);
     return cv;
   }
   function maskCanvas(seed, aspect, spine, mirror = false) {
@@ -337,29 +568,61 @@ const Parchment = (() => {
     const outer = spine === 'l' ? [1, 2] : [0, 3];                     // 0 tl, 1 tr, 2 br, 3 bl
     const rad = [0, 0, 0, 0], chip = [0, 0, 0, 0];
     for (const k of outer) { rad[k] = 4 + r() * (6 + 14 * c.age); chip[k] = r() < .25 + .3 * c.age ? 3 + r() * 9 * (.5 + c.age) : 0; }
-    const band = 10 + wear * 4;
-    for (let y = 0; y < MH; y++) {
-      for (let x = 0; x < MW; x++) {
-        const dl = spine === 'l' ? 1e9 : x, dr = spine === 'r' ? 1e9 : MW - 1 - x;
-        let d = Math.min(dl, dr, y, MH - 1 - y);
-        const i = (y * MW + x) * 4;
-        px[i] = px[i + 1] = px[i + 2] = 255;
-        if (d > band + 30) { px[i + 3] = 255; continue; }
-        // frayed: the edge wanders a little along its length, and fibres stand out finely
-        const along = (d === y || d === MH - 1 - y) ? x : y;
-        d -= wear * (1.4 * fbm(nEdge, along / 40, d === y ? 1 : d === MH - 1 - y ? 5 : 9, 3) + .8 * nFine(along / 2.2, 3)) - wear * .6;
-        // corners
-        for (const k of outer) {
-          const cx = k === 1 || k === 2 ? MW - 1 : 0, cy = k >= 2 ? MH - 1 : 0;
-          const ax = Math.abs(x - cx), ay = Math.abs(y - cy), R = rad[k];
-          if (ax < R && ay < R) d = Math.min(d, R - Math.hypot(R - ax, R - ay));
-          if (chip[k] && ax + ay < chip[k] * (1 + .3 * nFine(x / 3, y / 3))) d = Math.min(d, (ax + ay - chip[k]) * .7);
-        }
-        px[i + 3] = Math.round(255 * smooth(-.5, 1.2, d));
-      }
+    const band = 10 + wear * 4, lim = band + 30;
+    // Fill entire canvas with opaque white in one typed-array memset, then compute alpha only along the outer border bands
+    new Uint32Array(px.buffer).fill(0xffffffff);
+    const alpha = new Uint8Array(MW * MH);
+    alpha.fill(255);
+    // Precompute the 1D edge noise along top (y-nearest), bottom (MH-1-y nearest) and side edges
+    const topOff = new Float64Array(MW), botOff = new Float64Array(MW), sideOff = new Float64Array(MH);
+    const w06 = wear * .6;
+    for (let x = 0; x < MW; x++) {
+      const f = .8 * nFine(x / 2.2, 3);
+      topOff[x] = wear * (1.4 * fbm(nEdge, x / 40, 1, 3) + f) - w06;
+      botOff[x] = wear * (1.4 * fbm(nEdge, x / 40, 5, 3) + f) - w06;
     }
+    for (let y = 0; y < MH; y++) {
+      sideOff[y] = wear * (1.4 * fbm(nEdge, y / 40, 9, 3) + .8 * nFine(y / 2.2, 3)) - w06;
+    }
+    const spineL = spine === 'l', spineR = spine === 'r';
+    const limI = Math.floor(lim);
+    const yTopEnd = Math.min(MH - 1, limI), yBotStart = Math.max(yTopEnd + 1, MH - 1 - limI);
+    const xLeftEnd = spineL ? -1 : Math.min(MW - 1, limI);
+    const xRightStart = spineR ? MW : Math.max(xLeftEnd + 1, MW - 1 - limI);
+    const k0 = outer[0], k1 = outer[1];
+    const cx0 = k0 === 1 || k0 === 2 ? MW - 1 : 0, cy0 = k0 >= 2 ? MH - 1 : 0, R0 = rad[k0], ch0 = chip[k0];
+    const cx1 = k1 === 1 || k1 === 2 ? MW - 1 : 0, cy1 = k1 >= 2 ? MH - 1 : 0, R1 = rad[k1], ch1 = chip[k1];
+    const doPixel = (x, y) => {
+      const dl = spineL ? 1e9 : x, dr = spineR ? 1e9 : MW - 1 - x, db = MH - 1 - y;
+      let d = Math.min(dl, dr, y, db);
+      if (d > lim) return;
+      d -= (d === y ? topOff[x] : d === db ? botOff[x] : sideOff[y]);
+      // corners (outer always has 2 corners)
+      let ax = x > cx0 ? x - cx0 : cx0 - x, ay = y > cy0 ? y - cy0 : cy0 - y;
+      if (ax < R0 && ay < R0) { const dx = R0 - ax, dy = R0 - ay; d = Math.min(d, R0 - Math.sqrt(dx * dx + dy * dy)); }
+      if (ch0 && ax + ay < ch0 * 1.3 && ax + ay < ch0 * (1 + .3 * nFine(x / 3, y / 3))) d = Math.min(d, (ax + ay - ch0) * .7);
+      ax = x > cx1 ? x - cx1 : cx1 - x; ay = y > cy1 ? y - cy1 : cy1 - y;
+      if (ax < R1 && ay < R1) { const dx = R1 - ax, dy = R1 - ay; d = Math.min(d, R1 - Math.sqrt(dx * dx + dy * dy)); }
+      if (ch1 && ax + ay < ch1 * 1.3 && ax + ay < ch1 * (1 + .3 * nFine(x / 3, y / 3))) d = Math.min(d, (ax + ay - ch1) * .7);
+      const a = Math.round(255 * smooth(-.5, 1.2, d));
+      const idx = y * MW + x;
+      alpha[idx] = a;
+      px[idx * 4 + 3] = a;
+    };
+    for (let y = 0; y <= yTopEnd; y++) for (let x = 0; x < MW; x++) doPixel(x, y);
+    for (let y = yTopEnd + 1; y < yBotStart; y++) {
+      for (let x = 0; x <= xLeftEnd; x++) doPixel(x, y);
+      for (let x = xRightStart; x < MW; x++) doPixel(x, y);
+    }
+    for (let y = yBotStart; y < MH; y++) for (let x = 0; x < MW; x++) doPixel(x, y);
     ctx.putImageData(img, 0, 0);
-    return mirror ? flipped(cv) : cv;
+    if (mirror) {
+      const fl = flipped(cv);
+      fl._alpha = alpha; fl._flipX = true;
+      return fl;
+    }
+    cv._alpha = alpha;
+    return cv;
   }
 
   function line(ctx, x0, y0, x1, y1) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
@@ -377,17 +640,19 @@ const Parchment = (() => {
     return (hash(s) ^ Math.imul(variant + 1, 0x9e3779b9)) >>> 0;
   }
 
-  // the painted sheet for a seed and shape (cached)
+  // the painted sheet for a seed and shape (cached; bound on the right flips the cached left-bound sheet)
   function prepare(seed, aspect, spine = null) {
     // (by its place in the book too: the marks are the book's, and two books may begin alike, the
     // same pages the same seeds)
     const key = `${seed}:${aspect.toFixed(3)}:${spine}:${leaves.get(seed)?.join('.') ?? ''}`;
     let src = cache.get(key);
-    if (!src) {
-      src = paint(seed, aspect, spine);
-      cache.set(key, src);
-      if (cache.size > 40) cache.delete(cache.keys().next().value);
+    if (src) {
+      cache.delete(key); cache.set(key, src);
+      return src;
     }
+    src = spine === 'r' ? flipped(prepare(seed, aspect, 'l')) : paint(seed, aspect, spine);
+    cache.set(key, src);
+    if (cache.size > 40) cache.delete(cache.keys().next().value);
     return src;
   }
 

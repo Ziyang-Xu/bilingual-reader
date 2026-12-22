@@ -29,6 +29,8 @@ IDLE_MIN = float(os.environ.get("TG_IDLE_MIN", "15"))
 LOG = os.path.expanduser("~/Library/Logs/BilingualReader-model.log")
 BACKEND_PROCS = "mlx_lm.server .*--port %d" % BACKEND_PORT     # pkill -f patterns
 BARE_PROCS = "mlx_lm.server .*--port %d" % PORT                  # mlx_server.sh, started by build.py
+_HID_IDLE_RE = re.compile(r'"HIDIdleTime" = (\d+)')
+_MODELS_BODY = json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode()
 SERVER = None
 
 
@@ -61,7 +63,8 @@ class Backend:
 
     def ready(self):
         try:
-            urllib.request.urlopen(self.url("/v1/models"), timeout=2).read()
+            with urllib.request.urlopen(self.url("/v1/models"), timeout=2) as r:
+                r.read()
             return True
         except Exception:
             return False
@@ -79,16 +82,16 @@ class Backend:
                 env["HF_HUB_OFFLINE"] = "1"                     # cached: no network check at start
             exe = os.path.join(ROOT, ".venv-mlx", "bin", "mlx_lm.server")
             os.makedirs(os.path.dirname(LOG), exist_ok=True)
-            log = open(LOG, "ab")
             self.loading = True
-            self.proc = subprocess.Popen(
-                [exe, "--model", MODEL, "--host", "127.0.0.1", "--port", str(BACKEND_PORT),
-                 # short GPU bursts (prefill 256 tokens at a time) and small caches keep the screen
-                 # responsive; Gate decides how many of the 4 slots are used (2 while you work)
-                 "--decode-concurrency", "4", "--prompt-concurrency", "1", "--prefill-step-size", "256",
-                 "--temp", "0", "--max-tokens", "1024", "--prompt-cache-size", "2", "--prompt-cache-bytes", "256M"],
-                stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
             try:
+                with open(LOG, "ab") as log:
+                    self.proc = subprocess.Popen(
+                        [exe, "--model", MODEL, "--host", "127.0.0.1", "--port", str(BACKEND_PORT),
+                         # short GPU bursts (prefill 256 tokens at a time) and small caches keep the screen
+                         # responsive; Gate decides how many of the 4 slots are used (2 while you work)
+                         "--decode-concurrency", "4", "--prompt-concurrency", "1", "--prefill-step-size", "256",
+                         "--temp", "0", "--max-tokens", "1024", "--prompt-cache-size", "2", "--prompt-cache-bytes", "256M"],
+                        stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
                 for _ in range(1800):                               # first run downloads the model
                     if self.proc.poll() is not None:
                         raise RuntimeError("mlx_lm.server exited (see %s)" % LOG)
@@ -174,16 +177,25 @@ class Gate:
         self.user_active = True
         self.limit, self.pause = 2, 0.3
         self.held_since = None
+        self._reading_cache = (None, None)
         threading.Thread(target=self.watch_user, daemon=True).start()
 
     def reading(self):
         """(seconds since the reader's last heartbeat, since its last input)"""
         try:
-            with open(self.READING) as f:
-                r = json.load(f)
+            st = os.stat(self.READING)
+            sig = (st.st_mtime_ns, st.st_size)
+            cached = getattr(self, "_reading_cache", (None, None))
+            if sig == cached[0]:
+                r = cached[1]
+            else:
+                with open(self.READING, encoding="utf-8") as f:
+                    r = json.load(f)
+                self._reading_cache = (sig, r)
             now = time.time()
             return now - r.get("seen", 0), now - r.get("input", 0)
         except (OSError, ValueError):
+            self._reading_cache = (None, None)
             return 1e9, 1e9
 
     def watch_user(self):
@@ -192,7 +204,7 @@ class Gate:
             if n % 5 == 0:                                     # ioreg every 5 s
                 try:
                     out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True).stdout
-                    m = re.search(r'"HIDIdleTime" = (\d+)', out)
+                    m = _HID_IDLE_RE.search(out)
                     self.user_active = not m or int(m.group(1)) / 1e9 < 120     # input in the last 2 minutes
                 except Exception:
                     self.user_active = True
@@ -246,7 +258,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                   "user_active": GATE.user_active, "limit": GATE.limit}
             return self.reply(200, json.dumps(st).encode())
         if self.path.startswith("/v1/models"):
-            return self.reply(200, json.dumps({"object": "list", "data": [{"id": MODEL, "object": "model"}]}).encode())
+            return self.reply(200, _MODELS_BODY)
         self.forward("GET", None)
 
     def do_POST(self):
@@ -299,7 +311,8 @@ def port_free(port):
 def is_service(port=PORT):
     """True if this service (in another process) already answers on the port."""
     try:
-        urllib.request.urlopen("http://127.0.0.1:%d/service/status" % port, timeout=2).read()
+        with urllib.request.urlopen("http://127.0.0.1:%d/service/status" % port, timeout=2) as r:
+            r.read()
         return True
     except Exception:
         return False

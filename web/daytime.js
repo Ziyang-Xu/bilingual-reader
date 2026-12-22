@@ -43,6 +43,8 @@ export const along = (p, night, dusk, day) => {
   const [a, b, k] = p < .5 ? [night, dusk, p * 2] : [dusk, day, p * 2 - 1];
   return Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k;
 };
-// the room's own light at a phase (multiplies it), and the daylight (moonlight) the window gives it
-export const roomLight = (p) => along(p, [.43, .41, .5], [.86, .72, .62], [1, 1, 1]);
+// the room's own light at a phase (multiplies it), and the daylight (moonlight) the window gives it.
+// (By night what comes back off the walls is the candles', warm: the moon's blue is the window's
+// alone. Tinted blue all through, the desk and the pages came out mauve between warm walls)
+export const roomLight = (p) => along(p, [.56, .475, .375], [.83, .73, .62], [1, 1, 1]);
 export const windowLight = (p) => along(p, [.1, .15, .28], [1.05, .62, .36], [1, .98, .94]);

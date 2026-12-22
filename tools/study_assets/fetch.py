@@ -29,7 +29,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ASSETS = os.path.join(ROOT, "web", "assets")
 CACHE = os.path.join(ROOT, "cache")
-AGENT = "StudyWindowAssets/1.0 (personal desktop app)"
+AGENT = "BilingualReaderStudy/1.0 (https://github.com/Ziyang-Xu/bilingual-reader; personal study app)"
 
 MODEL_URL = "https://huggingface.co/apple/coreml-depth-anything-v2-small/resolve/main/DepthAnythingV2SmallF16.mlpackage/"
 MODEL_FILES = {                                     # (each as fetched when this was written)
@@ -44,7 +44,7 @@ VIEW = {
     "file": "View%20From%20Brantwood%20-%20geograph.org.uk%20-%203478713.jpg",
     "credit": "View from Brantwood over Coniston Water. Photograph by Peter Trimming, CC BY-SA 2.0 "
               "(geograph.org.uk/photo/3478713), via Wikimedia Commons.",
-    "horizon": 0.43, "center": 0.49, "span": 0.84,
+    "horizon": 0.43, "center": 0.375, "span": 0.84,
     # (lamps lit across the water at night: u, v in the photo, size, warmth; where its houses are)
     "lights": [[0.554, 0.325, 0.8, 0.6], [0.5625, 0.359, 1.0, 0.8], [0.567, 0.364, 0.7, 0.4], [0.581, 0.353, 0.9, 0.7],
                [0.594, 0.354, 0.8, 0.9], [0.615, 0.363, 1.2, 0.6], [0.639, 0.362, 0.8, 0.8], [0.602, 0.386, 1.0, 1.0],
@@ -52,18 +52,78 @@ VIEW = {
                [0.790, 0.361, 0.7, 0.6], [0.804, 0.359, 0.9, 0.8], [0.811, 0.359, 0.6, 0.4], [0.824, 0.366, 0.8, 0.7],
                [0.844, 0.370, 0.7, 0.9]],
     # (the water: from the far shore down, and the moon's place in the sky)
-    "shore": 0.392, "water": 0.50, "moon": [0.70, 0.115],
-    # (a patch of the hedge, u v width height: grown on below the photo's foot, seen past it up close)
-    "below": [0.8, 0.72, 0.18, 0.25],
+    "shore": 0.392, "water": 0.50, "moon": [0.52, 0.10],
 }
 
 PAINTINGS = {
-    "wivenhoe": ("John%20Constable%20-%20Wivenhoe%20Park%2C%20Essex%20-%20Google%20Art%20Project.jpg",
-                 "John Constable, Wivenhoe Park, Essex (1816). National Gallery of Art, Washington. Public domain."),
-    "wanderer": ("Caspar%20David%20Friedrich%20-%20Wanderer%20above%20the%20sea%20of%20fog.jpg",
-                 "Caspar David Friedrich, Wanderer above the Sea of Fog (c. 1817). Hamburger Kunsthalle. Public domain."),
-    "keelmen": ("Joseph%20Mallord%20William%20Turner%20-%20Keelmen%20Heaving%20in%20Coals%20by%20Moonlight%20-%20Google%20Art%20Project.jpg",
-                "J. M. W. Turner, Keelmen Heaving in Coals by Moonlight (1835). National Gallery of Art, Washington. Public domain."),
+    "wivenhoe": (
+        "John%20Constable%20-%20Wivenhoe%20Park%2C%20Essex%20-%20Google%20Art%20Project.jpg",
+        "John Constable, Wivenhoe Park, Essex (1816). National Gallery of Art, Washington. Public domain.",
+    ),
+    "karl": (
+        [
+            "Theodor%20Mayerhofer%20Kaiser%20Karl%20I%20von%20%C3%B6sterreich%201917.jpg",
+            "John%20Quincy%20Adams%20-%20Kaiser%20Karl%20I.%20von%20%C3%96sterreich%20-%203718%20-%20Kunsthistorisches%20Museum.jpg",
+            "Karl%20I.%2C%20Kaiser%20von%20%C3%96sterreich%20(1887-1922).jpg",
+        ],
+        "Emperor Karl I of Austria (1917 portrait, Theodor Mayerhofer). Public domain, via Wikimedia Commons.",
+    ),
+    "zita": (
+        [
+            "Kaiserin%20Zita%20von%20%C3%96sterreich%201917.jpg",
+            "Kaiserin%20Zita.jpg",
+            "Zita%20magyar%20kir%C3%A1lyn%C3%A9.jpg",
+        ],
+        "Empress Zita of Austria (1917 portrait, Theodor Mayerhofer). Public domain, via Wikimedia Commons.",
+    ),
+    "otto": (
+        [
+            "Otto%20von%20Habsburg2.jpg",
+        ],
+        "Otto von Habsburg. CC0 Public Domain, via Wikimedia Commons.",
+    ),
+}
+
+# Historical world boundary snapshots (aourednik/historical-basemaps, GPL-3.0, personal use; kept out of git)
+HISTORICAL_RAW = "https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/"
+MAP_YEARS = [
+    (1650, "world_1650.geojson"),
+    (1715, "world_1715.geojson"),
+    (1783, "world_1783.geojson"),
+    (1800, "world_1800.geojson"),
+    (1815, "world_1815.geojson"),
+    (1880, "world_1880.geojson"),
+    (1914, "world_1914.geojson"),
+    (1920, "world_1920.geojson"),
+    (1938, "world_1938.geojson"),
+    (1945, "world_1945.geojson"),
+    (1994, "world_1994.geojson"),
+    (2010, "world_2010.geojson"),
+]
+# Natural Earth 110m rivers (public domain)
+RIVERS_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_rivers_lake_centerlines.geojson"
+
+# Poly Haven CC0 1k PBR textures (personal use; kept out of git in web/assets/pbr/); the walnuts are build_walnut.py's,
+# the wallpaper build_wallpaper.py's: materials() keeps their entries in pbr.json
+PBR_ASSETS = {
+    "leather": (
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_leather/",
+        {
+            "diff.jpg": "brown_leather_albedo_1k.jpg",
+            "nor.jpg": "brown_leather_nor_gl_1k.jpg",
+            "rough.jpg": "brown_leather_rough_1k.jpg",
+        },
+        "Poly Haven: brown_leather (CC0)",
+    ),
+    "brass": (
+        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/metal_plate/",
+        {
+            "diff.jpg": "metal_plate_diff_1k.jpg",
+            "nor.jpg": "metal_plate_nor_gl_1k.jpg",
+            "rough.jpg": "metal_plate_rough_1k.jpg",
+        },
+        "Poly Haven: metal_plate (CC0)",
+    ),
 }
 
 
@@ -119,7 +179,7 @@ def tool():
 
 
 def window(photo=None, opts=None):
-    meta = {k: VIEW[k] for k in ("credit", "horizon", "center", "span", "lights", "shore", "water", "moon", "below")}
+    meta = {k: VIEW[k] for k in ("credit", "horizon", "center", "span", "lights", "shore", "water", "moon")}
     if photo is None:
         photo = os.path.join(CACHE, "view", "brantwood.jpg")
         if not os.path.exists(photo):
@@ -154,37 +214,174 @@ def paintings():
     out = os.path.join(ASSETS, "paintings")
     os.makedirs(out, exist_ok=True)
     credits = {}
-    for key, (name, credit) in PAINTINGS.items():
+    for key, (names, credit) in PAINTINGS.items():
+        if isinstance(names, str):
+            names = [names]
         src = os.path.join(CACHE, "paintings", key + ".jpg")
-        if not os.path.exists(src):
-            fetch(COMMONS + name + "?width=1920", src)
-        if not jpeg(src):
-            os.remove(src)
-            sys.exit("%s fetched is not a picture; try again later" % key)
+        if not os.path.exists(src) or not jpeg(src):
+            ok = False
+            for name in names:
+                try:
+                    fetch(COMMONS + name + "?width=1600", src)
+                    if jpeg(src):
+                        ok = True
+                        break
+                    os.remove(src)
+                except SystemExit:
+                    if os.path.exists(src):
+                        os.remove(src)
+            if not ok:
+                say("warning: could not fetch portrait %s (keeping fallback)" % key)
+                continue
         subprocess.run(["sips", "-Z", "1400", "-s", "formatOptions", "88", src, "--out", os.path.join(out, key + ".jpg")],
                        check=True, capture_output=True)
         credits[key] = credit
     with open(os.path.join(out, "paintings.json"), "w") as f:
         json.dump(credits, f, indent=1, ensure_ascii=False)
-    say("the paintings are in web/assets/paintings (reload the reader)")
+    say("the portraits are in web/assets/paintings (reload the reader)")
+
+
+def materials():
+    out = os.path.join(ASSETS, "pbr")
+    os.makedirs(out, exist_ok=True)
+    index = os.path.join(out, "pbr.json")
+    try:
+        with open(index) as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        meta = {}
+    for key, (base_url, files, credit) in PBR_ASSETS.items():
+        sub = os.path.join(out, key)
+        os.makedirs(sub, exist_ok=True)
+        got = {}
+        for local_name, remote_name in files.items():
+            dst = os.path.join(sub, local_name)
+            if not os.path.exists(dst) or not jpeg(dst):
+                try:
+                    fetch(base_url + remote_name, dst)
+                except SystemExit:
+                    if os.path.exists(dst):
+                        os.remove(dst)
+                    continue
+            if jpeg(dst):
+                got[local_name] = f"{key}/{local_name}"
+        if got:
+            meta[key] = {"files": got, "credit": credit}
+    with open(index, "w") as f:
+        json.dump(meta, f, indent=1, ensure_ascii=False)
+    if not os.path.exists(os.path.join(out, "walnut", "diff.jpg")):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_walnut.py"), tmp], check=False)
+    say("the PBR textures are in web/assets/pbr (reload the reader)")
+
+
+def simplify_ring(ring, tol=0.22):
+    """Fast decimation + rounding to keep historical GeoJSON compact and 60fps in 2D canvas."""
+    if len(ring) <= 4:
+        return [[round(p[0], 2), round(p[1], 2)] for p in ring]
+    out = [ring[0]]
+    lx, ly = ring[0][0], ring[0][1]
+    for p in ring[1:-1]:
+        if abs(p[0] - lx) >= tol or abs(p[1] - ly) >= tol:
+            out.append(p)
+            lx, ly = p[0], p[1]
+    out.append(ring[-1])
+    if len(out) < 4:
+        out = [ring[0], ring[len(ring) // 3], ring[(2 * len(ring)) // 3], ring[-1]]
+    return [[round(p[0], 2), round(p[1], 2)] for p in out]
+
+
+def compact_geojson(src_path, dst_path, tol=0.22):
+    data = json.load(open(src_path, encoding="utf-8"))
+    feats = []
+    for f in data.get("features", []):
+        geom = f.get("geometry")
+        if not geom:
+            continue
+        t = geom.get("type")
+        props = f.get("properties") or {}
+        name = props.get("NAME") or props.get("SUBJECTO") or props.get("name") or ""
+        if t == "Polygon":
+            coords = [simplify_ring(r, tol) for r in geom["coordinates"]]
+            coords = [r for r in coords if len(r) >= 4]
+            if not coords:
+                continue
+        elif t == "MultiPolygon":
+            coords = []
+            for poly in geom["coordinates"]:
+                pr = [simplify_ring(r, tol) for r in poly]
+                pr = [r for r in pr if len(r) >= 4]
+                if pr:
+                    coords.append(pr)
+            if not coords:
+                continue
+        elif t == "LineString":
+            coords = simplify_ring(geom["coordinates"], tol * 0.7)
+            if len(coords) < 2:
+                continue
+        elif t == "MultiLineString":
+            coords = [simplify_ring(r, tol * 0.7) for r in geom["coordinates"]]
+            coords = [r for r in coords if len(r) >= 2]
+            if not coords:
+                continue
+        else:
+            continue
+        feats.append({"n": name, "t": t[0] + (t[5] if t.startswith("Multi") else ""), "c": coords})
+    with open(dst_path, "w", encoding="utf-8") as fh:
+        json.dump({"f": feats}, fh, separators=(",", ":"), ensure_ascii=False)
+
+
+def historical_map():
+    out = os.path.join(ASSETS, "map")
+    cache_dir = os.path.join(CACHE, "map")
+    os.makedirs(out, exist_ok=True)
+    os.makedirs(cache_dir, exist_ok=True)
+    manifest = {"years": {}, "credit": "Historical borders: aourednik/historical-basemaps (GPL-3.0, personal use); Rivers: Natural Earth (Public Domain)."}
+    for yr, fname in MAP_YEARS:
+        raw = os.path.join(cache_dir, fname)
+        if not os.path.exists(raw):
+            try:
+                fetch(HISTORICAL_RAW + fname, raw)
+            except SystemExit:
+                say("warning: skipped map year %s" % yr)
+                continue
+        dst = os.path.join(out, f"y{yr}.json")
+        compact_geojson(raw, dst, tol=0.22)
+        manifest["years"][str(yr)] = f"y{yr}.json"
+    rivers_raw = os.path.join(cache_dir, "rivers.geojson")
+    if not os.path.exists(rivers_raw):
+        try:
+            fetch(RIVERS_URL, rivers_raw)
+        except SystemExit:
+            say("warning: skipped rivers layer")
+    if os.path.exists(rivers_raw):
+        compact_geojson(rivers_raw, os.path.join(out, "rivers.json"), tol=0.25)
+        manifest["rivers"] = "rivers.json"
+    with open(os.path.join(out, "map.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=1, ensure_ascii=False)
+    say("the historical map data is in web/assets/map (reload the reader)")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", nargs="?", choices=["window", "paintings"])
+    ap.add_argument("what", nargs="?", choices=["window", "paintings", "materials", "map", "all"])
     ap.add_argument("photo", nargs="?")
     ap.add_argument("--horizon", type=float)
     ap.add_argument("--center", type=float)
     ap.add_argument("--span", type=float)
     ap.add_argument("--credit")
     a = ap.parse_args()
-    if sys.platform != "darwin":
-        sys.exit("macOS only (the depth is worked out with CoreML)")
+    if sys.platform != "darwin" and a.what in (None, "window", "all"):
+        sys.exit("macOS only for window depth (worked out with CoreML)")
     os.makedirs(CACHE, exist_ok=True)
-    if a.what in (None, "window"):
+    if a.what in (None, "window", "all"):
         window(a.photo, a)
-    if a.what in (None, "paintings"):
+    if a.what in (None, "paintings", "all"):
         paintings()
+    if a.what in ("materials", "all"):
+        materials()
+    if a.what in ("map", "all"):
+        historical_map()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,116 @@
+// What stands about the study away from the desk, seen when one steps back to look at the whole room: a
+// longcase clock going by the right time, an armchair, a marble bust on its stand, and the chandelier
+// under the ceiling's rose. Scanned or modelled pieces from Poly Haven (CC0, tools/study_assets/
+// build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
+// from the desk, so it is got when the room is at rest, or when one first steps back.
+import * as THREE from './vendor/three.module.js';
+import { loadGLB } from './glb.js?v=1797953876';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797953876';
+
+// the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
+// BULB of a wall candle's light (tools/bake lights the room by them)
+const HANG = { drop: 22, yaw: .2, k: .66 };
+const BULBS = [[.337, -.081], [-.334, .096], [-.332, -.096], [.249, -.238], [-.249, -.239], [.083, -.335], [-.082, -.334], [.329, .112], [.241, .252],
+  [.071, .342], [-.242, .251], [-.072, .342]].map(([x, z]) => [x, -.708, z]).concat(
+  [[.107, .204], [-.114, -.195], [.113, -.195], [.228, .011], [-.228, .001], [-.107, .204]].map(([x, z]) => [x, -.631, z]));
+export const BULB = .09;
+export const bulbsMm = (ROOM, ROSE) => BULBS.map(([x, y, z]) => {
+  const k = 1000 * HANG.k, a = x * k, b = -z * k, c = Math.cos(HANG.yaw), s = Math.sin(HANG.yaw);
+  return [ROSE[0] + a * c - b * s, ROSE[1] + a * s + b * c, ROOM.ceil - HANG.drop + y * k];
+});
+// a lit bulb: its glass full of light, whitest where one looks deepest into it; and the bloom about it in the eye
+const GLOW_VS = 'varying vec3 vN, vE; void main() { vec4 e = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vE = -e.xyz; gl_Position = projectionMatrix * e; }';
+const GLOW_FS = 'uniform float k; varying vec3 vN, vE; void main() { float f = abs(dot(normalize(vN), normalize(vE))); gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.26), vec3(1.15, 1.0, 0.76), smoothstep(0.15, 0.85, f)) * k, k * 0.9); }';
+const HALO_VS = 'attribute vec2 off; varying vec2 vO; void main() { vO = off; vec4 e = modelViewMatrix * vec4(position, 1.0); e.xy += off * SIZE * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * e; }'.replace('SIZE', '95.0');
+const HALO_FS = 'uniform float k; varying vec2 vO; void main() { float r = length(vO); float a = 0.34 * exp(-r * r * 26.0) + 0.10 * exp(-r * r * 7.0); gl_FragColor = vec4(vec3(1.0, 0.70, 0.36) * a * k * (1.0 - smoothstep(0.7, 1.0, r)), 0.0); }';
+
+const UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);       // (glTF's Y up -> the room's Z up)
+
+// kit: { LU, own, W: toW (mm -> world), ROOM, ROSE, shade(x0, y0, x1, y1): a soft shadow laid on the floor }
+export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
+  const grp = new THREE.Group();
+  let started = null, hands = null, shown = -1, light = null, lightK = 1, burnK = 0, lit = [];
+  const redraw = () => document.dispatchEvent(new Event('parrotchange'));
+  const pbr = (name, o = {}) => {
+    const at = (k, x) => loadPbrTex(`assets/models/textures/${name}_${k}.jpg`, { repeat: true, onLoad: redraw, ...x });
+    return own(makePbrMat(LU, at('diff'), { norMap: at('nor', { normal: true }), norGL: true, ...(o.roughMap ? { roughMap: at('rough') } : { armMap: at('arm') }), metal: 1, rough: 1, ...o, roughMap: o.roughMap ? at('rough') : undefined }));
+  };
+  const glass = () => own(makePbrMat(LU, (() => { const c = document.createElement('canvas'); c.width = c.height = 4; const x = c.getContext('2d'); x.fillStyle = 'rgba(180,196,192,.06)'; x.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(c); return t; })(), { rough: .05, glass: true, opacity: .16 }));
+  // a piece set down at (x, y, z) mm, turned by yaw (0: its front toward the desk's reader, -Y), k its size
+  async function piece(name, [x, y, z], yaw, mats, k = 1) {
+    const { parts } = await loadGLB(`assets/models/${name}.glb`);
+    const M = toW.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)).multiply(new THREE.Matrix4().makeRotationZ(yaw))
+      .multiply(new THREE.Matrix4().makeScale(1000 * k, 1000 * k, 1000 * k)).multiply(UP);
+    return parts.map(({ name: n, geo }, i) => {
+      const o = new THREE.Mesh(geo, mats[Math.min(i, mats.length - 1)]);
+      o.name = n; o.matrixAutoUpdate = false; o.matrix.copy(M); o.matrixWorldNeedsUpdate = true;
+      if (o.material.uniforms?.isGlass?.value) o.renderOrder = 5; else o.renderOrder = -12;
+      grp.add(o); return o;
+    });
+  }
+  function tick(now = new Date()) {
+    if (!hands) return;
+    const m = now.getHours() * 60 + now.getMinutes();
+    if (m === shown) return;
+    shown = m;
+    // (the hands as they were modelled point to 312.7 and 222.7 degrees; turned about their arbor)
+    for (const [o, at, rest] of [[hands[0], m / 2, 312.7], [hands[1], m * 6, 222.7]]) {
+      const a = -(at - rest) * Math.PI / 180, [px, py, pz] = [0, 1.7319, .1255];
+      o.matrix.copy(hands.M).multiply(new THREE.Matrix4().makeTranslation(px, py, pz)).multiply(new THREE.Matrix4().makeRotationZ(a)).multiply(new THREE.Matrix4().makeTranslation(-px, -py, -pz));
+      o.matrixWorldNeedsUpdate = true;
+    }
+  }
+  // (k: how much of the chandelier is seen. It hangs between the middle case and one who stands before it: when the
+  // look goes there it is let go on the way, and comes back as one steps back)
+  function hang(k) {
+    lightK = k;
+    for (const m of lit) { m.material.uniforms.k.value = burnK * k; m.visible = burnK * k > .01; }
+    for (const o of light || []) { o.visible = k > .01; const u = o.material.uniforms.opacity; o.userData.full ??= u.value; u.value = o.userData.full * k; }
+  }
+  // (the bulbs alight, k: from dusk; their light on the room is the bake's, with the wall candles')
+  function burn(k) { if (Math.abs(k - burnK) > .004) { burnK = k; hang(lightK); } }
+  function bulbs() {
+    const add = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
+    const lamp = (geo) => {
+      const m = new THREE.Mesh(geo, own(new THREE.ShaderMaterial({ uniforms: { k: { value: 0 } }, vertexShader: GLOW_VS, fragmentShader: GLOW_FS, ...add, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })));
+      m.matrixAutoUpdate = false; m.matrix.copy(light[0].matrix); m.renderOrder = 6; return m;
+    };
+    // (the bulbs are of one mesh with the brass: their triangles picked out of it, 30 mm under each one's middle and up)
+    const src = light[0].geometry, P = src.attributes.position, pick = [], ix = src.index, at = (i) => (ix ? ix.getX(i) : i);
+    const inBulb = (v) => BULBS.some(([x, y, z]) => P.getY(v) > y - .0305 && Math.hypot(P.getX(v) - x, P.getZ(v) - z) < .02);
+    for (let i = 0; i < (ix ? ix.count : P.count); i += 3) if (inBulb(at(i)) && inBulb(at(i + 1)) && inBulb(at(i + 2))) pick.push(at(i), at(i + 1), at(i + 2));
+    const bulb = own(new THREE.BufferGeometry());
+    for (const n of ['position', 'normal']) bulb.setAttribute(n, src.attributes[n]);
+    bulb.setIndex(pick);
+    const glow = lamp(bulb);
+    const pos = [], off = [], idx = [];
+    for (const p of bulbsMm(ROOM, ROSE)) { const n = pos.length / 3; for (const o of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(...p); off.push(...o); } idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
+    const g = own(new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('off', new THREE.Float32BufferAttribute(off, 2)); g.setIndex(idx);
+    const halo = new THREE.Mesh(g, own(new THREE.ShaderMaterial({ uniforms: { k: { value: 0 } }, vertexShader: HALO_VS, fragmentShader: HALO_FS, ...add })));
+    halo.matrixAutoUpdate = false; halo.matrix.copy(toW); halo.renderOrder = 7; halo.frustumCulled = false;
+    lit = [glow, halo]; grp.add(...lit);
+  }
+  const load = () => (started ||= (async () => {
+    const L = ROOM.left, F = ROOM.floor, EAST = Math.PI / 2;
+    const set = [
+      // (the clock against the left wall, between the picture and the bust: seen from the back of the room it hides neither)
+      (async () => {
+        const wood = pbr('vintage_grandfather_clock_01', { tint: [.74, .68, .62], aoStr: .9 });
+        const got = await piece('vintage_grandfather_clock_01', [L + 205, -1250, F], EAST, [wood, glass(), wood, wood], .96);
+        hands = got.slice(-2); hands.M = hands[0].matrix.clone(); tick();
+        shade(L + 10, -1610, L + 520, -890);
+      })(),
+      (async () => { await piece('ArmChair_01', [-800, -1340, F + 6], EAST - .35, [pbr('ArmChair_01', { sheen: .25 })], 1); shade(-1300, -1840, -300, -840); })(),
+      (async () => {
+        await piece('side_table_tall_01', [L + 260, -1830, F], EAST, [pbr('side_table_tall_01', { tint: [.7, .62, .55] })], 1);
+        await piece('marble_bust_01', [L + 260, -1830, F + 761 + 28], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
+        shade(L + 20, -2060, L + 500, -1600);
+      })(),
+      (async () => { const b = pbr('Chandelier_03', { tint: [1, .92, .78] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); hang(lightK); })(),
+    ];
+    for (const r of await Promise.allSettled(set)) if (r.status === 'rejected') console.warn('furnish', r.reason);
+    grp.updateMatrixWorld(true); redraw();
+  })());
+  return { grp, load, tick, hang, burn };
+}

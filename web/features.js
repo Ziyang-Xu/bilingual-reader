@@ -32,12 +32,52 @@ async function api(path, method = 'GET', body) {
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
-const bookTitle = (id) => { const t = S.books.find((b) => b.id === id)?.title || id; return titleBoth(t).zh || t; };
-const bookFull = (id) => { const b = titleBoth(S.books.find((x) => x.id === id)?.title || id); return b.zh ? `《${b.zh}》 ${b.orig}` : b.orig; };
+// The two editions of a book: its translation `foo` and its printed edition `foo-print` (the list has the one the reader
+// chose; a note, bookmark or hit made in the other still names its own). listedBook: the book of the list `id` is one of.
+const PRINT_ID = '-print';
+const otherEdition = (id) => (id.endsWith(PRINT_ID) ? id.slice(0, -PRINT_ID.length) : id + PRINT_ID);
+let _booksRef = null, _booksMap = null;
+function bookById(id) {
+  const list = S.books;
+  if (_booksRef !== list) {
+    _booksRef = list;
+    _booksMap = new Map();
+    if (list) for (let i = 0; i < list.length; i++) _booksMap.set(list[i].id, list[i]);
+  }
+  return _booksMap.get(id);
+}
+const listedBook = (id) => bookById(id) || bookById(otherEdition(id));
+const inOtherEdition = (id) => !bookById(id) && !!bookById(otherEdition(id));
+// the page of the listed edition `to` that is the page `page` of the book `from`, the other edition (a PDF's pages are the same
+// pages in both: the translation counts them one by one, the printed edition two to a spread, a deck's slides one to a page);
+// null if it cannot be told (the other way round a deck's slide and a spread's left page look alike; an EPUB is set anew)
+function pageInEdition(from, page, to) {
+  if (!page || to.kind !== 'pdf' || /\.epub$/i.test(to.origin || '')) return null;
+  if (!to.native || from.endsWith(PRINT_ID)) return null;
+  return Math.min(to.deck ? page : (page >> 1) + 1, Math.max(...to.pages));
+}
+// a line said for a few seconds at the foot of the window (the reader has no other place for one)
+function sayLine(text) {
+  let el = document.getElementById('sayLine');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sayLine';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;max-width:80vw;padding:8px 16px;'
+      + 'border-radius:6px;background:rgba(30,24,16,.92);color:#f0e6d0;font:14px/1.5 system-ui,sans-serif;pointer-events:none;transition:opacity .4s';
+    document.body.append(el);
+  }
+  el.textContent = text;
+  el.style.opacity = '1';
+  clearTimeout(sayLine.t);
+  sayLine.t = setTimeout(() => { el.style.opacity = '0'; }, 6000);
+}
+const bookTitle = (id) => { const t = listedBook(id)?.title || id; return titleBoth(t).zh || t; };
+const bookFull = (id) => { const b = titleBoth(listedBook(id)?.title || id); return b.zh ? `《${b.zh}》 ${b.orig}` : b.orig; };
 const tagsOf = (text) => [...new Set((text.match(/#[\p{L}\p{N}_\-]+/gu) || []).map((t) => t.slice(1)))];
 // the printed page a sentence stands on: in a book read as printed (its sentences "l…" / "r…" by the
 // side of the spread) not the page the reader counts
-const printedNo = (p, sid) => (sid?.[0] === 'l' ? 2 * p - 2 : sid?.[0] === 'r' ? 2 * p - 1 : p);
+const printedNo = (p, sid, book) => (window.isDeckBook?.(book || S.book?.id) ? p : sid?.[0] === 'l' ? 2 * p - 2 : sid?.[0] === 'r' ? 2 * p - 1 : p);
 const today = () => new Date().toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- hooks called by app.js
@@ -49,6 +89,7 @@ async function savedPage(id) {
 function bookChanged() {
   loadToc();
   if (F.tab === 'notes') renderNotes();
+  document.dispatchEvent(new CustomEvent('noteschange'));
 }
 
 function afterRender(unit) {
@@ -127,15 +168,24 @@ async function shutDrawer() {
 }
 
 // ---------------------------------------------------------------- notes on the page
-function anchorFid(a) {
-  if (!F.unit.includes(a.page)) return null;
-  const direct = fid(a.page, a.sid);
-  if (norm(S.sent.get(direct)?.en) === norm(a.en)) return direct;
-  const want = norm(a.en), pre = want.slice(0, 40);
+function anchorFid(a, unitSet, normCache) {
+  if (unitSet ? !unitSet.has(a.page) : !F.unit.includes(a.page)) return null;
+  const direct = fid(a.page, a.sid), dSent = S.sent.get(direct);
+  const want = norm(a.en);
+  if (dSent && norm(dSent.en) === want) return direct;
+  let byPage = normCache?.get(a.page);
+  if (!byPage) {
+    byPage = [];
+    for (const f of S.order) {
+      if (parseInt(f, 10) !== a.page) continue;
+      byPage.push([f, norm(S.sent.get(f)?.en)]);
+    }
+    normCache?.set(a.page, byPage);
+  }
+  const pre = want.slice(0, 40);
   let loose = null;
-  for (const f of S.order) {
-    if (parseInt(f, 10) !== a.page) continue;
-    const en = norm(S.sent.get(f)?.en);
+  for (let i = 0; i < byPage.length; i++) {
+    const [f, en] = byPage[i];
     if (en === want) return f;
     if (!loose && pre.length > 12 && (en.startsWith(pre) || want.startsWith(en.slice(0, 40)))) loose = f;
   }
@@ -144,13 +194,19 @@ function anchorFid(a) {
 
 function markNotes() {
   F.noteByFid = new Map();
-  for (const n of F.notes) {
-    if (n.book !== S.book?.id) continue;
-    for (const a of n.anchors || []) {
-      const f = anchorFid(a);
-      if (!f) continue;
-      if (!F.noteByFid.has(f)) F.noteByFid.set(f, []);
-      if (!F.noteByFid.get(f).includes(n)) F.noteByFid.get(f).push(n);
+  const bid = S.book?.id;
+  if (bid && F.notes.length) {
+    const unitSet = new Set(F.unit);
+    const normCache = new Map();
+    for (const n of F.notes) {
+      if (n.book !== bid) continue;
+      for (const a of n.anchors || []) {
+        const f = anchorFid(a, unitSet, normCache);
+        if (!f) continue;
+        let list = F.noteByFid.get(f);
+        if (!list) { list = []; F.noteByFid.set(f, list); }
+        if (!list.includes(n)) list.push(n);
+      }
     }
   }
   S.noted = new Set(F.noteByFid.keys());
@@ -178,7 +234,41 @@ function selectionChanged() {
   $('npCopy').hidden = !S.sel.length;
   $('npNotes').innerHTML = '';
   for (const n of notes) $('npNotes').append(noteCard(n, { compact: true }));
+  // the translator's own notes (a translation brought in by tools/align), under the reader's
+  const theirs = selectionQuote().flatMap((s) => s.tn || []);
+  for (const n of theirs) $('npNotes').append(translatorCard(n));
+  if (theirs.length && S.book?.credit) {
+    $('npNotes').append(Object.assign(document.createElement('div'), { className: 'tcredit', textContent: `译文与译注：${S.book.credit}` }));
+  }
   $('npEditor').hidden = !F.editing;
+  besideBook(pop, theirs.length > 0);
+}
+
+// The translator's notes are long reading: the bar goes beside the book, on the desk, where there is
+// room for it, and not over the sentence they are about
+function besideBook(pop, wanted) {
+  pop.classList.remove('beside');
+  pop.style.left = pop.style.width = '';
+  // (the translation as a list takes the other half of the window: nothing beside to go to)
+  const sheets = wanted && modeNow() !== 'list' ? [...document.querySelectorAll('#main .sheet')].map((e) => e.getBoundingClientRect()).filter((r) => r.width) : [];
+  if (!sheets.length) return;
+  const left = Math.min(...sheets.map((r) => r.left)), right = Math.max(...sheets.map((r) => r.right));
+  const drawer = $('drawer'), end = drawer.hidden ? innerWidth : drawer.getBoundingClientRect().left;
+  const room = left >= end - right ? left : end - right, w = Math.min(480, room - 28);
+  if (w < 300) return;
+  pop.classList.add('beside');
+  pop.style.width = `${w}px`;
+  pop.style.left = `${room === left ? left - 14 - w : right + 14}px`;
+}
+addEventListener('resize', () => { if (!$('notePop').hidden && S.sel.length) selectionChanged(); });
+
+// q: the words of the translation the note is on; k: its kinds; t: the note
+function translatorCard(n) {
+  const el = document.createElement('div');
+  el.className = 'ncard compact tcard';
+  el.innerHTML = `<div class="nmeta">译注${n.k?.length ? ` · ${esc(n.k.join('、'))}` : ''}</div>`
+    + `<div class="ntext">${n.q ? `<b>${esc(zhOut(n.q))}</b>　` : ''}${esc(zhOut(n.t))}</div>`;
+  return el;
 }
 
 function selectionQuote() {
@@ -204,11 +294,13 @@ function closeEditor() {
 async function saveEditor() {
   const text = $('neText').value.trim();
   const tags = tagsOf(text);
+  let newId = null;
   if (F.editing === 'new') {
     if (!text && !confirm('笔记内容为空，仍然保存为摘录吗？')) return;
     const anchors = S.sel.map((f) => { const s = S.sent.get(f); return { page: parseInt(f, 10), sid: s.id, en: s.en, zh: s.zh }; });
     const n = await api('notes', 'POST', { book: S.book.id, page: anchors[0].page, anchors, text, tags });
     F.notes.push(n);
+    newId = n.id;
   } else {
     const n = await api('notes/' + F.editing.id, 'PUT', { text, tags });
     Object.assign(F.editing, n);
@@ -217,6 +309,7 @@ async function saveEditor() {
   markNotes();
   selectionChanged();
   if (F.tab === 'notes' && drawerOpen()) renderNotes();
+  document.dispatchEvent(new CustomEvent('noteschange', { detail: { newId } }));
 }
 
 async function deleteNote(n) {
@@ -226,6 +319,7 @@ async function deleteNote(n) {
   markNotes();
   selectionChanged();
   if (drawerOpen() && F.tab === 'notes') renderNotes();
+  document.dispatchEvent(new CustomEvent('noteschange'));
 }
 
 function noteCard(n, { compact = false, query = '' } = {}) {
@@ -233,7 +327,7 @@ function noteCard(n, { compact = false, query = '' } = {}) {
   el.className = 'ncard' + (compact ? ' compact' : '');
   const en = (n.anchors || []).map((a) => a.en).join(' '), zh = (n.anchors || []).map((a) => a.zh).join('');
   el.innerHTML = `
-    <div class="nmeta">${compact ? '' : `<span class="nbook">${esc(bookTitle(n.book))}</span> · `}p.${printedNo(n.page, n.anchors?.[0]?.sid)} · ${esc((n.updated || n.created || '').slice(0, 10))}
+    <div class="nmeta">${compact ? '' : `<span class="nbook">${esc(bookTitle(n.book))}</span>${inOtherEdition(n.book) ? ' <span class="muted" title="这条笔记是在另一个版本（译文 / 原版）里做的">（另一版本）</span>' : ''} · `}p.${printedNo(n.page, n.anchors?.[0]?.sid, n.book)} · ${esc((n.updated || n.created || '').slice(0, 10))}
       <span class="nact"><button data-a="go" class="icon" title="跳到原文"><svg class="ic"><use href="#i-go"/></svg></button><button data-a="edit" class="icon" title="编辑"><svg class="ic"><use href="#i-edit"/></svg></button><button data-a="del" class="icon" title="删除"><svg class="ic"><use href="#i-del"/></svg></button></span></div>
     ${compact ? '' : `<div class="q-zh">${mark(zh, query)}</div><div class="q-en">${mark(en, query)}</div>`}
     ${n.text ? `<div class="ntext">${linkTags(mark(n.text, query))}</div>` : ''}`;
@@ -254,7 +348,16 @@ function goNote(n) {
 
 async function go(book, page, sid) {
   if (!S.books.find((b) => b.id === book)) {          // translated since the page was loaded
-    S.books = await (await fetch('data/books.json', { cache: 'no-store' })).json();
+    S.books = await (await fetch('data/books.json', { cache: 'no-cache' })).json();
+  }
+  if (!S.books.find((b) => b.id === book)) {
+    // made in the other edition of the book (its translation, or its printed edition: the list has the one
+    // the reader chose): that one opened, at the same page if that can be told, and said so; not a book that is not there
+    const there = S.books.find((b) => b.id === otherEdition(book));
+    if (!there) { sayLine('这本书已不在书目里。'); return; }
+    page = pageInEdition(book, page, there);
+    sayLine(`这条记录是在${there.native ? '译文' : '原版'}里做的，书目里现在是${there.native ? '原版' : '译文'}：已打开现在的版本` + (page ? '，翻到对应的页。' : '，页码对不上，在你上次读到的地方。'));
+    book = there.id; sid = null; F.pendingNote = null;
   }
   if (book !== S.book.id) openBook(book, page, sid);
   else if (!page || unitIndexOf(page) === S.ui) { if (sid) pin(sid, 'both'); }   // (here already: not set again)
@@ -292,11 +395,14 @@ function toggleDrawer(tab) {
 }
 
 // ---------------------------------------------------------------- search
-function mark(text, q) {
-  let h = esc(text);
+function markRe(q) {
   const terms = String(q || '').split(/\s+/).filter(Boolean).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (terms.length) h = h.replace(new RegExp(`(${terms.map(esc).join('|')})`, 'gi'), '<mark>$1</mark>');
-  return h;
+  return terms.length ? new RegExp(`(${terms.map(esc).join('|')})`, 'gi') : null;
+}
+function mark(text, q) {
+  const h = esc(text);
+  const re = q instanceof RegExp ? q : markRe(q);
+  return re ? h.replace(re, '<mark>$1</mark>') : h;
 }
 
 async function runSearch() {
@@ -305,17 +411,22 @@ async function runSearch() {
   if (!q) { box.innerHTML = ''; info.textContent = '输入中文或英文，多个词用空格分开（同时包含）'; return; }
   const token = (F.qToken = (F.qToken || 0) + 1);
   const url = `search?q=${encodeURIComponent(q)}&limit=300` + (scope === 'book' ? `&book=${encodeURIComponent(S.book.id)}` : '');
+  // (the first search after the server starts reads the whole library through: say that it is at it)
+  const slow = setTimeout(() => { if (token === F.qToken) info.textContent = '查找中…（第一次搜索要读一遍整个书库）'; }, 250);
   const res = await api(url);
+  clearTimeout(slow);
   if (token !== F.qToken) return;
+  const re = markRe(q);
   // notes matching the query
   const ql = q.toLowerCase().split(/\s+/);
   const notes = F.notes.filter((n) => (scope === 'all' || n.book === S.book.id)
     && ql.every((t) => (n.text + ' ' + (n.anchors || []).map((a) => a.en + a.zh).join(' ')).toLowerCase().includes(t)));
   info.textContent = `原文/译文 ${res.total} 处` + (res.total > res.hits.length ? `（显示前 ${res.hits.length}）` : '') + ` · 笔记 ${notes.length} 条`;
   box.innerHTML = '';
+  const frag = document.createDocumentFragment();
   if (notes.length) {
-    const h = document.createElement('h5'); h.textContent = `笔记 · ${notes.length}`; box.append(h);
-    for (const n of notes) box.append(noteCard(n, { query: q }));
+    const h = document.createElement('h5'); h.textContent = `笔记 · ${notes.length}`; frag.append(h);
+    for (const n of notes) frag.append(noteCard(n, { query: re }));
   }
   let lastBook = null;
   for (const hit of res.hits) {
@@ -323,52 +434,73 @@ async function runSearch() {
       lastBook = hit.book;
       const h = document.createElement('h5');
       h.textContent = `${bookTitle(hit.book)} · ${res.per_book[hit.book]}`;
-      box.append(h);
+      frag.append(h);
     }
     const el = document.createElement('div');
     el.className = 'hit';
-    el.innerHTML = `<span class="pg">${printedNo(hit.page, hit.sid)}</span><div><div class="q-zh">${mark(zhOut(hit.zh), q)}</div><div class="q-en">${mark(hit.en, q)}</div></div>`;
+    el.innerHTML = `<span class="pg">${printedNo(hit.page, hit.sid, hit.book)}</span><div><div class="q-zh">${mark(zhOut(hit.zh), re)}</div><div class="q-en">${mark(hit.en, re)}</div></div>`;
     el.onclick = () => go(hit.book, hit.page, fid(hit.page, hit.sid));
-    box.append(el);
+    frag.append(el);
   }
   if (!res.total && !notes.length) box.innerHTML = '<p class="empty">没有找到</p>';
+  else box.append(frag);
 }
 
 // ---------------------------------------------------------------- notes list + export
 function filteredNotes() {
   const q = $('nq').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return F.notes
-    .filter((n) => (F.nScope || 'all') === 'all' || n.book === S.book.id)
-    .filter((n) => !F.tagFilter || (n.tags || []).includes(F.tagFilter))
-    .filter((n) => q.every((t) => (n.text + ' ' + (n.tags || []).join(' ') + ' '
-      + (n.anchors || []).map((a) => a.en + a.zh).join(' ')).toLowerCase().includes(t)))
-    .sort((a, b) => (a.book === b.book ? a.page - b.page : bookTitle(a.book).localeCompare(bookTitle(b.book))));
+  const scopeAll = (F.nScope || 'all') === 'all', bid = S.book?.id, tag = F.tagFilter;
+  const out = [];
+  for (const n of F.notes) {
+    if (!scopeAll && n.book !== bid) continue;
+    if (tag && !(n.tags || []).includes(tag)) continue;
+    if (q.length) {
+      let hay = (n.text || '') + ' ' + (n.tags || []).join(' ');
+      const anc = n.anchors || [];
+      for (let i = 0; i < anc.length; i++) hay += ' ' + (anc[i].en || '') + (anc[i].zh || '');
+      hay = hay.toLowerCase();
+      let ok = true;
+      for (let i = 0; i < q.length; i++) if (!hay.includes(q[i])) { ok = false; break; }
+      if (!ok) continue;
+    }
+    out.push(n);
+  }
+  const titles = new Map();
+  const titleOf = (id) => {
+    let t = titles.get(id);
+    if (t === undefined) { t = bookTitle(id); titles.set(id, t); }
+    return t;
+  };
+  return out.sort((a, b) => (a.book === b.book ? a.page - b.page : titleOf(a.book).localeCompare(titleOf(b.book))));
 }
 
 function renderNotes() {
   const tags = new Map();
   for (const n of F.notes) for (const t of n.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
-  const tb = $('nTags');
+  const tb = $('nTags'), tFrag = document.createDocumentFragment();
   tb.innerHTML = '';
   for (const [t, c] of [...tags].sort((a, b) => b[1] - a[1])) {
     const b = document.createElement('button');
     b.className = 'chip' + (F.tagFilter === t ? ' on' : '');
     b.textContent = `#${t} ${c}`;
     b.onclick = () => { F.tagFilter = F.tagFilter === t ? null : t; renderNotes(); };
-    tb.append(b);
+    tFrag.append(b);
   }
-  const list = $('nList'), notes = filteredNotes();
+  tb.append(tFrag);
+  const list = $('nList'), notes = filteredNotes(), nFrag = document.createDocumentFragment();
   list.innerHTML = '';
   $('nInfo').textContent = `${notes.length} 条` + (F.tagFilter ? ` · #${F.tagFilter}` : '');
   let lastBook = null;
+  const qRe = markRe($('nq').value.trim());
   for (const n of notes) {
     if (n.book !== lastBook) {
       lastBook = n.book;
-      const h = document.createElement('h5'); h.textContent = bookTitle(n.book); list.append(h);
+      const h = document.createElement('h5'); h.textContent = bookTitle(n.book); nFrag.append(h);
     }
-    list.append(noteCard(n, { query: $('nq').value.trim() }));
+    nFrag.append(noteCard(n, { query: qRe }));
   }
   if (!F.notes.length) list.innerHTML = '<p class="empty">还没有笔记。点击一句话（Shift+点击选一段），再点「添加笔记」或按 N。</p>';
+  else list.append(nFrag);
 }
 
 function exportNotes() {
@@ -380,7 +512,7 @@ function exportNotes() {
     if (n.book !== lastBook) { lastBook = n.book; md += `\n## ${bookFull(n.book)}\n`; }
     const a0 = (n.anchors || [])[0];
     const link = `${base}#book=${encodeURIComponent(n.book)}&page=${n.page}` + (a0 ? `&sid=${encodeURIComponent(fid(a0.page, a0.sid))}` : '');
-    md += `\n### 第 ${printedNo(n.page, a0?.sid)} 页` + ((n.tags || []).length ? ' · ' + n.tags.map((t) => '#' + t).join(' ') : '') + '\n\n';
+    md += `\n### 第 ${printedNo(n.page, a0?.sid, n.book)} 页` + ((n.tags || []).length ? ' · ' + n.tags.map((t) => '#' + t).join(' ') : '') + '\n\n';
     const zh = (n.anchors || []).map((a) => a.zh).join('');
     const native = S.books.find((b) => b.id === n.book)?.native;
     md += `> ${(n.anchors || []).map((a) => a.en).join(native ? '' : ' ')}\n` + (zh ? `>\n> ${zh}\n` : '') + '\n';
@@ -420,7 +552,7 @@ function renderToc() {
   const box = $('tocList');
   box.innerHTML = '';
   if (!F.toc.length) { box.innerHTML = '<p class="empty">这本书没有目录信息（PDF 未带书签）。</p>'; return; }
-  const built = new Set(S.book.pages);
+  const built = new Set(S.book.pages), frag = document.createDocumentFragment();
   for (const e of F.toc) {
     const el = document.createElement('div');
     el.className = 'toc' + (built.has(e.page) ? '' : ' todo');
@@ -429,15 +561,18 @@ function renderToc() {
     el.innerHTML = `<span>${esc(e.title)}</span><span class="pg">${e.label ?? e.page}</span>`;
     el.title = built.has(e.page) ? '' : '这一页还没有翻译，会跳到之后最近的已译页';
     el.onclick = () => go(S.book.id, e.page, null);
-    box.append(el);
+    frag.append(el);
   }
+  box.append(frag);
   highlightToc();
 }
 
 function highlightToc() {
+  const list = $('tocList');
+  if (!list || !list.childElementCount) return;
   const p = currentPage();
   let cur = null;
-  for (const el of $('tocList').querySelectorAll('.toc')) { el.classList.remove('cur'); if (+el.dataset.page <= p) cur = el; }
+  for (const el of list.querySelectorAll('.toc')) { el.classList.remove('cur'); if (+el.dataset.page <= p) cur = el; }
   if (cur) { cur.classList.add('cur'); if (drawerOpen() && F.tab === 'toc') cur.scrollIntoView({ block: 'nearest' }); }
 }
 
@@ -477,8 +612,9 @@ function renderMarks() {
     : (b.book === S.book.id) - (a.book === S.book.id) || bookTitle(a.book).localeCompare(bookTitle(b.book))));
   if (!marks.length) { box.innerHTML = '<p class="empty">还没有书签。按 B 或点工具栏的书签按钮，给当前页加书签。</p>'; return; }
   let lastBook = null;
+  const frag = document.createDocumentFragment();
   for (const m of marks) {
-    if (m.book !== lastBook) { lastBook = m.book; const h = document.createElement('h5'); h.textContent = bookTitle(m.book); box.append(h); }
+    if (m.book !== lastBook) { lastBook = m.book; const h = document.createElement('h5'); h.textContent = bookTitle(m.book); frag.append(h); }
     const el = document.createElement('div');
     el.className = 'toc';
     el.innerHTML = `<span>${esc(m.title || '书签')}</span><span class="pg">${pageLabel(S.books.find((b) => b.id === m.book), m.page)}</span><button class="x" title="删除书签">×</button>`;
@@ -488,8 +624,9 @@ function renderMarks() {
       }
       go(m.book, m.page, null);
     };
-    box.append(el);
+    frag.append(el);
   }
+  box.append(frag);
 }
 
 // ---------------------------------------------------------------- wiring (after app.js defined $, S ...)
@@ -511,22 +648,52 @@ document.addEventListener('DOMContentLoaded', function wire() {
     for (const x of $('nScope').querySelectorAll('button')) x.classList.toggle('on', x === b);
     renderNotes();
   };
-  $('nq').addEventListener('input', () => renderNotes());
+  let tn = 0;
+  $('nq').addEventListener('input', () => { clearTimeout(tn); tn = setTimeout(renderNotes, 120); });
   $('nq').addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanels(); });
   $('nExport').onclick = exportNotes;
+  const nSpread = $('nSpread');
+  if (nSpread) nSpread.onclick = () => window.NotePaper?.spread?.($('nq')?.value || '');
+  const qSpread = $('qSpread');
+  if (qSpread) qSpread.onclick = () => window.NotePaper?.spread?.($('q')?.value || '');
   for (const b of $('libFilter').querySelectorAll('button')) b.onclick = () => {
     F.libFilter = b.dataset.v;
     for (const x of $('libFilter').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    if (F.libData) drawLibrary(); else renderLibrary();
+  };
+  // the one switch for translating at all (config.json "translate", off to start with): above the filter row
+  const sw = document.createElement('div');
+  sw.className = 'drow';
+  sw.innerHTML = `<label class="swrow" id="libTranslateRow" title="翻译总开关：关着时一本也不翻译、不加载模型。只翻译在书目里选了「改为翻译」的书"><svg><use href="#i-en"/></svg><span>翻译<span class="muted" id="libTranslateNote"></span></span><input type="checkbox" id="libTranslate"><i class="sw"></i></label>`;
+  $('libFilter').closest('.drow').before(sw);
+  $('libTranslate').onchange = async (ev) => {
+    const on = ev.target.checked;
+    try { await api('translate', 'PUT', { on }); F.translate = on; } catch (err) { console.warn(err); ev.target.checked = !on; }
     renderLibrary();
   };
   $('catClose').onclick = () => closeCatalog();
   let tl;
-  $('libQ').addEventListener('input', () => { clearTimeout(tl); tl = setTimeout(renderLibrary, 150); });
+  $('libQ').addEventListener('input', () => { clearTimeout(tl); tl = setTimeout(() => (F.libData ? drawLibrary() : renderLibrary()), 150); });
   $('libQ').addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); closeCatalog(); }
     if (e.key === 'Enter') $('libTree').querySelector('.lbook.open')?.click();
   });
+  $('libTree').addEventListener('click', onLibTreeClick);
+  $('libTree').addEventListener('toggle', (ev) => {
+    const det = ev.target;
+    if (!det || det.tagName !== 'DETAILS' || !det.dataset.cat) return;
+    const key = 'cat:' + det.dataset.cat;
+    det.open ? F.libOpen.add(key) : F.libOpen.delete(key);
+    localStorage.setItem('libOpen', JSON.stringify([...F.libOpen]));
+  }, true);
   $('npAdd').onclick = () => openEditor('new');
+  const npMap = $('npMap');
+  if (npMap && localStorage.getItem('studyMap') !== '1') npMap.remove();   // (the map is off unless asked for)
+  else if (npMap) npMap.onclick = () => {
+    const q = selectionQuote().map((s) => `${s.zh || ''} ${s.en || ''}`).join(' ').trim();
+    const hit = /(奥匈|奥地利|哈布斯堡|维也纳|法国|法兰西|巴黎|英国|伦敦|德国|普鲁士|柏林|俄国|俄罗斯|莫斯科|奥斯曼|君士坦丁堡|意大利|罗马|西班牙|荷兰|瑞典|波兰|中国|大清|北京|日本|东京|美国|华盛顿|巴西|里约|印度|波斯|埃及|Austria|Habsburg|Vienna|France|Paris|Britain|London|Germany|Prussia|Berlin|Russia|Ottoman|Italy|Rome|Spain|China|Japan|America|Brazil)/i.exec(q);
+    window.BookAnim?.openMap?.(hit ? hit[1] : q.slice(0, 16));
+  };
   $('npCopy').onclick = copySelection;
   $('npClose').onclick = () => { if (F.editing) closeEditor(); pin(null); };
   $('neSave').onclick = () => saveEditor().catch((e) => alert('保存失败：' + e.message));
@@ -555,133 +722,281 @@ window.openCatalog = openCatalog; window.closeCatalog = closeCatalog;
 document.addEventListener('titles', () => { if (catalogOpen()) renderLibrary(); });
 F.libFilter = 'all';
 F.libOpen = new Set(JSON.parse(localStorage.getItem('libOpen') || '[]'));
+F.shelves = { overrides: {}, merges: {}, names: {}, colors: {} };
+const CAT_PALETTE = ['#7b2632', '#2c5442', '#294866', '#8d6424', '#5b3964', '#2a5f63', '#7a4424', '#4d5830'];
+function catColorOf(catKey) {
+  if (F.shelves?.colors?.[catKey]) return F.shelves.colors[catKey];
+  if (catKey === '未分类' || catKey === '其他') return '#5c5243';
+  let h = 2166136261;
+  for (let i = 0; i < catKey.length; i++) h = Math.imul(h ^ catKey.charCodeAt(i), 16777619);
+  return CAT_PALETTE[(h >>> 0) % CAT_PALETTE.length];
+}
+function catOfPath(path) {
+  const parts = String(path || '').split('/').filter(Boolean);
+  const raw = parts.length > 1 ? parts[0] : '未分类';
+  const sub = parts.length > 2 ? parts[1] : '';
+  let cat = (F.shelves?.overrides?.[path] || raw).trim() || '未分类';
+  const seen = new Set();
+  while (F.shelves?.merges?.[cat] && !seen.has(cat)) { seen.add(cat); cat = F.shelves.merges[cat]; }
+  return { key: cat, name: (F.shelves?.names?.[cat] || cat).trim() || cat, sub, color: catColorOf(cat) };
+}
+async function saveShelves() {
+  try {
+    F.shelves = await api('shelves', 'PUT', F.shelves);
+    document.dispatchEvent(new Event('shelveschange'));
+  } catch (err) {
+    console.warn('saveShelves', err);
+  }
+}
 
 const libPct = (a, b) => (b ? Math.floor((100 * a) / b) : 0);
 const bookName = (b) => (b.title || (b.meta && b.meta.length > 3 && !/^(untitled|microsoft)/i.test(b.meta) ? b.meta : '')
   || b.path.split('/').pop()).replace(/\s*\((PDF|EPUB)\)$/, '');
-const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+const _natCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const natural = (a, b) => _natCollator.compare(a, b);
 
 async function renderLibrary() {
   clearTimeout(F.libT);
-  let d;
-  try { d = await api('library'); } catch (e) {
+  try {
+    const [lib, sh] = await Promise.all([api('library'), api('shelves').catch(() => F.shelves)]);
+    F.libData = lib;
+    if (sh && typeof sh === 'object') F.shelves = Object.assign({ overrides: {}, merges: {}, names: {}, colors: {} }, sh);
+  } catch (e) {
     $('libSummary').innerHTML = '<span class="muted" title="书库信息暂时读不到（服务器忙），稍后自动重试">…</span>';
     F.libT = setTimeout(() => catalogOpen() && renderLibrary(), 10000);
     return;
   }
+  drawLibrary();
+  F.libT = setTimeout(() => catalogOpen() && renderLibrary(), 10000);
+}
+
+const LIB_ST_ICON = {
+  current: '<svg class="ic"><use href="#i-run"/></svg>',
+  done: '<svg class="ic"><use href="#i-done"/></svg>',
+  queued: '<svg class="ic"><use href="#i-todo"/></svg>',
+  skipped: '<svg class="ic"><use href="#i-x"/></svg>',
+  native: '<svg class="ic"><use href="#i-done"/></svg>',
+  preparing: '<svg class="ic"><use href="#i-run"/></svg>',
+};
+
+function drawLibrary() {
+  const d = F.libData;
+  if (!d) return;
   const t = d.totals, j = d.job, m = d.model;
+  F.translate = !!d.translate;
+  $('libTranslate').checked = F.translate;
+  let wanted = 0;
+  for (let i = 0; i < d.books.length; i++) {
+    const b = d.books[i];
+    if (b.want && (b.state === 'queued' || b.state === 'partial' || b.state === 'current')) wanted++;
+  }
+  $('libTranslateNote').textContent = wanted ? ` · 已选 ${wanted} 本` : '';
   // few words: icons + numbers; the long forms are in the tooltips
   const name = esc((j.book || '').replace(/\s*\((PDF|EPUB)\)$/, ''));
   const now = j.running
     ? `<span class="dot on"></span><span title="正在翻译">${name} · ${j.page}/${j.pages}</span>`
       + (j.state === 'blocked' || j.state === 'waiting' ? ` <span title="等待翻译服务"><svg class="ic"><use href="#i-run"/></svg></span>` : '')
-    : j.state === 'finished' ? `<svg class="ic"><use href="#i-done"/></svg><span title="书库已全部翻译完">全部完成</span>`
+    : !d.translate ? `<span class="dot"></span><span title="翻译开关关着：不翻译，也不加载模型（上方「翻译」打开）">不翻译</span>`
+    : j.state === 'idle' && wanted ? `<span class="dot"></span><span title="翻译开着，已选的书马上开始翻译">即将开始翻译</span>`
+    : j.state === 'idle' ? `<span class="dot"></span><span title="翻译开着，但没有选定要翻译的书（在书目里点「改为翻译」）">没有选定要翻译的书</span>`
+    : j.state === 'finished' ? `<svg class="ic"><use href="#i-done"/></svg><span title="选定的书已全部翻译完">全部完成</span>`
     : `<span class="dot"></span><span title="翻译已暂停（在菜单栏「双语阅读器」里继续）">已暂停</span>`;
   const model = !m ? `<span title="本机模型由其他程序提供">外部模型</span>`
     : m.loading ? `<span title="本机模型加载中"><svg class="ic"><use href="#i-run"/></svg>加载中</span>`
     : m.loaded ? (m.active ? `<span title="本机模型工作中，并发句数">模型 ×${m.active}</span>`
       : `<span title="本机模型空闲，到时释放内存">模型空闲 · ${Math.max(0, m.idle_unload_min - Math.floor(m.idle_s / 60))}′</span>`)
     : `<span title="本机模型未加载（需要时自动加载）">模型未加载</span>`;
+  // (nothing translated, nothing chosen: the books read as printed are what there is to count)
   $('libSummary').innerHTML = `
-    <div><span class="big">${libPct(t.pages_done, t.pages)}%</span>
-      <span class="muted" title="已译页数 · 已完成的书">${t.pages_done.toLocaleString()} / ${t.pages.toLocaleString()} · <svg class="ic"><use href="#i-done"/></svg>${t.books_done} / ${t.books}${t.skipped ? ` · <svg class="ic"><use href="#i-x"/></svg>${t.skipped}` : ''}</span></div>
-    <div class="bar"><i style="width:${libPct(t.pages_done, t.pages)}%"></i></div>
+    <div><span class="big">${t.pages ? libPct(t.pages_done, t.pages) + '%' : t.native}</span>
+      <span class="muted" title="${t.pages ? '已译页数 · 已完成的书' : '按原书阅读的书（不翻译）'}">${t.pages ? `${t.pages_done.toLocaleString()} / ${t.pages.toLocaleString()} · <svg class="ic"><use href="#i-done"/></svg>${t.books_done} / ${t.books}` : '本按原书阅读'}${t.skipped ? ` · <svg class="ic"><use href="#i-x"/></svg>${t.skipped}` : ''}</span></div>
+    <div class="bar"><i style="width:${t.pages ? libPct(t.pages_done, t.pages) : 100}%"></i></div>
     <div class="now">${now}<br>${model}<br><span title="书库文件夹"><svg class="ic"><use href="#i-lib"/></svg>${esc(d.root || '—')}</span></div>`;
 
   const q = $('libQ').value.trim().toLowerCase();
-  const found = (b) => !q || [bookName(b), titleZh(bookName(b)), b.path].some((t) => (t || '').toLowerCase().includes(q));
-  const keep = (b) => found(b) && (F.libFilter === 'all' || (F.libFilter === 'active' && (b.state === 'current' || b.state === 'partial' || b.state === 'preparing'))
-    || (F.libFilter === 'done' && (b.state === 'done' || b.state === 'native')) || (F.libFilter === 'todo' && (b.state === 'queued' || b.state === 'skipped')));
-  // folder tree
-  const root = { dirs: new Map(), books: [] };
-  for (const b of d.books) {
-    const parts = b.path.split('/');
-    let node = root;
-    for (const p of parts.slice(0, -1)) {
-      if (!node.dirs.has(p)) node.dirs.set(p, { dirs: new Map(), books: [] });
-      node = node.dirs.get(p);
-    }
-    node.books.push(b);
+  const filt = F.libFilter;
+  // Cache bookName / lowercased fields & natural-sorted path order once per libData + titles reference
+  const titlesRef = typeof S !== 'undefined' ? S.titles : null;
+  if (d._metaTitles !== titlesRef || !d._meta) {
+    d._metaTitles = titlesRef;
+    d._meta = d.books.map((b) => {
+      const bn = bookName(b), zh = titleZh(bn), file = b.path.split('/').pop();
+      return { bn, zh, file, pathLow: b.path.toLowerCase(), bnLow: bn.toLowerCase(), zhLow: zh ? zh.toLowerCase() : '' };
+    });
   }
-  const all = (node) => [...node.books, ...[...node.dirs.values()].flatMap(all)];
+  if (!d._pathOrder) {
+    d._pathOrder = d.books.map((_, i) => i).sort((x, y) => natural(d.books[x].path, d.books[y].path));
+  }
+  const metaList = d._meta, order = d._pathOrder;
+  // Group books by effective shelf category in pre-sorted natural(path) order
+  const catGroups = new Map();
+  const catInfoOf = new Array(d.books.length);
+  for (let k = 0; k < order.length; k++) {
+    const i = order[k], b = d.books[i];
+    const c = catOfPath(b.path);
+    catInfoOf[i] = c;
+    let grp = catGroups.get(c.key);
+    if (!grp) { grp = { ...c, items: [] }; catGroups.set(c.key, grp); }
+    grp.items.push(i);
+  }
+  const allCatKeys = [...catGroups.keys()].sort((a, b) => (a === '未分类' ? 1 : b === '未分类' ? -1 : natural(catGroups.get(a).name, catGroups.get(b).name)));
   const box = $('libTree');
   const scroll = box.scrollTop;
-  box.innerHTML = '';
-  const draw = (node, parent, prefix) => {
-    // books of this folder first (your own books sit at the top of the library), then sub-folders
-    for (const b of node.books.filter(keep).sort((x, y) => natural(x.path, y.path))) parent.append(libBook(b));
-    for (const [name, sub] of [...node.dirs].sort((a, b) => natural(a[0], b[0]))) {
-      const books = all(sub), shown = books.filter(keep);
-      if (!shown.length) continue;
-      const key = prefix + name + '/';
-      const done = books.reduce((a, b) => a + b.done, 0), total = books.reduce((a, b) => a + (b.total || 0), 0);
-      const det = document.createElement('details');
-      det.className = 'dir';
-      // (open as well: the folder of the book being read, and the library's only folder)
-      const here = typeof S !== 'undefined' && S.book?.id;
-      det.open = F.libOpen.has(key) || books.some((b) => b.state === 'current' || (here && b.id === here)) || (node === root && node.dirs.size === 1) || F.libFilter !== 'all' || !!q;
-      det.innerHTML = `<summary><span>${esc(name)}</span><span class="cnt"><svg class="ic"><use href="#i-done"/></svg>${books.filter((b) => b.state === 'done' || b.state === 'native').length}/${books.length} · ${libPct(done, total)}%</span></summary>`;
-      det.addEventListener('toggle', () => {
-        det.open ? F.libOpen.add(key) : F.libOpen.delete(key);
-        localStorage.setItem('libOpen', JSON.stringify([...F.libOpen]));
-      });
-      const kids = document.createElement('div');
-      kids.className = 'kids';
-      det.append(kids);
-      parent.append(det);
-      draw(sub, kids, key);
+  const here = typeof S !== 'undefined' && S.book?.id;
+  const renderedBooks = [];
+  const parts = [];
+  const multiCat = allCatKeys.length > 1;
+  for (let ci = 0; ci < allCatKeys.length; ci++) {
+    const cKey = allCatKeys[ci];
+    const grp = catGroups.get(cKey);
+    const shown = [];
+    let done = 0, total = 0, doneBooks = 0, hasHere = false;
+    for (let j = 0; j < grp.items.length; j++) {
+      const bi = grp.items[j], b = d.books[bi];
+      done += b.done; total += (b.total || 0);
+      if (b.state === 'done' || b.state === 'native') doneBooks++;
+      if (b.state === 'current' || (here && b.id === here)) hasHere = true;
+      if (filt !== 'all') {
+        if (filt === 'active' && b.state !== 'current' && b.state !== 'partial' && b.state !== 'preparing') continue;
+        if (filt === 'done' && b.state !== 'done' && b.state !== 'native') continue;
+        if (filt === 'todo' && b.state !== 'queued' && b.state !== 'skipped') continue;
+      }
+      if (q) {
+        const m0 = metaList[bi], c = catInfoOf[bi];
+        if (!m0.bnLow.includes(q) && !m0.zhLow.includes(q) && !m0.pathLow.includes(q)
+            && !c.name.toLowerCase().includes(q) && !c.sub.toLowerCase().includes(q)) continue;
+      }
+      shown.push(bi);
     }
-  };
-  draw(root, box, '');
-  if (d.elsewhere.length && F.libFilter !== 'todo') {
-    const h = document.createElement('h5');
-    h.textContent = '不在书库文件夹里的书（文件已移走或删除，译文仍可阅读）';
-    box.append(h);
-    for (const b of d.elsewhere) box.append(libBook({ ...b, path: b.source || b.id, state: 'done', kind: '' }));
+    if (!shown.length) continue;
+    const key = 'cat:' + cKey;
+    const isOpen = F.libOpen.has(key) || hasHere || allCatKeys.length === 1 || filt !== 'all' || !!q;
+    parts.push(`<details class="dir cat-dir" data-cat="${esc(cKey)}"${isOpen ? ' open' : ''}>`
+      + `<summary><span class="cat-label"><i class="cat-dot" style="background:${grp.color}"></i>${esc(grp.name)}</span>`
+      + `<span class="cat-acts"><button class="cact" data-act="rename" title="修改此分类显示名">改名</button>`
+      + (multiCat ? `<button class="cact" data-act="merge" title="合并到另一个分类">合并</button>` : '')
+      + `</span><span class="cnt"><svg class="ic"><use href="#i-done"/></svg>${doneBooks}/${grp.items.length} · ${libPct(done, total)}%</span></summary><div class="kids">`);
+    for (let j = 0; j < shown.length; j++) {
+      const bi = shown[j], b = d.books[bi], c = catInfoOf[bi], m0 = metaList[bi];
+      const idx = renderedBooks.length;
+      renderedBooks.push({ b, c, bn: m0.bn, zh: m0.zh });
+      parts.push(libBookHtml(b, idx, c, m0.bn, m0.zh, m0.file, here));
+    }
+    parts.push('</div></details>');
   }
-  if (!box.children.length) box.innerHTML = '<p class="empty">这里没有书</p>';
+  if (d.elsewhere.length && filt !== 'todo') {
+    parts.push('<h5>不在书库文件夹里的书（文件已移走或删除，译文仍可阅读）</h5>');
+    for (let i = 0; i < d.elsewhere.length; i++) {
+      const eb = { ...d.elsewhere[i], path: d.elsewhere[i].source || d.elsewhere[i].id, state: 'done', kind: '' };
+      const c = catOfPath(eb.path), bn = bookName(eb), zh = titleZh(bn), file = eb.path.split('/').pop();
+      const idx = renderedBooks.length;
+      renderedBooks.push({ b: eb, c, bn, zh });
+      parts.push(libBookHtml(eb, idx, c, bn, zh, file, here));
+    }
+  }
+  F._libCtx = { books: renderedBooks, catGroups, allCatKeys };
+  box.innerHTML = parts.length ? parts.join('') : '<p class="empty">这里没有书</p>';
   box.scrollTop = scroll;
-  F.libT = setTimeout(() => catalogOpen() && renderLibrary(), 10000);
 }
 
-function libBook(b) {
-  const el = document.createElement('div');
+function libBookHtml(b, idx, cInfo, name, zh, file, here) {
   const open = b.id && b.done > 0;
-  el.className = `lbook ${b.state}` + (open ? ' open' : '') + (b.id && typeof S !== 'undefined' && b.id === S.book?.id ? ' reading' : '');
-  if (b.id) el.dataset.id = b.id;
-  const st = {
-    current: `<svg class="ic"><use href="#i-run"/></svg>${b.done}/${b.total || '?'}`,
-    partial: `${b.done}/${b.total || '?'}`,
-    done: `<svg class="ic"><use href="#i-done"/></svg>${b.total || b.done}`,
-    queued: `<svg class="ic"><use href="#i-todo"/></svg>${b.total || ''}`,
-    skipped: `<svg class="ic"><use href="#i-x"/></svg>`,
-    native: `<svg class="ic"><use href="#i-done"/></svg>${b.total || ''}`,
-    preparing: `<svg class="ic"><use href="#i-run"/></svg>${b.total || ''}`,
-  }[b.state];
-  // (one not translated yet read as printed instead, or the other way about)
-  const choose = b.kind && !b.native && (b.state === 'queued' || b.state === 'skipped') ? ['原版阅读', true, '不翻译：按原书左右两页对开来读']
-    : b.kind && b.native ? ['改为翻译', false, '交给翻译（在原版阅读之外）'] : null;
-  const file = b.path.split('/').pop(), name = bookName(b), zh = titleZh(name);
-  el.innerHTML = `
-    <div class="row1"><span class="name" title="${esc(b.path)}">${esc(zh || name)}</span>
-      ${choose ? `<button class="lread" title="${choose[2]}">${choose[0]}</button>` : ''}
-      ${b.native ? '<span class="tag-kind native" title="不需要翻译：按原书左右两页对开来读">原版</span>' : ''}
-      ${b.kind ? `<span class="tag-kind">${b.kind.toUpperCase()}</span>` : ''}<span class="st">${st}</span></div>
-    ${zh ? `<div class="orig">${esc(name)}</div>` : name !== file.replace(/\.(pdf|epub)$/i, '') && name !== file ? `<div class="file">${esc(file)}</div>` : ''}
-    ${b.state === 'skipped' ? `<div class="file">${esc(b.reason || '')}</div>` : ''}
-    ${b.state === 'preparing' ? '<div class="file">正在整理成书…</div>' : ''}
-    ${b.done && !b.native ? `<div class="bar small"><i style="width:${libPct(b.done, b.total || b.done)}%"></i></div>` : ''}`;
-  const read = el.querySelector('.lread');
-  if (read) read.onclick = async (ev) => {
-    ev.stopPropagation(); read.disabled = true;
-    try { await api('native', 'PUT', { path: b.path, native: choose[1] }); } catch (err) { console.warn(err); }
+  const cls = `lbook ${b.state}${open ? ' open' : ''}${b.id && here && b.id === here ? ' reading' : ''}`;
+  let st = '';
+  if (b.state === 'current') st = `${LIB_ST_ICON.current}${b.done}/${b.total || '?'}`;
+  else if (b.state === 'partial') st = `${b.done}/${b.total || '?'}`;
+  else if (b.state === 'done') st = `${LIB_ST_ICON.done}${b.total || b.done}`;
+  else if (b.state === 'queued') st = `${LIB_ST_ICON.queued}${b.total || ''}`;
+  else if (b.state === 'skipped') st = LIB_ST_ICON.skipped;
+  else if (b.state === 'native') st = `${LIB_ST_ICON.native}${b.total || ''}`;
+  else if (b.state === 'preparing') st = `${LIB_ST_ICON.preparing}${b.total || ''}`;
+  const done = b.translated?.done || 0, partial = b.translated && b.translated.done < (b.translated.total || b.translated.done);
+  let chooseHtml = '';
+  if (b.kind && b.state !== 'current' && b.state !== 'preparing') {
+    if (b.native) {
+      chooseHtml = `<button class="lread" data-native="0" title="${done ? '改回译文：译好的页还在' : '交给翻译（打开书目上方的「翻译」后才会翻译）'}">${done ? '改读译文' : '改为翻译'}</button>`;
+    } else {
+      chooseHtml = `<button class="lread" data-native="1" title="${done ? '读原书：按原书左右两页对开来读（译文留着，随时改回）' : '不翻译：按原书左右两页对开来读'}">原版阅读</button>`
+        + (partial && !b.want ? '<button class="lread" data-native="0" title="译完剩下的页（打开书目上方的「翻译」后才会翻译）">继续翻译</button>' : '');
+    }
+  }
+  const subRow = zh ? `<div class="orig">${esc(name)}</div>`
+    : (name !== file.replace(/\.(pdf|epub)$/i, '') && name !== file ? `<div class="file">${esc(file)}</div>` : '');
+  return `<div class="${cls}" data-idx="${idx}"${b.id ? ` data-id="${esc(b.id)}"` : ''}>`
+    + `<div class="row1"><span class="name" title="${esc(b.path)}">${esc(zh || name)}</span>`
+    + (cInfo.sub ? `<span class="tag-sub">${esc(cInfo.sub)}</span>` : '')
+    + `<button class="lcat" title="更改此书所在书架分类（不动硬盘文件）">改类</button>`
+    + chooseHtml
+    + (b.native ? `<span class="tag-kind native" title="${b.deck ? '不翻译：幻灯片，一页一张' : '不翻译：按原书左右两页对开来读'}">原版</span>` : '')
+    + (b.deck ? '<span class="tag-kind" title="幻灯片式 PDF：一页一张">幻灯</span>' : '')
+    + (b.kind ? `<span class="tag-kind">${b.kind.toUpperCase()}</span>` : '')
+    + `<span class="st">${st}</span></div>`
+    + subRow
+    + (b.state === 'skipped' ? `<div class="file">${esc(b.reason || '')}</div>` : '')
+    + (b.state === 'preparing' || (b.preparing && !b.reason) ? '<div class="file">正在整理成书…</div>' : '')
+    + (b.preparing && b.reason ? `<div class="file">原版整理不了：${esc(b.reason)}</div>` : '')
+    + (b.want && (b.state === 'queued' || b.state === 'partial') ? `<div class="file">已选为翻译${F.translate ? '，排队中' : '，翻译开关没开'}</div>` : '')
+    + (b.done && !b.native && b.done < (b.total || b.done) ? `<div class="bar small"><i style="width:${libPct(b.done, b.total || b.done)}%"></i></div>` : '')
+    + '</div>';
+}
+
+async function onLibTreeClick(ev) {
+  const ctx = F._libCtx;
+  if (!ctx) return;
+  const actBtn = ev.target.closest('.cact');
+  if (actBtn) {
+    ev.preventDefault(); ev.stopPropagation();
+    const det = actBtn.closest('details.cat-dir');
+    const cKey = det?.dataset.cat, grp = cKey && ctx.catGroups.get(cKey);
+    if (!grp) return;
+    if (actBtn.dataset.act === 'rename') {
+      const next = prompt(`修改分类「${grp.name}」的显示名（不动硬盘文件夹）：`, grp.name);
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed || trimmed === cKey) delete F.shelves.names[cKey]; else F.shelves.names[cKey] = trimmed;
+      await saveShelves(); drawLibrary();
+    } else if (actBtn.dataset.act === 'merge') {
+      const others = ctx.allCatKeys.filter((k) => k !== cKey).map((k) => ctx.catGroups.get(k).name).join(' / ');
+      const dst = prompt(`将「${grp.name}」合并到哪个分类？（已有：${others}，或输入新分类名）`, '');
+      if (!dst || !dst.trim()) return;
+      const targetName = dst.trim();
+      const matchKey = ctx.allCatKeys.find((k) => k === targetName || ctx.catGroups.get(k).name === targetName) || targetName;
+      if (matchKey === cKey) return;
+      F.shelves.merges[cKey] = matchKey;
+      await saveShelves(); drawLibrary();
+    }
+    return;
+  }
+  const bookEl = ev.target.closest('.lbook');
+  if (!bookEl) return;
+  const item = ctx.books[+bookEl.dataset.idx];
+  if (!item) return;
+  const { b, c: cInfo, bn: name, zh } = item;
+  const catBtn = ev.target.closest('.lcat');
+  if (catBtn) {
+    ev.stopPropagation();
+    const list = ctx.allCatKeys.map((k) => ctx.catGroups.get(k)?.name || k).join(' / ');
+    const ans = prompt(`为《${zh || name}》指定书架分类（留空恢复文件夹默认；现有：${list}）：`, cInfo.name);
+    if (ans === null) return;
+    const t = ans.trim();
+    if (!t) delete F.shelves.overrides[b.path];
+    else {
+      const matchKey = ctx.allCatKeys.find((k) => k === t || ctx.catGroups.get(k)?.name === t) || t;
+      F.shelves.overrides[b.path] = matchKey;
+    }
+    await saveShelves(); drawLibrary();
+    return;
+  }
+  const readBtn = ev.target.closest('.lread');
+  if (readBtn) {
+    ev.stopPropagation(); readBtn.disabled = true;
+    try { await api('native', 'PUT', { path: b.path, native: readBtn.dataset.native === '1' }); } catch (err) { console.warn(err); }
     setTimeout(() => catalogOpen() && renderLibrary(), 300);
-  };
-  // chosen in the study: brought into view on the bookcase and taken from it
-  if (open) el.onclick = async () => {
+    return;
+  }
+  if (bookEl.classList.contains('open') && b.id) {
     closeCatalog();
     if (window.BookAnim?.choose?.(b.id)) return;
     go(b.id, (await savedPage(b.id)) || null, null);
-  };
-  return el;
+  }
 }

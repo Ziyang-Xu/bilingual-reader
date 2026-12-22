@@ -37,18 +37,22 @@ window.Zoom = (() => {
   }
   // a turn or a book's animation in hand: not now between zoomed and not (their canvases are placed
   // for one of them)
-  const busy = () => !!document.querySelector('.row.turning') || (typeof S !== 'undefined' && S.turnBusy) || !!window.BookAnim?.busy?.();
+  const busy = () => (typeof S !== 'undefined' && S.turn.state !== 'idle') || !!window.BookAnim?.busy?.();
 
+  // the desk drawn behind the pages (book.js), and the one last moved (it may since have gone to
+  // the front: its transform is taken off it all the same)
+  let desked = null;
+  const desk = () => { desked = document.querySelector('.bk-scene.desk') || desked; return desked; };
   function apply() {
-    const m = $('main'), lamp = $('lampBox'), h = home();
+    const m = $('main'), h = home(), over = [$('lampBox'), $('roomLight'), $('roomShine'), $('starShade'), $('starLight'), desk()];
     if (!zoomed()) {
-      for (const e of [m, lamp]) if (e) e.style.transform = e.style.transformOrigin = '';
+      for (const e of [m, ...over]) if (e) e.style.transform = e.style.transformOrigin = '';
     } else {
       m.style.transformOrigin = '0 0';
       m.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
-      if (lamp) {                            // (fixed at the window's corner: the same map about main's)
-        lamp.style.transformOrigin = '0 0';
-        lamp.style.transform = `translate(${x + (1 - s) * h.x}px, ${y + (1 - s) * h.y}px) scale(${s})`;
+      for (const e of over) if (e) {          // (fixed at the window's corner: the same map about main's)
+        e.style.transformOrigin = '0 0';
+        e.style.transform = `translate(${x + (1 - s) * h.x}px, ${y + (1 - s) * h.y}px) scale(${s})`;
       }
     }
     document.body.classList.toggle('zoomed', zoomed());
@@ -57,7 +61,7 @@ window.Zoom = (() => {
   // moving: kept as one picture; at rest: let go, and drawn afresh at this size
   function keep(on) {
     kept = on;
-    for (const e of [$('main'), $('lampBox')]) if (e) e.style.willChange = on ? 'transform' : '';
+    for (const e of [$('main'), $('lampBox'), $('roomLight'), $('roomShine'), desk()]) if (e) e.style.willChange = on ? 'transform' : '';
   }
   function moving() {                              // (before the change: kept as drawn now)
     if (!kept && !letGo) { drawnAt = s; keep(true); }
@@ -196,7 +200,7 @@ window.Zoom = (() => {
   }
   // the window or the page's layout changed: laid out anew, unzoomed (before anyone measures it)
   addEventListener('resize', () => reset(false));
-  const LAYOUT = ['drawer-open', 'shelf', 'book', 'mode-list', 'spread', 'layout-tb', 'fit-width', 'bar-pinned', 'lamp-adjust'];
+  const LAYOUT = ['drawer-open', 'shelf', 'book', 'deck', 'mode-list', 'spread', 'layout-tb', 'fit-width', 'bar-pinned', 'lamp-adjust'];
   const layout = () => LAYOUT.filter((c) => document.body.classList.contains(c)).join(' ');
   let was = null;
   new MutationObserver(() => { const now = layout(); if (was !== null && now !== was) reset(false); was = now; })
@@ -206,9 +210,10 @@ window.Zoom = (() => {
   // a page laid out while zoomed would keep, as a layer of its own, the size it was first drawn at,
   // and drawn smaller later want more picture than the browser has (blank blocks): laid out anew,
   // the whole page shows (a page turned while zoomed draws back first and in again after, app.js)
-  new MutationObserver((list) => {
+  const rowObs = new MutationObserver((list) => {
     if (zoomed() && list.some((m) => [...m.addedNodes].some((n) => n.classList?.contains('row')))) reset(false);
-  }).observe($('main'), { childList: true, subtree: true });
+  });
+  for (const box of [$('pagebox'), $('trans')]) if (box) rowObs.observe(box, { childList: true });
 
   return { rect, point, fixed, pinch, reset, view, restore, zoomed, watch, scale: () => s };
 })();

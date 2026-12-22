@@ -8,7 +8,7 @@
 // top/bottom (original spread above the translated one). Sentence ids are "page:sN".
 
 const PREFS = Object.assign({ layout: 'single', fit: 'width', mode: 'layout', theme: 'light', shift: false, barPin: false, bookAnim: true,
-  headScale: 1.3, headWeight: 4, hant: false },
+  headScale: 1.3, headWeight: 4, hant: false, bookSize: 'real' },
   JSON.parse(localStorage.getItem('readerPrefs') || '{}'));
 const S = {
   books: [], book: null, units: [], ui: 0, hover: null, pinned: null,
@@ -20,7 +20,13 @@ const S = {
   zh: new Map(),      // fid -> [translation spans]
   boxes: new Map(),   // fid -> [{x,y,w,h}] in page units, one per printed line
   sheets: new Map(),  // page -> original sheet element
+  words: new Map(),   // fid -> [{k,x,y,w,h}] in page units: a novel's words (tools/novel), each pointed at
+  word: null,         // the word pointed at: {f, k, g: [its groups], words: [theirs]}
+  looked: null,       // ... and the one looked up (dict.js): ringed while its card is open
   placed: [], k: 1, token: 0, scrollLock: null,
+  // the turn in hand, and where it is (turnState): idle -> preparing -> flying -> landing -> idle. dir, n (pages), from, to (units), id; armed: the next
+  // openUnit is this turn's; pend: the rows frozen for it, not yet gone; faces, gutter, deadline: what its leaf is made from (turnTo)
+  turn: { state: 'idle', dir: 0, n: 0, from: 0, to: 0, id: 0, armed: false, pend: new Set(), faces: null, gutter: null, deadline: 0 },
 };
 const $ = (id) => document.getElementById(id);
 // Face mode: this page opened by the server's headless Chrome (faces.py) to photograph sheets for
@@ -37,7 +43,7 @@ const FRAME_CSS = `#hl-layer { position:absolute; left:0; top:0; width:100%; hei
 
 // ---------------------------------------------------------------- startup
 async function init() {
-  S.books = await (await fetch('data/books.json', { cache: 'no-store' })).json();
+  S.books = await (await fetch('data/books.json', { cache: 'no-cache' })).json();
   // (the books' names in Chinese, where the library has them: shown where books are chosen)
   fetch('api/titles').then((r) => r.json()).then((t) => { S.titles = t || {}; document.dispatchEvent(new Event('titles')); }).catch(() => {});
   setupFonts();
@@ -54,12 +60,14 @@ async function init() {
   // (the look changed inside the transition: the window held as it was before it, steady)
   seg('layoutSeg', 'layout', (pre) => rebuild(pre));
   seg('fitSeg', 'fit', (pre) => rerender(pre));
+  seg('sizeSeg', 'bookSize', (pre) => resize_(pre));
+  $('btnFill').onclick = (e) => { e.currentTarget.blur(); toggleFill(); };
   seg('modeSeg', 'mode', (pre) => rerender(pre));
   seg('themeSeg', 'theme', (pre) => pre());
   $('hant').onclick = () => setHant(!PREFS.hant);
   $('shift').onclick = () => { PREFS.shift = !PREFS.shift; savePrefs(); rebuild(applyChrome); };
   // 版式: the page's looks in one card (heading look: live preview while dragging)
-  $('viewBtn').onclick = (e) => { e.stopPropagation(); const open = $('viewPop').hidden; closePops(); $('viewPop').hidden = !open; };
+  $('viewBtn').onclick = (e) => { e.stopPropagation(); fontStep(true); const open = $('viewPop').hidden; closePops(); $('viewPop').hidden = !open; };
   $('viewPop').onclick = (e) => e.stopPropagation();
   document.addEventListener('click', () => { $('viewPop').hidden = true; });
   const showHead = () => {
@@ -86,7 +94,21 @@ async function init() {
   $('help').onclick = (e) => { e.stopPropagation(); const open = $('helpPop').hidden; closePops(); $('helpPop').hidden = !open; };
   document.addEventListener('click', (e) => { if (!$('helpPop').contains(e.target)) $('helpPop').hidden = true; });
   document.addEventListener('keydown', onKey);
-  window.addEventListener('resize', () => { clearTimeout(S.rt); S.rt = setTimeout(rerender, 200); });
+  // (the window resized: the pages laid out for it a moment after, and taken at once — faded across,
+  // the book at its two sizes lay over itself. Till then the desk behind is kept as drawn; the new
+  // one is drawn before the window shows again: book.js)
+  const resizing = (on) => { S.resizing = on; if (on) S.relResize ||= Sched.hold('resize'); else { S.relResize?.(); S.relResize = null; } };
+  window.addEventListener('resize', () => {
+    resizing(true);
+    clearTimeout(S.rt);
+    S.rt = setTimeout(() => {
+      steady(async () => {
+        await openUnit(S.ui, S.pinned, true);
+        resizing(false);
+        await window.BookAnim?.deskAnew?.();
+      }, 'resize').finally(() => resizing(false));
+    }, 160);
+  });
   window.addEventListener('hashchange', onHash);
   hitTrans($('trans')); hitTrans($('pagebox'));          // (pagebox: the translation below, layout tb)
   linkScroll($('left'), $('right'));
@@ -95,10 +117,14 @@ async function init() {
   else setInterval(pollBooks, 60000);
 
   const book = S.books.find((b) => b.id === h.get('book')) || S.books[0];
+  // (the first time: those read before already on the desk — there when it is first seen, not put
+  // down on it after the book is open)
+  if (!FACE && Desk.fresh) {
+    const seed = F.ready.then(() => Desk.seed(Object.entries(F.state.progress || {}).reverse()
+      .filter(([id, p]) => p > 1 && id !== book.id && S.books.find((b) => b.id === id)?.pages.length).map(([id]) => id))).catch(() => {});
+    await Promise.race([seed, new Promise((r) => setTimeout(r, 800))]);
+  }
   await openBook(book.id, +h.get('page') || null, h.get('sid'));
-  // (the first time: those read before already on the desk)
-  if (!FACE && Desk.fresh) F.ready.then(() => Desk.seed(Object.entries(F.state.progress || {}).reverse()
-    .filter(([id, p]) => p > 1 && id !== S.book.id && S.books.find((b) => b.id === id)?.pages.length).map(([id]) => id))).catch(() => {});
 }
 
 // Segmented control bound to PREFS[key].
@@ -112,9 +138,10 @@ function seg(id, key, onChange) {
 }
 
 function applyChrome() {
-  for (const [id, key] of [['layoutSeg', 'layout'], ['fitSeg', 'fit'], ['modeSeg', 'mode'], ['themeSeg', 'theme']])
+  for (const [id, key] of [['layoutSeg', 'layout'], ['fitSeg', 'fit'], ['modeSeg', 'mode'], ['themeSeg', 'theme'], ['sizeSeg', 'bookSize']])
     for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === PREFS[key]);
   $('shift').classList.toggle('on', PREFS.shift);
+  $('btnFill').classList.toggle('on', PREFS.bookSize === 'fill');
   $('hant').classList.toggle('on', PREFS.hant);
   $('barPin').classList.toggle('on', PREFS.barPin);
   $('bookAnim').classList.toggle('on', PREFS.bookAnim);
@@ -127,12 +154,17 @@ function applyChrome() {
   document.body.style.setProperty('--head-weight', w);
   document.body.style.setProperty('--head-stroke', stroke + 'em');
   document.body.style.setProperty('--bar-h', $('bar').offsetHeight + 'px');
+  // (to or from the inverted page at once: half way between, a page and its letters are the same grey)
+  if (c.contains('theme-invert') !== (PREFS.theme === 'invert')) {
+    c.add('snap'); requestAnimationFrame(() => requestAnimationFrame(() => c.remove('snap')));
+  }
   for (const t of ['light', 'dim', 'invert']) c.toggle('theme-' + t, PREFS.theme === t);
   document.querySelectorAll('.leaf-under').forEach(underPaint);
   c.toggle('mode-list', modeNow() === 'list');
   c.toggle('spread', layoutNow() !== 'single');
   c.toggle('layout-tb', layoutNow() === 'tb' && modeNow() === 'layout');
   c.toggle('book', isBook());
+  c.toggle('deck', isDeck());
   c.toggle('native', isNative());
   c.remove('unlaid');
 }
@@ -167,6 +199,15 @@ function bookShadow(l, r) {
 // shift whole: Chrome takes just the pixel meant (and the turn's leaf, pagecurl.js, the same one)
 let warpId = 0;
 const warpMaps = new Map();                          // the maps' pictures, decoded: [url] -> Image
+const warpUrls = new Map();                          // cached dataURL per displacement profile
+function warpProfileKey(dir, dpr, S_, m) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < m.length; i++) {
+    const v = Math.round((.5 + dir * m[i] / dpr / S_) * 255);
+    h = Math.imul(h ^ (v & 255), 0x01000193) >>> 0;
+  }
+  return `${dir}|${m.length}|${h}`;
+}
 function bookWarp(l, r) {
   if (FACE) return;                                   // (the server's pictures of the pages: flat, alone)
   const k = window.BookAnim?.bendLook?.(), dpr = devicePixelRatio || 1;
@@ -183,14 +224,22 @@ function bookWarp(l, r) {
     const { S: S_, dev } = k[sideK], m = dev(dpr), N = m.length;
     const rr = Zoom.rect(row), sr = Zoom.rect(sheet);
     const spine = Math.round((dir > 0 ? sr.left : sr.right) * dpr) / dpr - rr.left;
-    const c = document.createElement('canvas'); c.width = N; c.height = 1;
-    const x = c.getContext('2d', { willReadFrequently: true }), im = x.createImageData(N, 1);
-    for (let i = 0; i < N; i++) {
-      const u = dir > 0 ? i : N - 1 - i;                    // (the map runs left to right across the strip)
-      im.data.set([Math.round((.5 + dir * m[u] / dpr / S_) * 255), 128, 128, 255], i * 4);
+    const pk = warpProfileKey(dir, dpr, S_, m);
+    let url = warpUrls.get(pk);
+    if (!url) {
+      const c = document.createElement('canvas'); c.width = N; c.height = 1;
+      const x = c.getContext('2d', { willReadFrequently: true }), im = x.createImageData(N, 1), d = im.data;
+      for (let i = 0; i < N; i++) {
+        const u = dir > 0 ? i : N - 1 - i;                    // (the map runs left to right across the strip)
+        const off = i * 4;
+        d[off] = Math.round((.5 + dir * m[u] / dpr / S_) * 255); d[off + 1] = 128; d[off + 2] = 128; d[off + 3] = 255;
+      }
+      x.putImageData(im, 0, 0);
+      url = c.toDataURL();
+      warpUrls.set(pk, url);
+      if (warpUrls.size > 40) warpUrls.delete(warpUrls.keys().next().value);
     }
-    x.putImageData(im, 0, 0);
-    const url = c.toDataURL(), W = N / dpr, x0 = dir > 0 ? spine : spine - W, H = rr.height;
+    const W = N / dpr, x0 = dir > 0 ? spine : spine - W, H = rr.height;
     if (!warpMaps.has(url)) {                               // (held, so that a filter finds it ready)
       const img = new Image(); img.src = url; img.decode?.().catch(() => {});
       warpMaps.set(url, img);
@@ -279,75 +328,83 @@ function edgeSvg(side, t, W, H) {
   // the spine as the book is opened, the upper ones more; its head and foot square, under the page.
   // Drawn further down too, the stack was a slanted block, askew in its case)
   const dy = 0, ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
-  const N = total(S.book), p = S.units[S.ui][0];
-  const pages = side === 'l' ? range(1, p - 1).reverse() : range(p + 1, N);   // nearest the page first
+  const N = total(S.book), p = S.units[S.ui][0], isL = side === 'l';
+  const count = isL ? Math.max(0, p - 1) : Math.max(0, N - p);
+  const firstP = isL ? p - 1 : p + 1, lastP = isL ? 1 : N;      // nearest the page first
   const dev = 1 / (window.devicePixelRatio || 1);
-  const perPage = (S.leafPx || 1) * (isNative() ? 1 : .5);      // px of stack a page (half a leaf; printed: a leaf) takes
+  const perPage = (S.leafPx || 1) * (isNative() && !isDeck() ? 1 : .5);      // px of stack a page (half a leaf; printed: a leaf) takes
   const g = Math.max(1, Math.round(dev / perPage));             // pages to a line
   const step = Math.max(1, Math.round(perPage * g / dev)) * dev; // a line's width: whole device pixels
   const G = (q) => Math.floor((q - 1) / g);
-  const runs = pages.length ? Math.abs(G(pages[pages.length - 1]) - G(pages[0])) + 1 : 0;
+  const runs = count ? Math.abs(G(lastP) - G(firstP)) + 1 : 0;
   const T = runs * step;                                        // the stack as drawn
-  const SW = Math.max(t, T) + 4 + W, SH = H + Math.max(t, T) * dy + 4;
-  svg.setAttribute('width', SW); svg.setAttribute('height', SH);
-  svg.style.left = side === 'l' ? `${t - Math.max(t, T) - 4}px` : `${-W}px`;
   const L = Math.max(t, T);
-  const X = (x) => (side === 'l' ? x + 4 : W + t - x + (L - t));  // page at x = L, outwards to 0
-  if (!pages.length) return svg;
+  const SW = L + 4 + W, SH = H + L * dy + 4;
+  svg.setAttribute('width', SW); svg.setAttribute('height', SH);
+  svg.style.left = isL ? `${t - L - 4}px` : `${-W}px`;
+  const X = (x) => (isL ? x + 4 : W + t - x + (L - t));         // page at x = L, outwards to 0
+  if (!count) return svg;
   const cols = S.leafCols;
+  // (the stack's paper as a whole: base from nearest 40 pages, mean from nearest 60)
+  let r40 = 0, g40 = 0, b40 = 0, n40 = 0, r60 = 0, g60 = 0, b60 = 0, n60 = 0;
+  if (cols) {
+    const lim = count < 60 ? count : 60;
+    for (let i = 0; i < lim; i++) {
+      const q = isL ? p - 1 - i : p + 1 + i;
+      const c = cols[q - 1]?.rgb;
+      if (!c) continue;
+      r60 += c[0]; g60 += c[1]; b60 += c[2]; n60++;
+      if (i < 40) { r40 += c[0]; g40 += c[1]; b40 += c[2]; n40++; }
+    }
+  }
+  const base0 = n40 ? r40 / n40 * .82 : 170, base1 = n40 ? g40 / n40 * .82 : 148, base2 = n40 ? b40 / n40 * .82 : 112;
+  const mean0 = n60 ? r60 / n60 : 204, mean1 = n60 ? g60 / n60 : 182, mean2 = n60 ? b60 / n60 : 140;
+  const parts = [];
   // beneath all of them, the block of paper: no line of the stack is quite straight (nor the page's
   // worn edge), and between them you see paper further down, not the table
   {
-    const near = pages.slice(0, 40).map((q) => cols?.[q - 1]?.rgb).filter(Boolean);
-    const base = near.length ? [0, 1, 2].map((i) => near.reduce((a, c) => a + c[i], 0) / near.length * .82) : [170, 148, 112];
-    const o = T, fill = `rgb(${base.map(Math.round).join(',')})`;
+    const o = T, fill = `rgb(${Math.round(base0)},${Math.round(base1)},${Math.round(base2)})`;
     // around the page: the stack's bevel; and under the page itself (.under: hidden under a leaf as
     // it rises, for the new page shows there)
-    const around = [[L, 0], [L - o + 1.2, o * dy + 1.5], [L - o + 1, H + o * dy - 2], [L - o * .7 + W * .04, H + o * dy * .96], [L + W * .5, H + o * dy * .5], [L + W, H], [L, H]];
-    const under = [[L, 0], [L + W, 0], [L + W, H], [L, H]];
-    for (const [pts, cls] of [[around, ''], [under, 'under']]) {
-      const pg = document.createElementNS(ns, 'polygon');
-      pg.setAttribute('points', pts.map(([x, y]) => `${X(x).toFixed(2)},${y.toFixed(2)}`).join(' '));
-      pg.setAttribute('fill', fill);
-      if (cls) pg.setAttribute('class', cls);
-      svg.append(pg);
-    }
+    const pt = (x, y) => `${X(x).toFixed(2)},${y.toFixed(2)}`;
+    const around = `${pt(L, 0)} ${pt(L - o + 1.2, o * dy + 1.5)} ${pt(L - o + 1, H + o * dy - 2)} ${pt(L - o * .7 + W * .04, H + o * dy * .96)} ${pt(L + W * .5, H + o * dy * .5)} ${pt(L + W, H)} ${pt(L, H)}`;
+    const under = `${pt(L, 0)} ${pt(L + W, 0)} ${pt(L + W, H)} ${pt(L, H)}`;
+    parts.push(`<polygon points="${around}" fill="${fill}"></polygon>`);
+    parts.push(`<polygon points="${under}" fill="${fill}" class="under"></polygon>`);
   }
-  const top = G(pages[0]);
-  // (the stack's paper as a whole: every edge mostly that, a little its own page's. Seen at a book's
-  // fore-edge the leaves are one tone with fine lines in it, not stripes of each page's colour)
-  const near = pages.slice(0, 60).map((q) => cols?.[q - 1]?.rgb).filter(Boolean);
-  const mean = near.length ? [0, 1, 2].map((i) => near.reduce((a, c) => a + c[i], 0) / near.length) : [204, 182, 140];
+  const top = G(firstP), seamDiv = 16 * g, sw = (step * 1.15).toFixed(3), denom = Math.max(1, runs);
+  const endPt = `${X(L + W).toFixed(2)},${H.toFixed(2)}`;
+  const h1 = (H / 6).toFixed(2), h2 = (H * 2 / 6).toFixed(2), h3 = (H * 3 / 6).toFixed(2), h4 = (H * 4 / 6).toFixed(2), h5 = (H * 5 / 6).toFixed(2);
   for (let k = runs - 1; k >= 0; k--) {                         // the deepest first, the top one last
-    const run = side === 'l' ? top - k : top + k;
+    const run = isL ? top - k : top + k;
     const pg = run * g + 1;                                     // the run's own page: its colour, its course
-    let rgb = [204, 182, 140], wear = .4;
-    if (cols && cols[pg - 1]) ({ rgb, wear } = cols[pg - 1]);
+    let r = 204, gr = 182, bl = 140, wear = .4;
+    const col = cols?.[pg - 1];
+    if (col) { r = col.rgb[0]; gr = col.rgb[1]; bl = col.rgb[2]; wear = col.wear; }
     let h = Parchment.hash(`edge${pg}`);
     const rnd = () => { h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0; return (h & 0xffff) / 0xffff - .5; };
     // (its tone: the stack's, a little its own; a shade lighter or darker; now and then the seam
     // between two sections; deeper down, nearer the board, in the stack's shade)
-    const seam = (Parchment.hash(`seam${Math.floor(pg / (16 * g)) }`) % 5 === 0) && pg % (16 * g) < g;
-    const kk = (1 + rnd() * .07) * (seam ? .84 : 1) * (1 - .14 * (k + .5) / Math.max(1, runs));
-    rgb = rgb.map((v, i) => (mean[i] * .72 + v * .28) * kk);
+    const seam = (pg % seamDiv < g) && (Parchment.hash(`seam${Math.floor(pg / seamDiv)}`) % 5 === 0);
+    const kk = (1 + rnd() * .07) * (seam ? .84 : 1) * (1 - .14 * (k + .5) / denom);
+    const rr = Math.round((mean0 * .72 + r * .28) * kk);
+    const gg = Math.round((mean1 * .72 + gr * .28) * kk);
+    const bb = Math.round((mean2 * .72 + bl * .28) * kk);
     const amp = .25 + 1.1 * wear, o = (k + .5) * step;
-    const pts = [];
     // its outer edge, top to bottom (a little in at the top: corners are rubbed round) ...
-    pts.push([L - o + amp, o * dy + amp * 2]);
-    for (let j = 1; j <= 5; j++) pts.push([L - o + rnd() * amp, (H * j) / 6 + o * dy]);
+    const p0 = `${X(L - o + amp).toFixed(2)},${(amp * 2).toFixed(2)}`;
+    const p1 = `${X(L - o + rnd() * amp).toFixed(2)},${h1}`;
+    const p2 = `${X(L - o + rnd() * amp).toFixed(2)},${h2}`;
+    const p3 = `${X(L - o + rnd() * amp).toFixed(2)},${h3}`;
+    const p4 = `${X(L - o + rnd() * amp).toFixed(2)},${h4}`;
+    const p5 = `${X(L - o + rnd() * amp).toFixed(2)},${h5}`;
     // ... round its bottom corner, and along the bottom into the spine
-    pts.push([L - o + amp * .8, H + o * dy - amp * .5]);
-    pts.push([L - o * .7 + W * .04, H + o * dy * .96 - 1 + rnd() * amp * .3]);
-    pts.push([L + W * .5, H + o * dy * .5 - 1 + rnd() * amp * .3]);
-    pts.push([L + W, H]);
-    const pl = document.createElementNS(ns, 'polyline');
-    pl.setAttribute('points', pts.map(([x, y]) => `${X(x).toFixed(2)},${y.toFixed(2)}`).join(' '));
-    pl.setAttribute('fill', 'none');
-    pl.setAttribute('stroke-linejoin', 'round');
-    pl.setAttribute('stroke', `rgb(${rgb.map(Math.round).join(',')})`);
-    pl.setAttribute('stroke-width', (step * 1.15).toFixed(3));
-    svg.append(pl);
+    const p6 = `${X(L - o + amp * .8).toFixed(2)},${(H - amp * .5).toFixed(2)}`;
+    const p7 = `${X(L - o * .7 + W * .04).toFixed(2)},${(H - 1 + rnd() * amp * .3).toFixed(2)}`;
+    const p8 = `${X(L + W * .5).toFixed(2)},${(H - 1 + rnd() * amp * .3).toFixed(2)}`;
+    parts.push(`<polyline points="${p0} ${p1} ${p2} ${p3} ${p4} ${p5} ${p6} ${p7} ${p8} ${endPt}" fill="none" stroke-linejoin="round" stroke="rgb(${rr},${gg},${bb})" stroke-width="${sw}"></polyline>`);
   }
+  svg.innerHTML = parts.join('');
   return svg;
 }
 // The next pages down, under the page itself: where its worn edge is chipped or rubbed round, you
@@ -393,7 +450,14 @@ function underPaint(el) {
     x.drawImage(Parchment.prepare(u.seed, u.a, u.spine), 0, 0, cw, ch);
     if (PAPER.complete && PAPER.naturalWidth > 0) {
       const ts = 320 * dpr, th = ts * PAPER.naturalHeight / PAPER.naturalWidth;
-      for (let ty = 0; ty < ch; ty += th) for (let tx = 0; tx < cw; tx += ts) x.drawImage(PAPER, tx, ty, ts, th);
+      const rx1 = cw - rim, ry1 = ch - rim;
+      for (let ty = 0; ty < ch; ty += th) {
+        const yIn = ty >= rim && ty + th <= ry1;
+        for (let tx = 0; tx < cw; tx += ts) {
+          if (yIn && tx >= rim && tx + ts <= rx1) continue;
+          x.drawImage(PAPER, tx, ty, ts, th);
+        }
+      }
     }
     // (its inner shade: inset 0 0 3px rgba(80,48,12,.5), as the sheet's)
     x.globalCompositeOperation = 'source-over';
@@ -414,25 +478,10 @@ function loadLeaves() {
   if (S.leafBook === id) return S.leafJob;
   S.leafBook = id; S.leafCols = S.leafHash = null;
   return (S.leafJob = (async () => {
-  const hs = await fetch(`api/leaves?book=${encodeURIComponent(id)}`).then((r) => r.json()).catch(() => null);
-  if (!hs || S.book.id !== id) return;
-  S.leafHash = hs;
-  S.leafCols = hs.map((h, i) => Parchment.edgeColor(leafSeed(i + 1)));   // page q's line: its leaf's edge
-  // (the sheets under the open ones painted one a task: all at once, a tenth of a second and more,
-  // they held up a book's animation)
-  const N = total(S.book), p = S.units[S.ui]?.[0], a = S.aspect;
-  for (const [q, spine] of [[p - 1, 'r'], [p - 2, 'r'], [p + 1, 'l'], [p + 2, 'l']]) {
-    if (!a || !(q >= 1 && q <= N)) continue;
-    const seed = leafSeed(spine === 'r' ? q - 1 : q);
-    Parchment.prepare(seed, a, spine); Parchment.maskPic(seed, a, spine);
-    await new Promise((r) => setTimeout(r, 18));
-    if (S.book.id !== id) return;
-  }
-  // the stacks now on screen, drawn again with them
-  for (const e of document.querySelectorAll('.row:not(.turning) > .edges')) {
-    const sh = e.parentElement.querySelector('.sheet');
-    if (sh) fillEdges(e, e.classList.contains('l') ? 'l' : 'r', parseFloat(e.style.width), sh.offsetWidth, sh.offsetHeight);
-  }
+    const hs = await fetch(`api/leaves?book=${encodeURIComponent(id)}`).then((r) => r.json()).catch(() => null);
+    if (!hs || S.book.id !== id) return;
+    S.leafHash = hs;
+    S.leafCols = hs.map((h, i) => Parchment.edgeColor(leafSeed(i + 1)));   // page q's line: its leaf's edge
   })());
 }
 // The open book's leaves: the translation of page p and the original of page p+1 are the two faces
@@ -454,35 +503,50 @@ const seedFor = (d, p, variant, book) => (book ? leafSeed(variant ? p : p - 1) :
 // what scrolls the pages: the window's main area in the book (both pages in one, so a leaf can turn
 // over the spine), else the original's pane (the translation's follows it)
 function scroller() { return isBook() ? $('main') : $('left'); }
-function isBook() { return modeNow() === 'layout' && layoutNow() === 'single'; }
+function isBook() { return modeNow() === 'layout' && layoutNow() === 'single' && !isDeck(); }
 // A book needing no translation (a Chinese one: serve.py, native.py) is read as printed, two of its
 // pages to a spread: its page p in the reader is that spread (printed pages 2p-2 and 2p-1, the first
 // page alone on the right, as a title page is), always shown as an open book
 const isNative = (b = S.book) => !!b?.native;
+// A deck (a PDF of slides, read as printed too: native.py marks it) is not a book: one slide to a page of the
+// reader, laid on the desk as a loose landscape sheet with the read ones in a pile beside it (deck.js), no spine
+// and no second page, no model of a book behind it
+const isDeck = (b = S.book) => !!b?.deck;
+// the decks seen, kept (ids): a deck's notes are numbered by its slides also when the book list has the other edition of it (features.js, notepaper.js)
+const DECKS = (() => { try { return new Set(JSON.parse(localStorage.getItem('deckIds') || '[]')); } catch { return new Set(); } })();
+window.isDeckBook = (id) => {
+  const b = S.books?.find((x) => x.id === id);
+  if (!b) return DECKS.has(id);
+  if (b.deck && !DECKS.has(id)) { DECKS.add(id); try { localStorage.setItem('deckIds', JSON.stringify([...DECKS])); } catch { /* (no storage: only this visit) */ } }
+  return !!b.deck;
+};
 function modeNow() { return isNative() ? 'layout' : PREFS.mode; }
 function layoutNow() { return isNative() ? 'single' : PREFS.layout; }
 const printedPages = (b) => (b.native ? b.real : total(b));            // (pages as printed)
-const printedFrom = (b, p) => (b?.native ? Math.max(1, 2 * p - 2) : p);  // (the first of those p shows)
+const printedFrom = (b, p) => (b?.native && !b.deck ? Math.max(1, 2 * p - 2) : p);  // (the first of those p shows)
 function pageLabel(b, p) {                                             // (p's printed numbers, as said)
-  if (!b?.native) return String(p);
+  if (!b?.native || b.deck) return String(p);
   return [2 * p - 2, 2 * p - 1].filter((q) => q >= 1 && q <= b.real).join('–');
 }
 // The stack of pages at either side, as thick as the paper really is: a leaf (two pages) of book
-// paper is about 0.1 mm; the page's size in mm (a PDF page in points; a fixed-layout EPUB page in CSS
-// px, at 96 per inch, or 192 for pages laid out at twice that) gives the screen's px per mm.
+// paper is about 0.1 mm, thinner in a long book (Paper.leaf, paper.js: the same caliper the open
+// book's model and the bookcase are made with); the page's size in mm (a PDF page in points; a
+// fixed-layout EPUB page in CSS px, at 96 per inch, or 192 for pages laid out at twice that) gives
+// the screen's px per mm.
 // Seen from above the open book, a stack shows OUT of its thickness outwards (and about half that
 // downwards, pageEdges).
-const LEAF_MM = 0.1, EDGE_OUT = .55;
+const EDGE_OUT = .55;
+const leafMm = () => Paper.leaf(printedPages(S.book));
 function pageMm(d) {
   let inch = d.kind === 'pdf' ? d.width / 72 : d.width / 96;
   if (d.kind !== 'pdf' && inch > 12) inch = d.width / 192;
   return inch * 25.4;
 }
 // how much of a page's width the whole book's thickness would show, all of it on one side
-const edgeShare = (d) => (printedPages(S.book) / 2) * LEAF_MM * EDGE_OUT / pageMm(d);
+const edgeShare = (d) => (printedPages(S.book) / 2) * leafMm() * EDGE_OUT / pageMm(d);
 function edgeWidths(d, W) {
-  const N = total(S.book), p = S.units[S.ui][0], k = isNative() ? 2 : 1;   // (printed pages to p)
-  const px = W / pageMm(d) * LEAF_MM * EDGE_OUT;          // one leaf, in px
+  const N = total(S.book), p = S.units[S.ui][0], k = isNative() && !isDeck() ? 2 : 1;   // (printed pages to p)
+  const px = W / pageMm(d) * leafMm() * EDGE_OUT;         // one leaf, in px
   S.leafPx = px;
   return [Math.max(1, (p - 1) * k / 2 * px), Math.max(1, (N - p) * k / 2 * px)];
 }
@@ -497,18 +561,21 @@ function onKey(e) {
   if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); if (window.BookAnim?.shelfOpen()) openCatalog(); else openDrawer('search'); return; }
   if (/^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // (the glass in hand is laid down before anything else: that key goes no further, the study stays)
+  if ((e.key === 'Escape' || e.key === '0') && window.Glass?.out() && window.Glass.key(e)) { e.preventDefault(); return; }
   if (window.BookAnim?.shelfKey(e)) { e.preventDefault(); return; }   // the bookcase looked at (book.js)
   if (window.Glass?.key(e)) { e.preventDefault(); return; }          // the reading glass (magnifier.js)
   if (e.key === 's' || e.key === 'S') { openShelfView(); return; }
   if (featureKey(e)) return;                       // search / notes / contents / bookmarks (features.js)
   if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
-  else if (e.key === 'Escape') { if (!closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
+  else if (e.key === 'Escape') { if (!window.Dict?.close() && !closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
   else if (e.key === '0') Zoom.reset(true);
   else if (e.key === 'd' || e.key === 'D') {
     const order = ['light', 'dim', 'invert'];
     PREFS.theme = order[(order.indexOf(PREFS.theme) + 1) % 3]; savePrefs(); applyChrome();
   } else if (e.key === 'f' || e.key === 'F') toggleFull();
+  else if ((e.key === 'z' || e.key === 'Z') && (isBook() || isDeck())) toggleFill();
   else if (e.key === '?') { $('helpPop').hidden = !$('helpPop').hidden; showBar(); }
 }
 
@@ -542,11 +609,12 @@ function setupAutoHide() {
 // the drawer shut and the popovers closed first. Where it cannot be had (no WebGL), the catalogue
 async function openShelfView() {
   await window.BookAnimReady;
-  if (FACE || window.BookAnim?.busy() || S.opening || document.querySelector('.row.turning')) return;
+  if (FACE || window.BookAnim?.busy() || S.opening || S.turn.state !== 'idle') return;
   closePops();
   if (window.BookAnim?.shelfOpen()) return;
   await Zoom.reset(true);
   await shutDrawer();
+  if (S.turn.state !== 'idle' || S.opening || window.BookAnim?.busy()) return;       // (a turn or a book taken up while the drawer was shutting)
   pin(null);
   if (!window.BookAnim || !(await BookAnim.openShelf())) { if (!window.BookAnim?.shelfOpen()) openCatalog(); }
 }
@@ -554,7 +622,7 @@ async function openShelfView() {
 window.takeBook = async (id) => {
   if (!S.books.find((b) => b.id === id) || S.books.find((b) => b.id === id).pages.length === 0) {
     try {
-      S.books = await (await fetch('data/books.json', { cache: 'no-store' })).json();
+      S.books = await (await fetch('data/books.json', { cache: 'no-cache' })).json();
     } catch (e) { return; }
   }
   if (!S.books.find((b) => b.id === id)) return;
@@ -564,7 +632,7 @@ window.takeBook = async (id) => {
 // a book looked at on the bookcase (book.js): the pictures of where it would open asked for ahead
 window.prefetchBook = async (id) => {
   const nb = S.books.find((b) => b.id === id);
-  if (!nb || !nb.pages.length || id === S.book?.id || !PREFS.bookAnim || FACE || !isBook() || S.opening) return;
+  if (!nb || nb.deck || !nb.pages.length || id === S.book?.id || !PREFS.bookAnim || FACE || !isBook() || S.opening) return;   // (a deck is no model: no pictures of its pages to ask for)
   const page = await savedPage(id), p0 = page && nb.pages.includes(page) ? page : nb.pages[0];
   for (const sd of ['recto', 'verso', 'rbase', 'vbase']) Faces.want(p0, sd, id);
 };
@@ -579,7 +647,7 @@ function onHash() {
 // Background translation keeps adding pages: refresh the page list now and then.
 async function pollBooks() {
   try {
-    const books = await (await fetch('data/books.json', { cache: 'no-store' })).json();
+    const books = await (await fetch('data/books.json', { cache: 'no-cache' })).json();
     const nb = books.find((b) => b.id === S.book.id);
     if (!nb || nb.pages.length === S.book.pages.length) return;
     const cur = S.units[S.ui];
@@ -606,9 +674,19 @@ function buildUnits() {
 }
 
 function unitIndexOf(p) {
-  let i = S.units.findIndex((u) => u.includes(p));
-  if (i < 0) i = S.units.findIndex((u) => Math.max(...u) >= p);   // not built yet: next page that is
-  return i < 0 ? S.units.length - 1 : i;
+  const us = S.units, n = us.length;
+  if (!n) return 0;
+  // Fast O(1) check for dense 1-based single-page units, then binary search over ascending units
+  if (p >= 1 && p <= n && us[p - 1].length === 1 && us[p - 1][0] === p) return p - 1;
+  let lo = 0, hi = n - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1, u = us[mid];
+    const uMin = u[0], uMax = u[u.length - 1];
+    if (p < uMin) { ans = mid; hi = mid - 1; }
+    else if (p > uMax) { lo = mid + 1; }
+    else { return u.includes(p) ? mid : mid; }
+  }
+  return ans < 0 ? n - 1 : ans;
 }
 
 // a book's name in Chinese (notes/titles.json, by its title without the edition's tag), in the
@@ -619,13 +697,25 @@ function titleZh(title) {
 }
 
 function fillPageSelect() {
-  const sel = $('page'), n = total(S.book);
-  sel.innerHTML = '';
-  S.units.forEach((u, i) => {
-    const real = u.filter((p) => p >= 1 && p <= n);
-    sel.add(new Option(isNative() ? `${pageLabel(S.book, u[0])} / ${S.book.real}`
-      : real.length > 1 ? `${real[0]}–${real[1]} / ${n}` : `${real[0]} / ${n}`, i));
-  });
+  const sel = $('page'), n = total(S.book), nat = isNative();
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < S.units.length; i++) {
+    const u = S.units[i];
+    let label;
+    if (nat) label = `${pageLabel(S.book, u[0])} / ${S.book.real}`;
+    else {
+      const a = u[0], b = u[u.length - 1];
+      if (u.length === 1) label = `${a} / ${n}`;
+      else {
+        const real = u.filter((p) => p >= 1 && p <= n);
+        label = real.length > 1 ? `${real[0]}–${real[1]} / ${n}` : `${real[0]} / ${n}`;
+      }
+    }
+    const opt = document.createElement('option');
+    opt.value = i; opt.textContent = label;
+    frag.appendChild(opt);
+  }
+  sel.replaceChildren(frag);
   updatePlate();
 }
 
@@ -649,6 +739,7 @@ document.addEventListener('titles', updatePlate);
 // one book opened at a time: another asked for while one is on its way waits for it (only the
 // latest), the one on its way hurried; one not yet begun to be put away gives place to it at once
 let opening = null, asked = null;
+const titleOfId = (id) => { const b = S.books.find((x) => x.id === id); return b ? titleBoth(b.title).zh.replace(/ · (PDF|EPUB)$/, '') || titleBoth(b.title).orig : ''; };
 function openBook(id, page, sid) {
   asked = { id, page, sid };
   if (opening) window.BookAnim?.rush(true);
@@ -658,23 +749,32 @@ function openBook(id, page, sid) {
       while (asked) {
         const q = asked; asked = null; window.BookAnim?.rush(false);
         if (q.id === S.book?.id && !q.page && !q.sid) continue;       // (open already)
+        // (a book in the cloud fetched first, the open one read meanwhile)
+        if (!FACE && !(await CloudBook.ready(q.id, titleOfId(q.id), () => !!asked && asked.id !== q.id))) {
+          if (S.book || asked) continue;
+        }
         S.opening = true;
-        try { await openNow(q.id, q.page, q.sid, () => !!asked && asked.id !== q.id); } finally { S.opening = false; }
+        const release = Sched.hold('open');
+        try { await openNow(q.id, q.page, q.sid, () => !!asked && asked.id !== q.id); } finally { S.opening = false; release(); }
       }
     } finally { opening = null; window.BookAnim?.rush(false); }
   })();
   return opening;
 }
 async function openNow(id, page, sid, stale) {
+  if (!S.books.find((b) => b.id === id)) return;   // not in the list (a note of the other edition, a stale #hash)
   // the book as a thing (book.js): the one open put away, this one taken up and opened at its bookmark
   await window.BookAnimReady;                       // (book.js, a module, comes after this script)
+  if (S.book?.id !== id && S.turn.state !== 'idle') turnAbort();     // (a turn in the air is put down: its leaf is the old book's)
   await Zoom.reset(true);
   const anim = !!window.BookAnim && PREFS.bookAnim && S.book?.id !== id;
   if (window.BookAnim?.busy()) BookAnim.skip();
   // (the drawer shut first: the book on the table is the one in the full window, its pictures had)
   if (anim && S.book) await shutDrawer();
   // (the bookcase looked at, and no book on a table to be put back: it goes first)
-  if (window.BookAnim?.shelfOpen() && !(anim && BookAnim.ok())) await BookAnim.closeShelfNow();
+  // (a slide deck's sheet on the desk there: put away as a book is, book.js leaveSheets)
+  const sheets = anim && !!BookAnim.fromSheets?.();
+  if (window.BookAnim?.shelfOpen() && !(anim && (BookAnim.ok() || sheets))) await BookAnim.closeShelfNow();
   if (!page) page = await savedPage(id);            // resume where reading stopped
   if (stale()) return;
   // (the desk's books: the one open now to lie on them, the new one taken from among them, if there)
@@ -683,25 +783,30 @@ async function openNow(id, page, sid, stale) {
   // the new book's pictures asked for now, while the one open is put away (the server's Chrome
   // takes them up one after another; the translation's again once it is fitted here)
   const nb = S.books.find((b) => b.id === id);
-  if (anim && isBook() && !FACE && nb && S.book && S.pane) {
+  if (anim && isBook() && !FACE && nb && !nb.deck && S.book && S.pane) {
     const p0 = page && nb.pages.includes(page) ? page : nb.pages[0];
     for (const sd of ['recto', 'verso', 'rbase', 'vbase']) Faces.want(p0, sd, id, true);   // (ahead of the pages read ahead)
   }
   // (put away first: it is still the book in S while it goes, its pictures waited for if need be;
   // back to its place on the bookcase, the new one taken from there)
-  const away = anim && S.book && BookAnim.ok() ? await BookAnim.close(id, plan, stale) : false;
+  const away = anim && S.book && (BookAnim.ok() || sheets) ? await BookAnim.close(id, plan, stale) : false;
   if (away === 'stale') { if (plan) Desk.revert(plan); return; }
   const prev = S.book;
+  if (prev && prev !== nb) Sched.drop(`book:${prev.id}`);           // (what was to be read ahead of it is not wanted now)
   S.book = nb;
+  window.isDeckBook(nb.id);                         // (a deck noted, for its notes' numbers)
   if (!FACE) Desk.take(id);                         // (read now: not lying there)
+  Desk.open ||= () => S.book?.id || null;
+  Desk.sync();                                      // (the open book is kept on this machine, with the desk's)
   // (reached for while its pages are set: after the heavy building of them, not in the middle of it)
   S.built = away === 'shelf' || away === 'pile' ? () => { S.built = null; BookAnim.reach(id, away); } : null;
   S.units = buildUnits();
   fillPageSelect();
-  if (anim && isBook() && !FACE) document.body.classList.add('bk-hide');   // (the new pages set while the table is empty)
-  // (not shown as a book: the new one's pages come in over the old ones, as a setting changes them)
+  const model = anim && (isBook() || isDeck()) && !FACE;
+  if (model) document.body.classList.add('bk-hide');   // (the new pages set while the table is empty)
+  // (not shown as a book or a deck: the new one's pages come in over the old ones, as a setting changes them)
   const set = () => openUnit(page ? unitIndexOf(page) : 0, sid);
-  if (prev && !(anim && isBook() && !FACE)) await steady(set); else await set();
+  if (prev && !model) await steady(set); else await set();
   S.built?.(); S.built = null;
   bookChanged();
   if (anim) await BookAnim.open(away);
@@ -715,10 +820,26 @@ function rebuild(pre) {                  // layout / pairing changed: regroup pa
     S.units = buildUnits();
     fillPageSelect();
     return openUnit(unitIndexOf(first), S.pinned);
-  });
+  }, 'layout');
 }
 
-function rerender(pre) { return steady(() => { pre?.(); return openUnit(S.ui, S.pinned, true); }); }
+function rerender(pre, kind) { return steady(() => { pre?.(); return openUnit(S.ui, S.pinned, true); }, kind); }
+// the book as large as it really is on the desk, or as large as the window lets it (deskplan.js):
+// moved there as the drawer moves it, the desk seen from nearer or further with it
+function resize_(pre) { return steady(() => { pre?.(); return openUnit(S.ui, S.pinned, true); }, 'drawer-open'); }
+function toggleFill() { PREFS.bookSize = PREFS.bookSize === 'fill' ? 'real' : 'fill'; savePrefs(); return resize_(applyChrome); }
+// where the open book lies and what lies beside it, for a page of this size
+function deskPlanFor(ref) {
+  const c = document.body.classList, w = pageMm(ref);
+  const kept = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch { return {}; } };
+  const watch = kept('studyWatch'), moved = kept('studyStars');
+  return window.DeskPlan.plan({
+    W: $('main').clientWidth, H: innerHeight, across: innerWidth,
+    top: c.contains('bar-pinned') || c.contains('drawer-open') ? $('bar').offsetHeight + 3 : 0,
+    page: { w, h: w * ref.height / ref.width, edge: edgeShare(ref), deep: isDeck() ? undefined : window.BookAnim?.deskDepth?.(S.book), deck: isDeck() }, fill: PREFS.bookSize === 'fill',
+    watch: { side: watch.side === 'right' ? 'right' : 'left', at: Array.isArray(watch.at) ? watch.at : null }, moved,
+  });
+}
 // The same pages set again (a setting changed), or the drawer come or gone: the browser holds the
 // picture of the window as it was (a view transition) while the new pages are laid out and drawn
 // beneath, and then passes from it to them: the pages themselves moved and scaled from where they
@@ -741,6 +862,8 @@ function nameBook(on) {
     const el = $(id);
     if (el) el.style.viewTransitionName = on && !el.hidden && isBook() ? n : '';
   }
+  const watch = document.querySelector('.watch-read');
+  if (watch) watch.style.viewTransitionName = on && !watch.hidden && (isBook() || isDeck()) ? 'vt-watch' : '';
 }
 // (for tests, tools/bookcheck: localStorage.bkProbe = '1'. As the drawer draws the book smaller or
 // larger, each part of it as it is before and after (where, its transition's name, a small picture of
@@ -750,7 +873,7 @@ function nameBook(on) {
 const VT_PROBE = (() => { try { return localStorage.getItem('bkProbe') === '1'; } catch { return false; } })();
 function bookParts() {
   if (!isBook()) return [];
-  const els = [...document.querySelectorAll('#pagebox > .row:not(.turning), #trans > .row:not(.turning)'), $('bookShadow'), $('bookCase'), $('bookMark')];
+  const els = [...document.querySelectorAll('#pagebox > .row:not(.turning), #trans > .row:not(.turning)'), $('bookShadow'), $('bookCase'), $('bookMark'), document.querySelector('.watch-read')];
   return els.filter((el) => el && !el.hidden && el.getClientRects().length).map((el) => {
     const r = el.getBoundingClientRect(), c = el.querySelector(':scope > canvas');
     let look = null;
@@ -760,7 +883,7 @@ function bookParts() {
       const d = x.getImageData(0, 0, 32, 32).data;
       look = Array.from({ length: 1024 }, (_, i) => Math.round((d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3 * d[i * 4 + 3] / 255));
     }
-    return { id: el.id || `${el.parentElement.id}-row`, name: el.style.viewTransitionName || getComputedStyle(el).viewTransitionName,
+    return { id: el.id || (el.matches('.watch-read') ? 'watch' : `${el.parentElement.id}-row`), name: el.style.viewTransitionName || getComputedStyle(el).viewTransitionName,
       r: [r.left, r.top, r.width, r.height].map((v) => +v.toFixed(2)), look };
   });
 }
@@ -791,17 +914,21 @@ async function steady(render, kind = 'steady') {
     await Promise.all([...main.querySelectorAll('#pagebox img, #trans img')].map((i) => i.decode().catch(() => {})));
   };
   if (!document.startViewTransition || FACE || matchMedia('(prefers-reduced-motion: reduce)').matches
-    || document.querySelector('.row.turning')) return shown();
+    || S.turn.state !== 'idle') return shown();
   vtNow?.skipTransition();
   document.documentElement.dataset.vt = kind;
   nameBook(true);
   const rec = VT_PROBE && /^drawer/.test(kind) ? { kind, t: Date.now() / 1000, before: bookParts() } : null;
   const vt = vtNow = document.startViewTransition(async () => {
     await Promise.race([shown(), new Promise((r) => setTimeout(r, 2500))]);
+    window.DeskWatch?.refresh?.();                     // (drawn where it lies now, for the new picture)
     nameBook(true);
     if (rec) rec.after = bookParts();
   });
   if (rec) vt.ready.then(() => { rec.anims = vtAnims(); (window.__vtLog ||= []).push(rec); }, () => {});
+  // (the desk behind: the camera moved as the book is, on the same clock)
+  const move = () => window.BookAnim?.deskMove?.(700, document.getAnimations().find((x) => x.effect?.pseudoElement === '::view-transition-group(vt-l)') || null);
+  vt.ready.then(move, () => window.BookAnim?.deskMove?.(0));
   try { await vt.updateCallbackDone; } catch (e) { /* (skipped: a newer one) */ }
   vt.finished.catch(() => {}).finally(() => {
     if (vtNow !== vt) return;
@@ -812,15 +939,83 @@ async function steady(render, kind = 'steady') {
 // the translator (serve.py -> model service) pauses while a page turns: the turn has the GPU
 function holdModel(s) { fetch('api/hold', { method: 'POST', body: JSON.stringify({ s }) }).catch(() => {}); }
 function step(d) { turnTo(S.ui + d); }
+// ---------------------------------------------------------------- the turn's lifecycle
+// One record, S.turn, and one way to change it, turnState(next): idle -> preparing -> flying -> landing -> idle.
+//   preparing  asked for: the pictures of the leaf's faces had, the new pages laid out, the leaf not yet moving
+//   flying     the leaf moving (the model's, book.js trueTurn; or the canvas curl, pagecurl.js, where there is no WebGL)
+//   landing    the leaf down and the turned rows gone; what is left is put in order (the pictures let go of, the frame drawn)
+// Each change is announced on window as 'turn:<state>' with a copy of the record (sched.js, book.js, magnifier.js and the tests listen; none polls);
+// the turn holds Sched's 'turn' from preparing to idle, and entering idle is the landing time Sched counts its 1.2 s from.
+// One watchdog for the whole of it, keyed by the turn's id: when it goes off it puts down its own turn's leaf and ends its own turn, never the
+// next one's (each turn used to guard itself with a timer left running after it landed, and that one folded up the leaf in the air a few turns later).
+// `.row.turning` stays a class for the CSS; the rows frozen for the turn are S.turn.pend.
+const TURN_WATCH = { preparing: 30000, flying: 8000, landing: 5000 };
+let turnId = 0, turnTimer = 0, turnRel = null, turnFins = [], turnWait = [];
+function turnState(next, patch) {
+  const t = S.turn;
+  Object.assign(t, patch);
+  t.state = next;
+  clearTimeout(turnTimer);
+  if (next === 'idle') { t.armed = false; t.pend.clear(); turnFins = []; }
+  else {
+    const id = t.id, slow = next === 'flying' ? (window.BookAnim?.leafSlow || 1) : 1;
+    turnTimer = setTimeout(() => turnWatchdog(id), (next === 'flying' && t.limit ? t.limit : TURN_WATCH[next]) * slow);
+    // (its hold lasts as long as the watchdogs do, the leaf's slowed one too: a hold run out before them let the background in over a turn)
+    turnRel ||= Sched.hold('turn', TURN_WATCH.preparing + TURN_WATCH.flying * (window.BookAnim?.leafSlow || 1) + TURN_WATCH.landing + 5000);
+  }
+  // (taken off before the event goes out, let go of after it: a listener that begins the next turn takes a hold of its own, which is not this one's to release)
+  const rel = next === 'idle' ? turnRel : null;
+  if (rel) turnRel = null;
+  const { pend, ...rec } = t;
+  window.dispatchEvent(new CustomEvent('turn:' + next, { detail: rec }));
+  if (next === 'landing' || next === 'idle') for (const w of turnWait.splice(0)) w();
+  rel?.();
+}
+// a turn begun (preparing); its id
+function turnBegin(info) { turnState('preparing', { ...info, id: ++turnId, armed: false, limit: 0, faces: null, gutter: null }); return S.turn.id; }
+// fin: what puts a leaf of this turn down at once (the watchdog calls them all)
+function turnArm(id, fin) { if (S.turn.id === id && fin) turnFins.push(fin); }
+// the leaf is moving (limit: how long it may take, ms, where it is not the model's turn, whose own is 8 s)
+function turnFly(id, limit) { if (S.turn.id === id && S.turn.state === 'preparing') turnState('flying', { limit: limit || 0 }); }
+// the leaf is down and its rows gone
+function turnLand(id) { if (S.turn.id === id && (S.turn.state === 'preparing' || S.turn.state === 'flying')) { S.turn.pend.clear(); turnState('landing'); } }
+function turnEnd(id) { if (S.turn.id === id && S.turn.state !== 'idle') { if (S.turn.state !== 'landing') turnLand(id); turnState('idle'); } }
+function turnWatchdog(id) {
+  if (S.turn.id !== id || S.turn.state === 'idle') return;
+  console.warn(`turn ${id}: ${S.turn.state} for too long, put down`);
+  for (const f of turnFins.splice(0)) { try { f(); } catch (e) { console.warn('turn fin', e); } }
+  for (const r of S.turn.pend) r.remove();
+  turnEnd(id);
+}
+// a turn in hand put down at once, whatever it waits on (another book to be taken up): as its watchdog would, without the warning
+function turnAbort() {
+  const id = S.turn.id;
+  if (S.turn.state === 'idle') return;
+  for (const f of turnFins.splice(0)) { try { f(); } catch (e) { console.warn('turn fin', e); } }
+  for (const r of S.turn.pend) r.remove();
+  turnEnd(id);
+}
+// a frozen row gone (list mode, the canvas curl): the turn has landed when the last is
+function rowGone(r, id) {
+  r.remove();
+  if (S.turn.id === id && S.turn.pend.delete(r) && !S.turn.pend.size) turnLand(id);
+}
+// resolves when the turn has landed (or been ended)
+const turnLanded = (id) => new Promise((res) => {
+  const check = () => (S.turn.id !== id || S.turn.state === 'landing' || S.turn.state === 'idle' ? res() : turnWait.push(check));
+  check();
+});
+
 // A turn, one leaf or several together (the page list): always played, and one at a time. The leaf
 // does not move till what it is drawn from is had (the pictures of its two faces, made by the
 // server's Chrome; the new pages decoded): meanwhile the page stays as it is. A turn asked for while
 // one is in hand, waiting or under way (a key pressed again, held down), or while the book is being
 // opened or shut, is not taken: the page stays where the turn in hand takes it.
 // (S.turnLog, for tests: each turn asked for, taken or not, and when it started and ended)
+const FACE_WAIT = 1500, FACE_WAIT_JUMP = 2500;
 async function turnTo(i) {
   const log = VT_PROBE ? (window.__turnLog ||= []) : null, t0 = Date.now() / 1000;
-  if (window.BookAnim?.busy() || S.opening || S.turnBusy || S.drawingBack || i === S.ui || i < 0 || i >= S.units.length) {
+  if (window.BookAnim?.busy() || S.opening || S.turn.state !== 'idle' || S.drawingBack || i === S.ui || i < 0 || i >= S.units.length) {
     log?.push({ ask: i, from: S.ui, t: t0, taken: false });
     $('page').value = S.ui;
     return;
@@ -843,16 +1038,26 @@ async function turnTo(i) {
   const e = log ? { ask: i, from, t: t0, taken: true, n: Math.abs(pt - pf), dir, book, edges0: stacks(), perPage: (S.leafPx || 0) / 2,
     pages: [rect('#pagebox > .row:not(.turning) .sheet.verso:not(.blank)'), rect('#trans > .row:not(.turning) .sheet.recto:not(.blank)')] } : null;
   if (e) log.push(e);
-  S.turnBusy = true;
+  const id = turnBegin({ dir, n: Math.abs(pt - pf) || 1, from, to: i });
+  let faces = null;                                // (the two pictures held for this turn: let go of by it, whatever became of the record)
+  const warmed = book && Math.abs(pt - pf) > 1 ? warmJump(i, bid).catch(() => {}) : null;
   if (log) domWatch();
   $('page').value = S.ui;                        // (the list says where the book is open: here, till it is turned)
   try {
     if (book && curls()) {
       const sf = dir > 0 ? 'recto' : 'verso', sb = dir > 0 ? 'verso' : 'recto';
-      const [a, b] = await Promise.all([Faces.need(pf, 60000, [sf], undefined, () => S.book.id === bid),
-        Faces.need(pt, 60000, [sb], undefined, () => S.book.id === bid)]);
+      // (the pictures are made by the server's Chrome, one at a time, and the GPU may be taken by another job: a page
+      // that stood still for ten seconds, a key pressed and nothing, was a reader's "stuck". Waited for FACE_WAIT, no
+      // longer: then the leaf turns whole about the spine (the flat turn, pagecurl.js book) and the pictures are had
+      // for the next)
+      // (a jump, asked for from the list or a search, is waited for longer: its page is seldom had, and the flat turn instead
+      // was the one seen most under a busy GPU; a key's turn keeps the short wait)
+      const wait = Math.abs(pt - pf) > 1 ? FACE_WAIT_JUMP : FACE_WAIT;
+      S.turn.deadline = performance.now() + wait;
+      const [a, b] = await Promise.all([Faces.need(pf, wait, [sf], undefined, () => S.book.id === bid),
+        Faces.need(pt, wait, [sb], undefined, () => S.book.id === bid)]);
       if (S.book.id !== bid || S.ui !== from) return;
-      S.turnFaces = { front: a[sf], back: b[sb] };
+      faces = S.turn.faces = { front: a[sf], back: b[sb] };
       Faces.hold(a[sf], b[sb]);
       if (e) e.ready = Date.now() / 1000;
     }
@@ -860,20 +1065,33 @@ async function turnTo(i) {
     // page it leaves bent as it lies now, the one it comes to as it will)
     if (book) {
       const bf = window.BookAnim?.bendLook?.(pf), bb = window.BookAnim?.bendLook?.(pt);
-      S.turnGutter = bf && bb ? { front: bf[dir > 0 ? 'r' : 'l'], back: bb[dir > 0 ? 'l' : 'r'] } : null;
+      S.turn.gutter = bf && bb ? { front: bf[dir > 0 ? 'r' : 'l'], back: bb[dir > 0 ? 'l' : 'r'] } : null;
     }
     // the translator pauses a moment (serve.py -> model service): the turn has the GPU to itself
     if (book) holdModel(1.5);
-    S.turnDir = dir; S.turnN = Math.abs(pt - pf) || 1;
+    // (the true book, book.js: the leaf is not in the model yet, the pages' own are seen for the turn)
+    // (the pictures late, with the model on the desk: no leaf at all, the book simply open at the new page. The flat leaf turned here
+    // instead let the page under it show through, two pages' lines one over the other for a second)
+    let leaf = true;
+    if (book && !(await window.BookAnim?.trueTurnOk?.(pt, Math.abs(pt - pf) || 1))) {
+      if (window.BookAnim?.trueAhead?.() && document.body.classList.contains('bk-true')) leaf = false;
+      else await window.BookAnim?.trueRelease?.();
+    }
     // (a page that never comes, its frame lost: the turn given up after a while, not held for ever)
-    await Promise.race([openUnit(i), new Promise((r) => setTimeout(r, 20000))]);
-    // (held till the leaf is down and its row gone)
-    const end = performance.now() + 20000;
-    while (document.querySelector('.row.turning') && performance.now() < end) await new Promise((r) => requestAnimationFrame(r));
+    await warmed;
+    // (the book put away or another page asked for while it all was waited for — a hit of the search, the contents list, another book: this turn is not played,
+    // least of all on the pages of the book that came instead)
+    if (S.book.id !== bid || S.ui !== from || S.opening || S.turn.id !== id) return;
+    S.turn.armed = leaf;
+    await Promise.race([openUnit(i, undefined, false, id), new Promise((r) => setTimeout(r, 20000))]);
+    // (held till the leaf is down and its rows gone; no row frozen — a list, no motion wanted — nothing to wait for)
+    if (!S.turn.pend.size) turnLand(id);
+    else { await turnLanded(id); await new Promise((r) => requestAnimationFrame(r)); }
   } finally {
-    if (S.turnFaces) { Faces.release(S.turnFaces.front, S.turnFaces.back); S.turnFaces = null; }
-    S.turnGutter = null;
-    S.turnBusy = false;
+    if (faces) Faces.release(faces.front, faces.back);
+    if (S.turn.id === id) { S.turn.faces = null; S.turn.gutter = null; }
+    if (!window.BookAnim?.leafBusy?.()) document.body.classList.remove('bk-leaf');
+    turnEnd(id);
     if (view && S.book.id === bid && !Zoom.zoomed()) Zoom.restore(view, S.ui > from);
     if (e) { e.end = Date.now() / 1000; e.to = S.ui; e.edges1 = stacks(); }
   }
@@ -889,7 +1107,7 @@ function domWatch() {
         e: [...r.querySelectorAll(':scope > .edges')].map((e) => `${e.className}|${e.style.width}|${e.style.clipPath}|${e.style.visibility}`).join(';') })),
       panes: [...document.querySelectorAll('.pane')].map((p) => p.className).join(',') });
   };
-  const loop = () => { snap(); if (S.turnBusy || document.querySelector('.row.turning')) requestAnimationFrame(loop); else snap(); };
+  const loop = () => { snap(); if (S.turn.state !== 'idle') requestAnimationFrame(loop); else snap(); };
   requestAnimationFrame(loop);
 }
 // a turn is the WebGL curl, from the pictures of the leaf's faces (else the leaf turns flat, CSS)
@@ -901,18 +1119,46 @@ const curls = () => !!window.WebGLRenderingContext && !matchMedia('(prefers-redu
 // pages are ready, the old sheets turn over around the spine (left edge forwards, right edge
 // backwards), darkening as they rise, showing the blank back of the leaf past 90°.
 const UNTURN = new Set();                      // finish() of pages being laid back (turning backwards)
+// pagecurl.js, the curl on a canvas: the plain reader's page turn, and the book's when the model's leaf is not played (trueTurn off, a card that
+// cannot, a page whose pictures are not there). Not loaded unless a turn asks for it: the first of them waits for the file, once
+let curlLoad = null, curlPlanned = false;
+const curlLoaded = () => typeof PageCurl !== 'undefined';
+const curlNeeded = () => !isDeck() && (!isBook() || !window.BookAnim?.trueAhead?.());   // (a deck's sheets slide: deck.js)
+function loadCurl() {
+  if (curlLoaded()) return Promise.resolve();
+  return (curlLoad ||= new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = 'pagecurl.js?v=1797953876';
+    el.onload = () => res();
+    el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
+    document.head.append(el);
+  }));
+}
+// f when pagecurl.js is there (at once if it is). Not played if the turn is over by then (its watchdog) or the file is lost: the pages just change
+function curlThen(rows, f) {
+  if (curlLoaded()) return f();
+  const id = S.turn.id;
+  loadCurl().then(() => { if (S.turn.id === id && S.turn.state !== 'idle') f(); }, () => { for (const r of rows) rowGone(r, id); });
+}
 function freezeForTurn(dir, newScroll) {
   for (const f of UNTURN) f();                 // a page still coming back is put down at once
   UNTURN.clear();
   if (!dir || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (const el of document.querySelectorAll('.row.turning')) el.remove();
+    const waited = S.turn.pend.size > 0;
+    S.turn.pend.clear();
+    // (rows a turn waited on, gone with a layout made anew over it: it has nothing left to wait for. Taken for landed at once, not left to its watchdog)
+    if (waited && S.turn.state !== 'idle') {
+      for (const f of turnFins.splice(0)) { try { f(); } catch (e) { console.warn('turn fin', e); } }
+      turnLand(S.turn.id);
+    }
     return [];
   }
   // turning again quickly: a leaf already curling finishes its curl on top; a page held for a
   // turn that has not started is still the one you see, and turns once the newest page is ready
   // (the pages in between were never shown: they are dropped)
   const held = [...document.querySelectorAll('.row.turning:not(.curling)')];
-  if (held.length) return held;
+  if (held.length) { for (const r of held) S.turn.pend.add(r); return held; }
   const out = [];
   for (const box of [$('pagebox'), $('trans')]) {
     const pane = box.parentElement, br = Zoom.rect(box);
@@ -923,6 +1169,7 @@ function freezeForTurn(dir, newScroll) {
         left: `${rr.left - br.left}px`, top: `${rr.top - br.top - (isBook() ? $('main') : pane).scrollTop + newScroll}px` });
       r.classList.add('turning');            // (.turning: its own GPU layers, see style.css)
       out.push(r);
+      S.turn.pend.add(r);
     }
   }
   return out;
@@ -944,23 +1191,30 @@ function playTurn(rows, dir, n = 1) {
   const token = S.token;                       // turned again meanwhile: that turn plays these rows
   const go = () => requestAnimationFrame(() => requestAnimationFrame(() => { if (token === S.token) startTurn(rows, dir, n); }));
   // (waited for as long as they take: the turn is not played over a page not drawn yet)
-  Promise.race([Promise.all(ready), new Promise((res) => setTimeout(res, 15000))]).then(go);
+  Promise.race([Promise.all(ready), new Promise((res) => setTimeout(res, 4000))]).then(go);   // (a frame that is never drawn: not waited for for ever)
 }
 function startTurn(rows, dir, n = 1) {
+  if (isDeck()) { window.Deck.turn(rows, dir); return; }
   if (!isBook() || !rows.some((r) => r.parentElement?.id === 'trans')) showEdges();
   for (const r of document.querySelectorAll('.row.curling:not(.beneath)')) r.style.zIndex = 22;   // older leaves stay on top
   if (isBook() && bookTurn(rows, dir, n)) return;
+  curlThen(rows, () => curlRows(rows, dir));
+}
+// the plain reader's pages, curled off (pagecurl.js)
+function curlRows(rows, dir) {
   if (dir < 0) return layBack(rows);
+  const id = S.turn.id;
   for (const r of rows) {
-    if (!r.isConnected || r.classList.contains('curling')) continue;
+    if (!r.isConnected) { rowGone(r, id); continue; }
+    if (r.classList.contains('curling')) continue;
     r.classList.add('curling');
     // a spread turns its outer leaf over the spine; a single page curls off the same way (pagecurl.js)
     const sheets = [...r.querySelectorAll('.sheet:not(.blank)')];
     const leaf = sheets.length > 1 ? sheets[dir > 0 ? sheets.length - 1 : 0] : sheets[0];
-    if (!leaf) { r.remove(); continue; }
-    PageCurl.turn(r, leaf, dir, () => r.remove());
-    setTimeout(() => r.remove(), 3000);
+    if (!leaf) { rowGone(r, id); continue; }
+    turnArm(id, PageCurl.turn(r, leaf, dir, () => rowGone(r, id)));
   }
+  turnFly(id, 3000);
 }
 // the new pages' stacks, held back while old pages lay over them (openUnit), drawn
 function showEdges() { for (const e of document.querySelectorAll('.edges.wait')) e.classList.remove('wait'); }
@@ -976,64 +1230,88 @@ function bookTurn(rows, dir, n = 1) {
   const back = fresh(dir > 0 ? 'pagebox' : 'trans')?.querySelector('.sheet:not(.blank)');
   if (!leaf || !back || rows.some((r) => !r.isConnected || r.classList.contains('curling'))) { showEdges(); return false; }
   for (const r of rows) r.classList.add('curling');
-  coverRow?.classList.add('beneath');          // the page the leaf comes down on: under the leaf's back
-  // the stacks stay as they are while the leaf is in the air, and change for the new ones as it
-  // lies down, in the same frame as the old pages go: drawn on whole pixels by fixed runs of
-  // pages, they are the same but where a run filled or emptied. (Faded one into the other, the
-  // two copies, each half there, let the table show through: the stack dimmed every turn.)
-  const pane = $(dir > 0 ? 'left' : 'right');  // the back crosses the spine: its side above the other
-  pane.classList.add('lifted');
-  // (the pictures the turn waited for, turnTo; else what there is)
-  const faces = { front: S.turnFaces?.front || Faces.get(leaf.dataset.p, dir > 0 ? 'recto' : 'verso'),
-    back: S.turnFaces?.back || Faces.get(back.dataset.p, dir > 0 ? 'verso' : 'recto') };
-  // several leaves turned together (the page list): they lift off the stack on the side they leave
-  // as one, so that side's stack is the new one as soon as they are off it (their own edges are in
-  // the air with them); they come down on the other as they land. Each its own paper and edge
-  // (parchment.js, from its seed); the first leaf's front and the last's back are the pages.
-  const pf = +leaf.dataset.p, pt = +back.dataset.p;
-  const q = (k) => (dir > 0 ? pf + k : pf - 1 - k);       // the k-th leaf from the top of those turning
-  // (tau: what a turn takes from one stack to the other, as the stacks are drawn, edgeSvg: half a
-  // leaf's width of edge, which shows EDGE_OUT of its thickness)
-  // The stacks beside the pages follow the leaves: the side they leave narrows as they lift off it
-  // (their edges were its innermost lines), as far as they are off; the side they come to widens as
-  // they come down onto it and close up (their spacing gone), as far as they are down. Between, each
-  // side is as thick as what lies on it. Drawn as the wider of its two stacks, old and new, cut to
-  // the width it has now (one over the other: the old row's above the new one's)
+  // the stacks beside the pages: the old ones (under the leaves, held in the rows turning) and the new ones (the rows laid out for the page it
+  // comes to); each side's, as the leaves leave it and come to it, below
   const stackOf = (row) => row?.querySelector(':scope > .edges');
   const offS = { old: stackOf(leafRow), neu: stackOf(fresh(dir > 0 ? 'trans' : 'pagebox')) };
   const onS = { old: stackOf(coverRow), neu: stackOf(fresh(dir > 0 ? 'pagebox' : 'trans')) };
   const wOf = (el) => +(el?.style.width.replace('px', '') || 0);
-  const cut = (el, w) => {                        // (the stack el shown w wide from its page outwards)
-    if (!el) return;
-    const k = wOf(el) - w, side = el.classList.contains('l') ? 'l' : 'r';
-    // (the stack itself only, from the page's edge out: what it draws under the page stays as it is,
-    // under it; cut wider, it came over the page a frame as the leaves landed)
-    el.style.clipPath = k <= .01 ? '' : side === 'l' ? `inset(-40px 0 -40px ${k.toFixed(2)}px)` : `inset(-40px ${k.toFixed(2)}px -40px 0)`;
+  // (the true book, book.js: the leaf turns in the model itself, simulated, not on a canvas of its own; a jump's leaves, some of them, one after
+  // another. For tests, the stacks' widths as the model shows them: the side the leaves left new from the start, the side they come to old till they land)
+  const id = S.turn.id;
+  if (window.BookAnim?.trueTurn) {
+    const slog = VT_PROBE && n > 1 ? (window.__stripLog ||= []) : null;
+    const fin = window.BookAnim.trueTurn(dir, () => {
+      UNTURN.delete(fin);
+      showEdges();
+      for (const r of rows) r.remove();
+      document.dispatchEvent(new Event('deskchange'));
+      turnLand(id);                                // (the model reports its landing here; the lifecycle is ours)
+    }, n, slog ? (ct, landed, drawn) => slog.push({ t: Date.now() / 1000, ct: +ct.toFixed(4), off: drawn ? drawn.off : wOf(offS.neu), on: drawn ? drawn.on : wOf(landed ? onS.neu : onS.old), n, drawn: !!drawn }) : null,
+    () => turnFly(id));
+    if (fin) { UNTURN.add(fin); turnArm(id, fin); return true; }
+  }
+  // (the leaf on the curl's canvas: pagecurl.js, loaded if it is not yet)
+  const curlBook = () => {
+    coverRow?.classList.add('beneath');          // the page the leaf comes down on: under the leaf's back
+    // the stacks stay as they are while the leaf is in the air, and change for the new ones as it
+    // lies down, in the same frame as the old pages go: drawn on whole pixels by fixed runs of
+    // pages, they are the same but where a run filled or emptied. (Faded one into the other, the
+    // two copies, each half there, let the table show through: the stack dimmed every turn.)
+    const pane = $(dir > 0 ? 'left' : 'right');  // the back crosses the spine: its side above the other
+    pane.classList.add('lifted');
+    // (the pictures the turn waited for, turnTo; else what there is)
+    const faces = { front: S.turn.faces?.front || Faces.get(leaf.dataset.p, dir > 0 ? 'recto' : 'verso'),
+      back: S.turn.faces?.back || Faces.get(back.dataset.p, dir > 0 ? 'verso' : 'recto') };
+    // several leaves turned together (the page list): they lift off the stack on the side they leave
+    // as one, so that side's stack is the new one as soon as they are off it (their own edges are in
+    // the air with them); they come down on the other as they land. Each its own paper and edge
+    // (parchment.js, from its seed); the first leaf's front and the last's back are the pages.
+    const pf = +leaf.dataset.p, pt = +back.dataset.p;
+    const q = (k) => (dir > 0 ? pf + k : pf - 1 - k);       // the k-th leaf from the top of those turning
+    // (tau: what a turn takes from one stack to the other, as the stacks are drawn, edgeSvg: half a
+    // leaf's width of edge, which shows EDGE_OUT of its thickness)
+    // The stacks beside the pages follow the leaves: the side they leave narrows as they lift off it
+    // (their edges were its innermost lines), as far as they are off; the side they come to widens as
+    // they come down onto it and close up (their spacing gone), as far as they are down. Between, each
+    // side is as thick as what lies on it. Drawn as the wider of its two stacks, old and new, cut to
+    // the width it has now (one over the other: the old row's above the new one's)
+    const cut = (el, w) => {                        // (the stack el shown w wide from its page outwards)
+      if (!el) return;
+      const k = wOf(el) - w, side = el.classList.contains('l') ? 'l' : 'r';
+      // (the stack itself only, from the page's edge out: what it draws under the page stays as it is,
+      // under it; cut wider, it came over the page a frame as the leaves landed)
+      el.style.clipPath = k <= .01 ? '' : side === 'l' ? `inset(-40px 0 -40px ${k.toFixed(2)}px)` : `inset(-40px ${k.toFixed(2)}px -40px 0)`;
+    };
+    const slog = VT_PROBE && n > 1 ? (window.__stripLog ||= []) : null;
+    const opts = { n, tau: (S.leafPx || 0) / 2 / EDGE_OUT, gutter: S.turn.gutter,
+      tone: (k) => ({ paper: Parchment.paper(leafSeed(q(k))), edge: Parchment.edgeColor(leafSeed(q(k))).rgb }),
+      frame: n > 1 ? (t, off, on) => {
+        // the side left: the old stack, over the new one, cut from its width to the new one's
+        offS.neu?.classList.remove('wait');
+        const wo = wOf(offS.old) + (wOf(offS.neu) - wOf(offS.old)) * off;
+        cut(offS.old, Math.max(wo, wOf(offS.neu)));
+        // the side come to: the new stack, under the old one, shown out as far as it is down
+        if (on > 0) onS.neu?.classList.remove('wait');
+        const wn = wOf(onS.old) + (wOf(onS.neu) - wOf(onS.old)) * on;
+        cut(onS.neu, on > 0 ? wn : 0);
+        slog?.push({ t: Date.now() / 1000, ct: +t.toFixed(4), off: +wo.toFixed(2), on: +wn.toFixed(2), n });
+      } : null };
+    holdModel(1.5 + n * .02);                    // from now as long as the leaf moves, and its landing
+    const finish = PageCurl.book(leaf, back, dir, () => {
+      UNTURN.delete(finish);
+      if (n > 1) for (const el of [offS.neu, onS.neu]) if (el) el.style.clipPath = '';
+      showEdges();
+      pane.classList.remove('lifted');
+      for (const r of rows) r.remove();
+      document.dispatchEvent(new Event('deskchange'));   // (the light on the pages as they now lie: book.js)
+      turnLand(id);
+    }, faces, opts);
+    UNTURN.add(finish);
+    turnArm(id, finish);
+    turnFly(id, PageCurl.duration(n) + 3000);
   };
-  const slog = VT_PROBE && n > 1 ? (window.__stripLog ||= []) : null;
-  const opts = { n, tau: (S.leafPx || 0) / 2 / EDGE_OUT, gutter: S.turnGutter,
-    tone: (k) => ({ paper: Parchment.paper(leafSeed(q(k))), edge: Parchment.edgeColor(leafSeed(q(k))).rgb }),
-    frame: n > 1 ? (t, off, on) => {
-      // the side left: the old stack, over the new one, cut from its width to the new one's
-      offS.neu?.classList.remove('wait');
-      const wo = wOf(offS.old) + (wOf(offS.neu) - wOf(offS.old)) * off;
-      cut(offS.old, Math.max(wo, wOf(offS.neu)));
-      // the side come to: the new stack, under the old one, shown out as far as it is down
-      if (on > 0) onS.neu?.classList.remove('wait');
-      const wn = wOf(onS.old) + (wOf(onS.neu) - wOf(onS.old)) * on;
-      cut(onS.neu, on > 0 ? wn : 0);
-      slog?.push({ t: Date.now() / 1000, ct: +t.toFixed(4), off: +wo.toFixed(2), on: +wn.toFixed(2), n });
-    } : null };
-  holdModel(1.5 + n * .02);                    // from now as long as the leaf moves, and its landing
-  const finish = PageCurl.book(leaf, back, dir, () => {
-    UNTURN.delete(finish);
-    if (n > 1) for (const el of [offS.neu, onS.neu]) if (el) el.style.clipPath = '';
-    showEdges();
-    pane.classList.remove('lifted');
-    for (const r of rows) r.remove();
-  }, faces, opts);
-  UNTURN.add(finish);
-  setTimeout(finish, PageCurl.duration(n) + 3000);
+  curlThen(rows, curlBook);
   return true;
 }
 
@@ -1041,18 +1319,21 @@ function bookTurn(rows, dir, n = 1) {
 // the one you were reading (the forward turn of that page, played backwards). The old page waits
 // beneath it until it is covered.
 function layBack(rows) {
+  const id = S.turn.id;
   for (const old of rows) {
-    if (!old.isConnected || old.classList.contains('curling')) continue;
+    if (!old.isConnected) { rowGone(old, id); continue; }
+    if (old.classList.contains('curling')) continue;
     const box = old.parentElement;
     const now = [...box.children].find((c) => c.classList.contains('row') && !c.classList.contains('turning'));
     const sheets = now ? [...now.querySelectorAll('.sheet:not(.blank)')] : [];
     const leaf = sheets[sheets.length - 1];
-    if (!leaf) { old.remove(); continue; }
+    if (!leaf) { rowGone(old, id); continue; }
     old.classList.add('curling', 'beneath');
-    const finish = PageCurl.turn(now, leaf, 1, () => { UNTURN.delete(finish); old.remove(); }, true);
+    const finish = PageCurl.turn(now, leaf, 1, () => { UNTURN.delete(finish); rowGone(old, id); }, true);
     UNTURN.add(finish);
-    setTimeout(finish, 3000);
+    turnArm(id, finish);
   }
+  turnFly(id, 3000);
 }
 
 // ---------------------------------------------------------------- render a unit
@@ -1088,55 +1369,86 @@ async function fetchPage(p) {
 // When the browser is idle after a turn: the next unit's page data, its image (decoded), an EPUB
 // page loaded and laid out in its frames (off screen), and its parchment, painted.
 // Turning then waits for none of it.
-// work put off while a page turns (idle moments come between its frames too, and a task there
-// made a frame late)
-function afterTurn(f) {
-  const go = () => (document.querySelector('.row.turning') ? setTimeout(go, 200) : f());
-  setTimeout(go, 50);
+// (the work that holds the main thread a few tens of ms at a time — a sheet's parchment painted, an outline cut, a page's frames laid out, a picture
+// put on the card — is put off till the desk is quiet, Sched.later (sched.js): done at once it fell in the frames of a turn, of the landing and of the half
+// second after it, frames of 70-100 ms where the page settles. A reader's next turn does not wait for it: it takes what is there, the rest at its own start)
+// What a page's coming up costs the thread, in pieces: its parchments, its worn outlines and those of the
+// pages under it (the book's thick stack, as openUnit lays them). The read-ahead does them one an idle
+// moment; a jump, which has not had that, ahead of its leaf (turnTo)
+function unitJobs(i, d, p) {
+  if (isDeck()) return [];                  // (a slide has nothing grown or cut for it)
+  const aspect = d.height / d.width, bk = isBook() && S.units[i].length === 1, jobs = [];
+  jobs.push(() => Parchment.prepare(seedFor(d, p, 0, bk), aspect, bk ? 'r' : null));
+  if (modeNow() === 'layout') jobs.push(() => Parchment.prepare(seedFor(d, p, 1, bk), aspect, bk ? 'l' : null));
+  // the book's worn outlines: this page's two sheets and the two pages under each (a PNG
+  // each, encoded: 30 ms and more, and the turn to it waited)
+  if (bk && S.leafHash) {
+    const outl = [[leafSeed(p - 1), 'r'], [leafSeed(p), 'l']];
+    for (const q of [p - 2, p - 1]) if (q >= 1) outl.push([leafSeed(q - 1), 'r', 1]);
+    for (const q of [p + 1, p + 2]) if (q <= total(S.book)) outl.push([leafSeed(q), 'l', 1]);
+    for (const [seed, spine, under] of outl) {
+      jobs.push(() => Parchment.mask(seed, aspect, spine));
+      if (under) {
+        jobs.push(() => Parchment.prepare(seed, S.aspect || aspect, spine));
+        // (and the outline as a canvas, for the sheets under the pages: the turn to this page laid them out in its own task, 3-4 ms each, a
+        // cache the read-ahead had never filled)
+        jobs.push(() => Parchment.maskPic(seed, S.aspect || aspect, spine));
+      }
+    }
+  }
+  return jobs;
+}
+// ... for a jump (the pages between are not read ahead): its destination's pieces one a task, while the
+// pictures of the leaves are had and the riffle drawn, not the whole in one when the book is opened there
+function hasPage(bk, p) {
+  if (!bk?.pages) return false;
+  if (bk._pageLen !== bk.pages.length) {
+    bk._pageSet = new Set(bk.pages);
+    bk._pageLen = bk.pages.length;
+  }
+  return bk._pageSet.has(p);
+}
+async function warmJump(i, bid) {
+  const unit = S.units[i], p = unit[0];
+  if (!isBook() || unit.length !== 1 || !hasPage(S.book, p)) return;
+  const d = await fetchPage(p).catch(() => null);
+  if (!d || S.book.id !== bid) return;
+  await loadLeaves();
+  for (const f of unitJobs(i, d, p)) {
+    if (S.book.id !== bid || S.ui === i) return;
+    f();
+    await new Promise((r) => setTimeout(r));
+  }
 }
 function prefetchNext(dir) {
-  const i = S.ui + (dir < 0 ? -1 : 1), book = S.book.id, avail = new Set(S.book.pages);
+  const i = S.ui + (dir < 0 ? -1 : 1), book = S.book.id;
   if (i < 0 || i >= S.units.length) return;
   S.prefetched = S.prefetched || new Map();
   if (S.prefetched.size > 8) S.prefetched.clear();
-  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
-  afterTurn(() => idle(() => {
-    if (S.book.id !== book) return;
+  const group = `book:${book}`;
+  Sched.soon(() => {
+    if (S.book.id !== book || !S.units[i]) return;       // (another book since, or the pages grouped otherwise: a unit that is not there)
     for (const p of S.units[i]) {
       const key = `${book}/${p}`;
-      if (!avail.has(p) || S.prefetched.has(key)) continue;
+      if (!hasPage(S.book, p) || S.prefetched.has(key)) continue;
       const job = fetch(`data/${book}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' })
         .then((r) => (r.ok ? r.json() : null)).catch(() => null);
       S.prefetched.set(key, job);
       job.then((d) => {
-        if (!d) return;
-        idle(() => {
-          const aspect = d.height / d.width;
-          const bk = isBook() && S.units[i].length === 1;
-          Parchment.prepare(seedFor(d, p, 0, bk), aspect, bk ? 'r' : null);
-          if (modeNow() === 'layout') Parchment.prepare(seedFor(d, p, 1, bk), aspect, bk ? 'l' : null);
-        });
-        // the book's worn outlines: this page's two sheets and the two pages under each (a PNG
-        // each, encoded: 30 ms and more, and the turn to it waited)
-        if (isBook() && S.units[i].length === 1 && S.leafHash) {
-          const aspect = d.height / d.width;
-          const outl = [[leafSeed(p - 1), 'r'], [leafSeed(p), 'l']];
-          for (const q of [p - 2, p - 1]) if (q >= 1) outl.push([leafSeed(q - 1), 'r', 1]);
-          for (const q of [p + 1, p + 2]) if (q <= total(S.book)) outl.push([leafSeed(q), 'l', 1]);
-          for (const [seed, spine, under] of outl) idle(() => {
-            if (S.book.id !== book) return;
-            Parchment.mask(seed, aspect, spine);
-            if (under) Parchment.prepare(seed, aspect, spine);
-          });
-        }
-        if (d.kind === 'pdf') for (const [q, bg] of d.native ? d.spread.filter(Boolean).map((q) => [q, false])
-          : (modeNow() === 'layout' ? [false, true] : [false]).map((bg) => [p, bg])) {
-          const im = new Image(); im.src = pageSrc(d, q, bg); im.decode?.().catch(() => {});
-        }
-        if (d.xhtml) { preloadFrame(d, false); if (modeNow() === 'layout') preloadFrame(d, true); }
+        if (!d || S.book.id !== book || !S.units[i]) return;
+        // (one job each: a parchment, an outline, the picture to decode; the desk quiet for each)
+        unitJobs(i, d, p).forEach((f, n) => Sched.later(() => { if (S.book.id === book) f(); }, { key: `unit:${book}:${p}:${n}`, prio: 2, group }));
+        Sched.later(() => {
+          if (S.book.id !== book) return;
+          if (d.kind === 'pdf') for (const [q, bg] of d.native ? d.spread.filter(Boolean).map((q) => [q, false])
+            : (modeNow() === 'layout' ? [false, true] : [false]).map((bg) => [p, bg])) {
+            const im = new Image(); im.src = pageSrc(d, q, bg); im.decode?.().catch(() => {});
+          }
+          if (d.xhtml) { preloadFrame(d, false); if (modeNow() === 'layout') preloadFrame(d, true); }
+        }, { key: `pics:${book}:${p}`, prio: 2, group });
       });
     }
-  }));
+  }, { key: `prefetch:${book}:${i}`, group });
 }
 
 // ---------------------------------------------------------------- the faces of the leaves
@@ -1147,7 +1459,7 @@ function prefetchNext(dir) {
 const Faces = (() => {
   // (failed: the server has no such page, when it said so: not asked again for 10 s. later: it could
   // not make it just then (its Chrome starting, busy), asked again from then)
-  const ready = new Map(), asked = new Map(), failed = new Map(), later = new Map(), held = new Set();
+  const ready = new Map(), asked = new Map(), failed = new Map(), later = new Map(), held = new Map();   // (held: picture -> how many hold it)
   // one at a time (the server renders one at a time), in a queue: what a book being opened or put
   // away waits for goes to its head, before the pages read ahead (they were in line first, and the
   // book waited for all of them: ten, twenty seconds)
@@ -1172,7 +1484,11 @@ const Faces = (() => {
   // the translation as this browser set it (fitAll): fitted again by the server's Chrome, another
   // version, it came out a hair different and the type moved as the turn began and as it ended
   const fit = (p, side) => {
-    const f = side === 'recto' && S.fitOf?.get(`${S.book.id}|${unitIndexOf(p)}`);
+    if (side !== 'recto') return '';
+    const fk = `${S.book.id}|${unitIndexOf(p)}`;
+    const cached = S.fitJson?.get(fk);
+    if (cached !== undefined) return cached;
+    const f = S.fitOf?.get(fk);
     const j = f ? JSON.stringify(f) : '';
     return j.length < 40000 ? j : '';
   };
@@ -1180,16 +1496,16 @@ const Faces = (() => {
   const key = (p, side, book) => `${cfg()}|${book || S.book.id}|${p}|${side}|${book && book !== S.book.id ? '' : fit(p, side)}`;
   function want(p, side, book, urgent) {
     const bk = book ? S.books.find((b) => b.id === book) : S.book;
-    if (p == null || !bk?.pages.includes(p)) return;
-    const k = key(p, side, book);
+    if (p == null || !hasPage(bk, p)) return;
+    const c = cfg(), f = book && book !== S.book.id ? '' : fit(p, side);
+    const k = `${c}|${bk.id}|${p}|${side}|${f}`;
     if (performance.now() - (failed.get(k) ?? -Infinity) < 10000 || performance.now() < (later.get(k) ?? 0)) return;
     if (asked.has(k)) {
       const e = pend.get(k);
       if (urgent && e && !e.started && q[0] !== e) { q.splice(q.indexOf(e), 1); q.unshift(e); }
       return;
     }
-    const f = book && book !== S.book.id ? '' : fit(p, side);
-    const url = `api/face?${new URLSearchParams({ book: bk.id, p, side, cfg: cfg(), ...(f ? { fit: f } : {}) })}`;
+    const url = `api/face?${new URLSearchParams({ book: bk.id, p, side, cfg: c, ...(f ? { fit: f } : {}) })}`;
     const e = { k };
     const job = new Promise((res) => { e.done = res; });
     const lost = (gone) => { if (asked.get(k) === job) { asked.delete(k); if (gone) failed.set(k, performance.now()); else later.set(k, performance.now() + 1000); } };
@@ -1197,10 +1513,9 @@ const Faces = (() => {
       .then((r) => (r.ok ? r.blob() : (lost(r.status === 404), null)))
       .then((b) => b && createImageBitmap(b, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }))
       .then((bm) => {
-        if (!bm || asked.get(k) !== job) return;
+        if (!bm) return;
+        if (asked.get(k) !== job) { bm.close(); return; }
         ready.set(k, bm);
-        if ((side === 'verso' || side === 'recto') && bk.id === S.book.id)   // on the GPU before the turn needs it
-          afterTurn(() => still(() => idle(() => { if (bk.id === S.book.id) PageCurl.warm(bm, $('trans').querySelector(':scope > .row:not(.turning) .sheet.recto')); })));
       })
       .catch(() => lost(false));
     asked.set(k, job); pend.set(k, e);
@@ -1212,14 +1527,11 @@ const Faces = (() => {
       asked.delete(old); bm?.close(); ready.delete(old);
     }
   }
-  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
-  // (not while a book is moving: a picture put on the card holds the frame a tenth of a second)
-  const still = (f) => (window.BookAnim?.busy() || S.opening ? setTimeout(() => still(f), 500) : f());
   function ahead(i) {
     if (!window.WebGLRenderingContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const p = (j) => S.units[j]?.[0], token = S.token;
-    // after the turn now playing (the pictures are taken on this Mac too: not while a page moves)
-    afterTurn(() => idle(() => {
+    // after the turn now playing (the pictures are taken on this Mac too: not while a page moves; and at once after it, Sched.soon: the next turn may come within the second)
+    Sched.soon(() => {
       if (token !== S.token) return;
       const fw = S.lastDir !== -1;               // the way you are going first
       // (and what lies under this spread's pages: the book as a thing is made of them, book.js; the
@@ -1227,15 +1539,18 @@ const Faces = (() => {
       const jobs = [[p(i), 'recto'], [p(i + 1), 'verso'], [p(i), 'verso'], [p(i - 1), 'recto']];
       want(p(i), 'vbase'); want(p(i), 'rbase');
       for (const [q, side] of fw ? jobs : [jobs[2], jobs[3], jobs[0], jobs[1]]) want(q, side);
+      // (the true book's turn plays in a model of the spread it comes to, all four of its sheets: had before the turn, the card has them laid on it
+      // as it is read; the server takes the four in one pass)
+      if (window.BookAnim?.trueAhead?.()) for (const j of fw ? [i + 1, i - 1] : [i - 1, i + 1]) for (const sd of ['verso', 'recto', 'vbase', 'rbase']) want(p(j), sd);
       for (const j of fw ? [i + 1, i - 1] : [i - 1, i + 1]) sizes(j);
-    }));
+    }, { key: 'faces:ahead', group: `book:${S.book.id}` });
   }
   // the type sizes of a unit's translation, as the server's Chrome set them for its pictures (the
   // same browser at the same pixel ratio: what fitAll would come to), so that turning to it
   // takes them instead of fitting the page (a tenth of a second and more, the turn waited)
   function sizes(j) {
     const p = S.units[j]?.[0];
-    if (p == null || !S.book.pages.includes(p) || modeNow() !== 'layout' || isNative()) return;
+    if (p == null || !hasPage(S.book, p) || modeNow() !== 'layout' || isNative()) return;
     const book = S.book.id, c = cfg(), prefs = JSON.stringify(PREFS), font = localStorage.getItem('zhFont');
     enqueue({ go: () => fetch(`api/fit?${new URLSearchParams({ book, p, cfg: c })}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -1255,18 +1570,26 @@ const Faces = (() => {
     for (const sd of sides) want(p, sd, book, true);
     // (or till the server has said it cannot make one)
     const t0 = performance.now(), end = t0 + ms, all = () => sides.every((sd) => get(p, sd, book) || (failed.get(key(p, sd, book)) ?? -Infinity) >= t0 - 10000);
-    // (asked again as it goes: the translation fitted meanwhile, its picture is another)
-    while (performance.now() < end && !all() && alive()) { await new Promise((r) => setTimeout(r, 50)); for (const sd of sides) want(p, sd, book, true); }
+    // (wake immediately when in-flight jobs finish, bounded by 50 ms so a fit update or retry is picked up promptly)
+    while (performance.now() < end && !all() && alive()) {
+      const waitMs = Math.min(50, Math.max(1, end - performance.now()));
+      const jobs = sides.map((sd) => asked.get(key(p, sd, book))).filter(Boolean);
+      const tick = new Promise((r) => setTimeout(r, waitMs));
+      await (jobs.length ? Promise.race([Promise.all(jobs), tick]) : tick);
+      if (all() || !alive()) break;
+      for (const sd of sides) want(p, sd, book, true);
+    }
     return Object.fromEntries(sides.map((sd) => [sd, get(p, sd, book)]));
   }
-  // (a turn's two pictures, held for it: not let go while it waits and plays, however many are asked for meanwhile)
-  const hold = (...bms) => { for (const b of bms) if (b) held.add(b); };
-  const release = (...bms) => { for (const b of bms) held.delete(b); };
+  // (pictures held by what is made of them: a turn's two while it waits and plays, a model of the book — book.js — while it stands: not closed as the
+  // oldest however many are asked for meanwhile, or a texture of a closed picture was put on the card. Held by each as many times as it asks)
+  const hold = (...bms) => { for (const b of bms) if (b) held.set(b, (held.get(b) || 0) + 1); };
+  const release = (...bms) => { for (const b of bms) if (b) { const n = (held.get(b) || 0) - 1; if (n > 0) held.set(b, n); else held.delete(b); } };
   // a sheet at hr times the screen's pixels, for the reading glass (magnifier.js): asked for at the
   // head of the line; null till had (done: called then). A few kept, all let go once it is laid down
   const sharp = new Map();                             // key -> { bm }
   function hi(p, side, hr, done, ask) {
-    if (!S.book?.pages.includes(+p)) return null;
+    if (!hasPage(S.book, +p)) return null;
     const k = `${key(+p, side)}|${hr}`;
     let e = sharp.get(k);
     if (e) { sharp.delete(k); sharp.set(k, e); return e.bm; }
@@ -1291,22 +1614,26 @@ const Faces = (() => {
   return { ahead, get, need, want, hold, release, hi, dropSharp };
 })();
 
-async function openUnit(i, sid, keepScroll) {
+// turn: the id of the turn this is the openUnit of (turnTo): only that one takes the turn's frozen rows and its direction; a layout asked for again
+// (a resize, the drawer, Z) while a turn waits is only that, and leaves the turn to its own
+async function openUnit(i, sid, keepScroll, turn = 0) {
   const token = ++S.token;
   const scroll = keepScroll ? scroller().scrollTop : 0;
   S.ui = i; $('page').value = i;
   S.hover = S.pinned = null; S.sel = [];
   S.rects = new Map(); S.zh = new Map(); S.boxes = new Map(); S.sheets = new Map(); S.placed = [];
-  S.sent = new Map(); S.order = []; S.rot = new Map();
+  S.sent = new Map(); S.order = []; S.rot = new Map(); S.words = new Map(); S.word = null;
+  window.Dict?.close();
   const unit = S.units[i], avail = new Set(S.book.pages);
   // laid out again where it is (the drawer, a new size): the pages as they are, not asked for again
   // (that took a moment, in which the old pages stood squeezed into their new room)
   const dkey = `${S.book.id}|${unit.join(',')}`;
+  const leavesJob = isBook() ? loadLeaves() : null;        // fetch leaf hashes concurrently with page JSON
   const datas = keepScroll && S.lastDatas?.key === dkey ? S.lastDatas.datas
     : await Promise.all(unit.map((p) => (avail.has(p) ? fetchPage(p) : null)));
   S.lastDatas = { key: dkey, datas };
   if (token !== S.token) return;
-  if (isBook()) { await loadLeaves(); if (token !== S.token) return; }   // the leaves' seeds (leafSeed)
+  if (leavesJob) { await leavesJob; if (token !== S.token) return; }   // the leaves' seeds (leafSeed)
   const ref = datas.find(Boolean);
   if (!ref) return;
   (S.mmH ||= {})[S.book.id] = pageMm(ref) * ref.height / ref.width;   // the page's height (book.js: how thick the book)
@@ -1317,26 +1644,52 @@ async function openUnit(i, sid, keepScroll) {
   // scale: n pages side by side in a pane (tb: the whole window width)
   const n = unit.length, gap = 6, pad = 12 + 2;            // .pane padding 2×6 px (+2 against rounding)
   const sb = PREFS.fit === 'page' ? 0 : 10;                 // room for a thin scrollbar
-  const book = isBook() && n === 1;
+  const book = isBook() && n === 1, deck = isDeck() && n === 1;
+  // the open book on the desk: how large, where in the window, and what lies beside it
+  const desk = !FACE && (book || deck) && !tb ? deskPlanFor(ref) : null;
+  S.desk = desk;
+  if (desk) desk.page = { w: pageMm(ref), h: pageMm(ref) * ref.height / ref.width };
+  S.deskRef = desk ? ref : null;                              // (the desk set out anew: 桌面复位)
+  document.body.classList.toggle('desk-laid', !!desk);
+  $('main').style.padding = desk ? `${desk.pad.top}px ${desk.pad.right}px ${desk.pad.bottom}px ${desk.pad.left}px` : '';
   const paneW = FACE ? FACE.w : tb ? $('main').clientWidth - pad - sb
-    : book ? Math.min($('left').clientWidth, $('right').clientWidth) - 6 - sb / 2   // (outer padding)
+    : book ? Math.min($('left').clientWidth, $('right').clientWidth) - 6 - sb / 2   // (its outer padding)
+    : isDeck() ? $('left').clientWidth                         // (a slide: no padding about it, no scroll bar, style.css)
     : $('left').clientWidth - pad - sb;
   const paneH = FACE ? FACE.h : $('left').clientHeight - pad;
   S.pane = [paneW, paneH];
   // the book: room on each side for the stack of pages, as if all of them lay on that side
-  let k = (paneW - gap * (n - 1)) / (n * ref.width * (book ? 1 + edgeShare(ref) : 1));
-  if (PREFS.fit === 'page') k = Math.min(k, (tb ? (paneH - gap) / 2 : paneH) / ref.height);
+  const scale = (w) => {
+    const k = (w - gap * (n - 1)) / (n * ref.width * (book ? 1 + edgeShare(ref) : 1));
+    return PREFS.fit === 'page' ? Math.min(k, (tb ? (paneH - gap) / 2 : paneH) / ref.height) : k;
+  };
+  let k = scale(paneW);
+  if (desk) k = Math.min(k, desk.s * pageMm(ref) / ref.width);
   // the book's pages a whole number of px wide: the spine and the stacks lie on whole pixels, the
   // same in a row laid out and in one frozen for a turn (else a stack shifted a fraction as a turn began)
-  if (book) k = Math.floor(ref.width * k) / ref.width;
+  if (book || deck) k = Math.floor(ref.width * k) / ref.width;
   S.k = k; S.aspect = ref.height / ref.width;
+  // and their heads on a whole pixel, as the 3D book behind them is set (else the pages, resampled
+  // half a pixel off it, shifted as the camera rose)
+  if (desk) {
+    const dpr = devicePixelRatio || 1, half = ref.height * k / 2, off = 2 * (Math.round((desk.cy - half) * dpr) / dpr + half - desk.cy);
+    if (off > 0) desk.pad.top += off; else desk.pad.bottom -= off;
+    desk.cy += off / 2;
+    $('main').style.padding = `${desk.pad.top}px ${desk.pad.right}px ${desk.pad.bottom}px ${desk.pad.left}px`;
+  }
+  // (laid out by the desk's plan: the server's pictures of the pages asked for at a pane that gives
+  // just this size, S.pane)
+  if (desk && book) S.pane = [(ref.width * k + .5) * (1 + edgeShare(ref)), Math.max(paneH, Math.ceil(ref.height * k) + 2)];
 
   const pagebox = $('pagebox'), trans = $('trans');
-  const turning = freezeForTurn(S.turnDir, scroll), dir = S.turnDir, nLeaves = S.turnN || 1;
-  S.turnDir = 0; S.turnN = 0;
-  for (const b of [pagebox, trans]) for (const c of [...b.children]) if (!c.classList.contains('turning')) c.remove();
+  const armed = !!turn && turn === S.turn.id && S.turn.armed;      // (the turn's own openUnit, not a layout asked for again)
+  if (armed) S.turn.armed = false;
+  const dir = armed ? S.turn.dir : 0, nLeaves = armed ? S.turn.n : 1, turning = freezeForTurn(dir, scroll);
+  // (a deck's pile and stack stay as they were while a sheet is in the air, till it lands: deck.js; with any other layout they are gone)
+  const keepDeck = deck && turning.length > 0;
+  for (const b of [pagebox, trans]) for (const c of [...b.children]) if (!c.classList.contains('turning') && !(keepDeck && (c.classList.contains('deck-pile') || c.classList.contains('deck-stack')))) c.remove();
   const origRow = row(pagebox);
-  const transRow = modeNow() === 'layout' ? row(tb ? pagebox : trans) : null;
+  const transRow = modeNow() === 'layout' && !deck ? row(tb ? pagebox : trans) : null;
 
   const origJobs = [], transSheets = [];
   unit.forEach((p, j) => {
@@ -1345,12 +1698,16 @@ async function openUnit(i, sid, keepScroll) {
     const st = transRow ? sheet(transRow, ref, d ? null : p) : null;
     so.dataset.p = p; if (st) st.dataset.p = p;
     if (!d) return;
-    // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet
-    Parchment.apply(so, seedFor(d, p, 0, book), ref.height / ref.width, book ? 'r' : null);
+    // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet (a deck's slide is its picture, nothing grown under it)
+    if (!deck) Parchment.apply(so, seedFor(d, p, 0, book), ref.height / ref.width, book ? 'r' : null);
     if (st) Parchment.apply(st, seedFor(d, p, 1, book), ref.height / ref.width, book ? 'l' : null);
     S.sheets.set(p, so);
     origJobs.push(d.kind === 'pdf' ? renderPdf(so, d, p) : renderEpub(so, d, p, token));
-    if (st) transSheets.push([st, d, p]);
+    // Start loading the hidden-text translation EPUB iframe concurrently with the original iframe
+    if (st) {
+      const transFrame = !d.native && d.kind !== 'pdf' ? pageFrame(st, d, true) : null;
+      transSheets.push([st, d, p, transFrame]);
+    }
   });
   if (book) {
     for (const sh of origRow.querySelectorAll('.sheet')) sh.classList.add('verso');
@@ -1362,7 +1719,6 @@ async function openUnit(i, sid, keepScroll) {
       if (sv) origJobs.push(Parchment.mask(leafSeed(p - 1), a, 'r').then((u) => { sv.style.maskImage = `url(${u})`; }));
       if (sr) origJobs.push(Parchment.mask(leafSeed(p), a, 'l').then((u) => { sr.style.maskImage = `url(${u})`; }));
     });
-    loadLeaves();
     const W = ref.width * k, H = ref.height * k, [el, er] = edgeWidths(ref, W);
     origRow.prepend(pageEdges('l', el, W, H));
     transRow?.append(pageEdges('r', er, W, H));
@@ -1375,24 +1731,31 @@ async function openUnit(i, sid, keepScroll) {
   await Promise.all(origJobs);
   if (token !== S.token) return;
   if (transRow) {
-    await Promise.all(transSheets.map(([st, d, p]) => renderLayout(st, d, p, token)));
+    await Promise.all(transSheets.map(([st, d, p, tf]) => renderLayout(st, d, p, token, tf)));
     if (token !== S.token) return;
     fitAll();
-  } else {
+  } else if (!deck) {
     renderList(trans, unit, datas);
   }
   $('left').scrollTop = scroll; $('right').scrollTop = scroll; if (isBook()) $('main').scrollTop = scroll;
   if (book) {
+    window.BookAnim?.deskSeen?.();                     // (how the reader looks at the desk now)
     bookShadow(origRow, transRow);
-    const W = ref.width * k, H = ref.height * k;       // both turns from here, reckoned ahead
-    const flat = !!document.querySelector('#pagebox iframe');
-    (window.requestIdleCallback || setTimeout)(() => { for (const d of [1, -1]) PageCurl.bookFrames(W, H, d, flat); });
+    document.dispatchEvent(new Event('deskchange'));   // (the desk behind the pages: book.js)
+  }
+  if (deck && !FACE) {
+    bookShadow(null, null);                            // (no book's shadow, case or ribbon: the sheet has its own)
+    window.Deck.lay(origRow, ref, unit[0], !!turning.length);
+    window.BookAnim?.deskSeen?.();                     // (how the reader looks at the desk now)
+    document.dispatchEvent(new Event('deskchange'));   // (the desk behind the sheet: book.js)
   }
   if (sid && (S.zh.has(sid) || S.rects.has(sid))) pin(sid, 'both');
   setHash();
   afterRender(unit);                                 // note marks, progress, action bar (features.js)
   if (dir) S.lastDir = dir;
   if (FACE) return;
+  // (pagecurl.js, for the turns the model's leaf does not play: laid in when the desk is quiet if the leaf is not to be the model's, else when a turn asks for it)
+  if (!curlPlanned) { curlPlanned = true; Sched.later(() => { if (curlNeeded()) loadCurl().catch(() => {}); }, { key: 'pc:load', prio: 7, delay: 3000 }); }
   prefetchNext(S.lastDir || 1); prefetchNext(-(S.lastDir || 1));   // both neighbours, the way you go first
   if (book) Faces.ahead(i);
   playTurn(turning, dir, nLeaves);
@@ -1431,7 +1794,7 @@ function pageLayer(sh, d) {
   el.className = 'pagelayer';
   el.style.width = `${d.width}px`; el.style.height = `${d.height}px`;
   el.style.transform = `scale(${S.k})`;
-  sh.append(el);
+  if (sh) sh.append(el);
   return el;
 }
 
@@ -1465,17 +1828,18 @@ function loadFrame(fr, d, hideText) {
     fr.onload = async () => {
       const doc = fr.contentDocument;
       if (!doc) { res(); return; }                     // (taken out of the page meanwhile: nothing to set)
-      if (doc.fonts) await doc.fonts.ready;
+      // Inject style before awaiting fonts: fallback for unpacked EPUBs; skip fonts.ready when no fonts exist
       const st = doc.createElement('style');
       st.textContent = hideText ? '[id^="TextContainer"]{display:none!important}' : FRAME_CSS;
       doc.head.append(st);
+      if (doc.fonts && (!hideText || doc.fonts.size)) await doc.fonts.ready;
       doc.addEventListener('keydown', onKey);
       doc.addEventListener('click', () => closePops());
       Zoom.watch(fr);                                   // (its pinch, the reading glass over it)
       doc.body?.getBoundingClientRect();                  // lay it out now, not when it is shown
       res(doc);
     };
-    fr.src = d.xhtml;
+    fr.src = hideText && d.xhtml && !d.xhtml.includes('?') && d.xhtml.startsWith('data/') ? `${d.xhtml}?notext=1` : d.xhtml;
   });
 }
 // Frames of the next EPUB page, loaded off screen and moved into place when it is opened
@@ -1532,40 +1896,139 @@ function nearestLine(lines, x, y) {
   return best;
 }
 const pointAt = (f, from) => { if (f !== S.hover) hover(f, from); };
+// within the sentence pointed at, the word (a novel: tools/novel): a German word of the page, or a
+// stretch of the translation, lights with what renders it. sel: {k} the word's number, {g} the
+// stretch's group, or nothing
+function pointWord(f, sel) {
+  const q = (f && sel && S.sent.get(f)?.g) || [];
+  // (a word may serve two others: "ist" of two verbs lights with both)
+  const g = sel?.g !== undefined ? [sel.g] : q.flatMap((x, i) => (x.w.includes(sel?.k) ? [i] : []));
+  const words = g.length ? [...new Set(g.flatMap((i) => q[i].w))] : [sel?.k];
+  const word = !f || !sel ? null : { f, g, k: sel.k ?? words[0], words };
+  const key = (w) => w && `${w.f}/${w.g.join() || `k${w.k}`}`;
+  if (key(word) === key(S.word)) { if (word) S.word.k = word.k; return; }
+  S.word = word;
+  Marks.words();
+}
+// the word of sentence f under page point (x, y), if any
+function wordUnder(f, x, y) {
+  let best = null, bd = Infinity;
+  for (const b of S.words.get(f) || []) {
+    const dx = Math.max(b.x - x, 0, x - b.x - b.w), dy = Math.max(b.y - y, 0, y - b.y - b.h);
+    if (dx < 9 && dy < b.h * .2 && dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = { k: b.k }; }
+  }
+  return best;
+}
+// The word pointed at and all that is known of it, sent as 'wordlookup' to what does something with
+// it (dict.js: the dictionary card; a word list might). rect: where it lies in the window
+function lookUp(rect) {
+  const { f, k, g, words } = S.word, s = S.sent.get(f);
+  const one = (i) => ({ word: s.w[i].t, lemma: s.w[i].l || s.w[i].t });
+  const zh = zhOut(s.zh), spans = g.flatMap((i) => s.g[i].z).sort((a, b) => a[0] - b[0]);
+  S.looked = { ...S.word };
+  document.dispatchEvent(new CustomEvent('wordlookup', { detail: {
+    book: S.book.id, page: parseInt(f, 10), sid: s.id, ...one(k), words: words.map(one), rect: wordRect(f, k) || rect,
+    zh: spans.map(([a, b]) => zh.slice(a, b)), sentence: { de: s.en, zh }, ...around(f),
+  } }));
+  Marks.words();
+}
+function unlook() { if (S.looked) { S.looked = null; Marks.words(); } }
+// from page units of the page sentence f is on to window px
+function onWindow(f) {
+  const doc = S.rects.get(f)?.find((e) => e.isConnected)?.ownerDocument, fr = doc?.defaultView.frameElement;
+  if (!fr) return null;
+  const r = fr.getBoundingClientRect(), z = r.width / doc.documentElement.clientWidth;
+  return (b) => ({ left: r.left + b.x * z, top: r.top + b.y * z, right: r.left + (b.x + b.w) * z, bottom: r.top + (b.y + b.h) * z });
+}
+function wordRect(f, k) {
+  const to = onWindow(f), b = S.words.get(f)?.find((b) => b.k === k);
+  return to && b ? to(b) : null;
+}
+// what a card should not cover: sentence f in both languages (keep), and the print of the two pages
+// (it begins at `left` and ends at `right`: beyond are margins and the desk)
+function around(f) {
+  const p = parseInt(f, 10), to = onWindow(f);
+  const de = to ? (S.boxes.get(f) || []).map(to) : [];
+  const spans = (g) => (S.zh.get(g) || []).flatMap((s) => (s.isConnected ? [...s.getClientRects()] : []));
+  const print = to ? [...S.boxes].filter(([g]) => parseInt(g, 10) === p).flatMap(([, bs]) => bs.map(to)) : [];
+  return { keep: { de, zh: spans(f) },
+    left: Math.min(...print.map((r) => r.left), innerWidth), right: Math.max(0, ...[...S.zh.keys()].flatMap(spans).map((r) => r.right)) };
+}
+// a word clicked on the page: looked up and its sentence picked out; clicked again, both put away
+function look(f, w) {
+  pointWord(f, w);
+  if (window.Dict.open() && S.looked?.f === f && S.looked.k === S.word.k) {
+    window.Dict.close();
+    if (S.pinned === f) pin(null);
+    return;
+  }
+  if (S.pinned !== f || S.sel.length !== 1) pin(f, 'trans');
+  lookUp();
+}
 // an original page: `target` gets its pointer events, `toPage(e)` gives the point in page units
 // (the units of S.boxes), `cursor` the element whose cursor shows it; keep: which of p's sentences
 // are on it
 function hitPage(target, p, toPage, cursor, keep) {
   let lines = null, of = null, n = -1;
-  const at = (e) => {
+  const ensure = () => {
     if (of !== S.boxes || n !== S.boxes.size) {             // the page's line boxes, once drawn
       of = S.boxes; n = S.boxes.size; lines = [];
       for (const [f, bs] of S.boxes) if (parseInt(f, 10) === p && (!keep || keep(f))) for (const b of bs) lines.push([f, b.x, b.y, b.x + b.w, b.y + b.h]);
     }
-    const [x, y] = toPage(e);
-    return nearestLine(lines, x, y);
   };
   target.addEventListener('mousemove', (e) => {
     e.hitDone = true;                                         // (not the translation's: hitTrans)
-    const f = at(e);
+    ensure();
+    const [x, y] = toPage(e);
+    const f = nearestLine(lines, x, y);
     cursor.style.cursor = f ? 'pointer' : '';
     pointAt(f, 'page');
+    pointWord(f, f && wordUnder(f, x, y));
   });
   target.addEventListener('mouseleave', () => pointAt(null));
-  target.addEventListener('click', (e) => { e.hitDone = true; const f = at(e); if (f) clickSent(f, e, 'trans'); });
+  target.addEventListener('click', (e) => {
+    e.hitDone = true;
+    ensure();
+    const [x, y] = toPage(e);
+    const f = nearestLine(lines, x, y);
+    // (a novel's word: looked up; with ⌥ or ⇧, the sentence picked out only, as in other books)
+    const w = f && !e.altKey && !e.shiftKey && wordUnder(f, x, y);
+    if (w) return look(f, w);
+    window.Dict?.close();
+    if (f) clickSent(f, e, 'trans');
+  });
 }
 // the translation (laid out on its page, or the list): the sentences of the block pointed into
 function hitTrans(box) {
+  let lastBlk = null, lastKey = '', relLines = null;
   const at = (e) => {
     const blk = e.target.closest('.tbox') || e.target.closest('.sent')?.parentElement || (e.target.tagName === 'P' ? e.target : null);
     if (!blk || !box.contains(blk)) return null;
-    const lines = [];
-    for (const sp of blk.querySelectorAll('.sent')) for (const r of sp.getClientRects()) lines.push([sp.dataset.sid, r.left, r.top, r.right, r.bottom]);
-    return nearestLine(lines, e.clientX, e.clientY);
+    const br = blk.getBoundingClientRect();
+    const key = `${S.token}|${Zoom.scale()}|${PREFS.headScale}|${PREFS.headWeight}|${PREFS.hant}|${localStorage.getItem('zhFont') || ''}|${br.width.toFixed(1)}|${br.height.toFixed(1)}`;
+    if (blk !== lastBlk || key !== lastKey) {
+      lastBlk = blk; lastKey = key; relLines = [];
+      for (const sp of blk.querySelectorAll('.sent')) {
+        const sid = sp.dataset.sid;
+        for (const r of sp.getClientRects()) relLines.push([sid, r.left - br.left, r.top - br.top, r.right - br.left, r.bottom - br.top]);
+      }
+    }
+    return nearestLine(relLines, e.clientX - br.left, e.clientY - br.top);
   };
-  box.addEventListener('mousemove', (e) => { if (!e.hitDone) { e.hitDone = true; pointAt(at(e), 'trans'); } });
+  box.addEventListener('mousemove', (e) => {
+    if (e.hitDone) return;
+    e.hitDone = true;
+    const f = at(e), w = f && e.target.closest('.w');
+    pointAt(f, 'trans');
+    pointWord(f, w && w.closest('.sent').dataset.sid === f ? { g: +w.dataset.g } : null);
+  });
   box.addEventListener('mouseleave', () => pointAt(null));
-  box.addEventListener('click', (e) => { if (!e.hitDone) { const f = at(e); if (f) clickSent(f, e, 'page'); } });
+  box.addEventListener('click', (e) => {
+    if (e.hitDone) return;
+    const f = at(e);
+    if (e.altKey && S.word?.f === f) lookUp({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
+    else if (f) clickSent(f, e, 'page');
+  });
 }
 
 function addBox(f, x, y, w, h) {
@@ -1578,7 +2041,7 @@ function addBox(f, x, y, w, h) {
 // (r: bump when the server paints pages differently — the browser keeps page pictures for a week)
 function pageSrc(d, p, bg) {
   const w = Math.min(4000, Math.ceil(d.width * S.k * (window.devicePixelRatio || 1) / 200) * 200);
-  return `api/page?book=${encodeURIComponent(S.book.id)}&p=${p}&w=${w}${bg ? '&bg=1&r=2' : ''}`;
+  return `api/page?book=${encodeURIComponent(S.book.id)}&p=${p}&w=${w}${bg ? `&bg=1&r=2${d.rev ? `&v=${d.rev}` : ''}` : ''}`;
 }
 // zoomed in and at rest (zoom.js): the pages' pictures asked for at the size they now show at, and
 // taken in once decoded; back at the whole page, the ones it was laid out with (those the page turn
@@ -1605,14 +2068,16 @@ function renderSide(sh, d, p, side) {
   sh.append(img);
   const layer = document.createElement('div');
   layer.className = 'hl-layer';
-  sh.append(layer);
+  const frag = document.createDocumentFragment();
   const pad = 0.002;
-  for (const para of d.paras) for (const s of para) if (s.side === side) for (const [x, y, w, h] of s.rects) {
-    addRect(layer, fid(p, s.id), pct(x - pad), pct(y - pad), pct(w + 2 * pad), pct(h + 2 * pad));
+  for (const para of d.paras) for (const s of para) if (d.deck || s.side === side) for (const [x, y, w, h] of s.rects) {
+    addRect(frag, fid(p, s.id), pct(x - pad), pct(y - pad), pct(w + 2 * pad), pct(h + 2 * pad));
     addBox(fid(p, s.id), x * d.width, y * d.height, w * d.width, h * d.height);
   }
+  layer.append(frag);
+  sh.append(layer);
   hitPage(sh, p, (e) => { const r = sh.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * d.width, (e.clientY - r.top) / r.height * d.height]; },
-    sh, (f) => S.sent.get(f)?.side === side);
+    sh, (f) => d.deck || S.sent.get(f)?.side === side);
 }
 function renderPdf(sh, d, p) {
   if (d.native) return renderSide(sh, d, p, 0);
@@ -1621,12 +2086,14 @@ function renderPdf(sh, d, p) {
   sh.append(img);
   const layer = document.createElement('div');
   layer.className = 'hl-layer';
-  sh.append(layer);
+  const frag = document.createDocumentFragment();
   const pad = 0.002;
   for (const para of d.paras) for (const s of para) for (const [x, y, w, h] of s.rects) {
-    addRect(layer, fid(p, s.id), pct(x - pad), pct(y - pad), pct(w + 2 * pad), pct(h + 2 * pad));
+    addRect(frag, fid(p, s.id), pct(x - pad), pct(y - pad), pct(w + 2 * pad), pct(h + 2 * pad));
     addBox(fid(p, s.id), x * d.width, y * d.height, w * d.width, h * d.height);
   }
+  layer.append(frag);
+  sh.append(layer);
   hitPage(sh, p, (e) => { const r = sh.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * d.width, (e.clientY - r.top) / r.height * d.height]; }, sh);
 }
 const pct = (v) => (v * 100).toFixed(3) + '%';
@@ -1634,33 +2101,120 @@ const pct = (v) => (v * 100).toFixed(3) + '%';
 async function renderEpub(sh, d, p, token) {
   const doc = await pageFrame(sh, d, false);
   if (token !== S.token) return;
-  const layer = doc.createElement('div'); layer.id = 'hl-layer'; doc.body.append(layer);
+  // Build hl-layer detached so measurement reads (getClientRects / getComputedStyle / offsetWidth)
+  // never trigger interleaved style/layout invalidations inside the loop.
+  const layer = doc.createElement('div'); layer.id = 'hl-layer';
   const cont = doc.querySelector('[id^="TextContainer"]');
   const lines = cont ? Array.from(cont.children) : [];
-  const pad = 3;
-  for (const para of d.paras) for (const s of para) for (const [li, a, b] of s.segs) {
+  const win = doc.defaultView;
+  const range = doc.createRange();
+  const lineInfo = new Array(lines.length);
+  const getLineInfo = (li) => {
+    let info = lineInfo[li];
+    if (info !== undefined) return info;
     const el = lines[li];
-    const r = el && rangeFor(doc, el, a, b);
-    if (!r) continue;
-    const rs = Array.from(r.getClientRects()).filter((x) => x.width > 0 && x.height > 0);
-    if (!rs.length) continue;
-    const x0 = Math.min(...rs.map((x) => x.left)), y0 = Math.min(...rs.map((x) => x.top));
-    const x1 = Math.max(...rs.map((x) => x.right)), y1 = Math.max(...rs.map((x) => x.bottom));
-    addRect(layer, fid(p, s.id), `${x0 - pad}px`, `${y0 - pad}px`, `${x1 - x0 + 2 * pad}px`, `${y1 - y0 + 2 * pad}px`);
-    addBox(fid(p, s.id), x0, y0, x1 - x0, y1 - y0);
-    const rot = rotationOf(doc, el, cont);
-    if (rot) {
-      // a slanted label stored in pieces ("Trench " + "Four", "T" + "rench Thr" + "ee"): one label
-      // over all of them, centred on their union, as long as the pieces together
-      const f = fid(p, s.id), q = S.rot.get(f);
-      const u = q ? { x0: Math.min(q.x0, x0), y0: Math.min(q.y0, y0), x1: Math.max(q.x1, x1), y1: Math.max(q.y1, y1) }
-        : { x0, y0, x1, y1 };
-      S.rot.set(f, { ...rot, ...u, cx: (u.x0 + u.x1) / 2, cy: (u.y0 + u.y1) / 2,
-        w: (q ? q.w : 0) + rot.w, h: Math.max(q ? q.h : 0, rot.h) });
+    if (!el) return (lineInfo[li] = null);
+    const fc = el.firstChild;
+    if (fc && fc === el.lastChild && fc.nodeType === 3) {
+      return (lineInfo[li] = { nodes: [fc], starts: [0], ends: [fc.data.length] });
+    }
+    const w = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [], starts = [], ends = [];
+    let pos = 0, n;
+    while ((n = w.nextNode())) {
+      const L = n.data.length;
+      nodes.push(n); starts.push(pos); pos += L; ends.push(pos);
+    }
+    return (lineInfo[li] = { nodes, starts, ends });
+  };
+  const setLineRange = (li, start, end) => {
+    const info = getLineInfo(li);
+    if (!info) return false;
+    const { nodes, starts, ends } = info;
+    const len = nodes.length;
+    let started = false;
+    for (let i = 0; i < len; i++) {
+      if (!started && start < ends[i]) { range.setStart(nodes[i], start - starts[i]); started = true; }
+      if (started && end <= ends[i]) { range.setEnd(nodes[i], end - starts[i]); return true; }
+    }
+    if (!started) return false;
+    range.setEndAfter(lines[li]);
+    return true;
+  };
+  const matOf = (node) => {
+    const t = win.getComputedStyle(node).transform;
+    if (!t || t === 'none') return null;
+    return t.slice(t.indexOf('(') + 1, -1).split(',').map(Number);
+  };
+  let contScale = -1;
+  const rotCache = new Array(lines.length);
+  const rotOf = (li) => {
+    let cached = rotCache[li];
+    if (cached !== undefined) return cached;
+    const el = lines[li], m = el && matOf(el);
+    if (!m) return (rotCache[li] = null);
+    const deg = Math.atan2(m[1], m[0]) * 180 / Math.PI;
+    if (Math.abs(deg) < 2) return (rotCache[li] = null);
+    if (contScale < 0) {
+      const cm = cont && matOf(cont);
+      contScale = cm ? Math.hypot(cm[0], cm[1]) : 1;
+    }
+    const s = Math.hypot(m[0], m[1]) * contScale;
+    return (rotCache[li] = { deg, w: el.offsetWidth * s, h: el.offsetHeight * s });
+  };
+  const pad = 3;
+  for (const para of d.paras) for (const s of para) {
+    const f = fid(p, s.id);
+    for (const [li, a, b] of s.segs) {
+      if (!setLineRange(li, a, b)) continue;
+      const rects = range.getClientRects();
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < rects.length; i++) {
+        const c = rects[i];
+        if (c.width <= 0 || c.height <= 0) continue;
+        if (c.left < x0) x0 = c.left;
+        if (c.top < y0) y0 = c.top;
+        if (c.right > x1) x1 = c.right;
+        if (c.bottom > y1) y1 = c.bottom;
+      }
+      if (x0 === Infinity) continue;
+      addRect(layer, f, `${x0 - pad}px`, `${y0 - pad}px`, `${x1 - x0 + 2 * pad}px`, `${y1 - y0 + 2 * pad}px`);
+      addBox(f, x0, y0, x1 - x0, y1 - y0);
+      const rot = rotOf(li);
+      if (rot) {
+        // a slanted label stored in pieces ("Trench " + "Four", "T" + "rench Thr" + "ee"): one label
+        // over all of them, centred on their union, as long as the pieces together
+        const q = S.rot.get(f);
+        const ux0 = q ? Math.min(q.x0, x0) : x0, uy0 = q ? Math.min(q.y0, y0) : y0;
+        const ux1 = q ? Math.max(q.x1, x1) : x1, uy1 = q ? Math.max(q.y1, y1) : y1;
+        S.rot.set(f, { ...rot, x0: ux0, y0: uy0, x1: ux1, y1: uy1, cx: (ux0 + ux1) / 2, cy: (uy0 + uy1) / 2,
+          w: (q ? q.w : 0) + rot.w, h: Math.max(q ? q.h : 0, rot.h) });
+      }
     }
   }
-  hitPage(doc.documentElement, p, (e) => [e.clientX, e.clientY], doc.documentElement);   // (the frame's px are page units)
+  for (const para of d.paras) for (const s of para) {
+    const ws = s.w;
+    if (!ws || !ws.length) continue;
+    const f = fid(p, s.id);
+    let out = S.words.get(f);
+    for (let k = 0; k < ws.length; k++) {   // (a novel's words)
+      const segs = ws[k].s;
+      for (let j = 0; j < segs.length; j++) {
+        const seg = segs[j];
+        if (!setLineRange(seg[0], seg[1], seg[2])) continue;
+        const rects = range.getClientRects();
+        for (let i = 0; i < rects.length; i++) {
+          const c = rects[i];
+          if (c.width <= 0 || c.height <= 0) continue;
+          if (!out) { out = []; S.words.set(f, out); }
+          out.push({ k, x: c.left, y: c.top, w: c.width, h: c.height });
+        }
+      }
+    }
+  }
   if (!d.boldDone) markBold(doc, lines, d);
+  doc.body.append(layer);
+  hitPage(doc.documentElement, p, (e) => [e.clientX, e.clientY], doc.documentElement);   // (the frame's px are page units)
 }
 
 // Range over characters [start, end) of el.textContent.
@@ -1732,35 +2286,73 @@ function markBold(doc, lines, d) {
 function stemWidth(doc, family, text) {
   if (!text) return null;
   // (read back: a canvas in memory, not on the GPU, where reading it stalled a frame of a turn)
-  const size = 64, c = doc.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+  const size = 64;
+  const c = doc._stemCanvas || (doc._stemCanvas = doc.createElement('canvas'));
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.font = `${size}px ${family}`;
   const w = Math.min(4000, Math.ceil(ctx.measureText(text).width) + 8);
   if (w < 20) return null;
-  c.width = w; c.height = size * 1.5;
+  const h = size * 1.5;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  else ctx.clearRect(0, 0, w, h);
   ctx.font = `${size}px ${family}`;              // (a resize resets the context)
   ctx.fillText(text, 4, size * 1.1);
-  const px = ctx.getImageData(0, 0, c.width, c.height).data, runs = [];
-  for (let y = 0; y < c.height; y++) {
-    let run = 0;
-    for (let x = 0; x < c.width; x++) {
-      if (px[(y * c.width + x) * 4 + 3] > 127) run++;
-      else if (run) { runs.push(run); run = 0; }
+  const W = c.width, H = c.height, px = ctx.getImageData(0, 0, W, H).data;
+  const hist = new Int32Array(W + 1);
+  let total = 0;
+  for (let y = 0; y < H; y++) {
+    let run = 0, idx = y * W * 4 + 3;
+    for (let x = 0; x < W; x++, idx += 4) {
+      if (px[idx] > 127) run++;
+      else if (run) { hist[run]++; total++; run = 0; }
     }
-    if (run) runs.push(run);
+    if (run) { hist[run]++; total++; }
   }
-  if (runs.length < 20) return null;
-  runs.sort((a, b) => a - b);
-  return runs[runs.length >> 1] / size;
+  if (total < 20) return null;
+  const target = total >> 1;
+  let cum = 0;
+  for (let r = 1; r <= W; r++) {
+    cum += hist[r];
+    if (cum > target) return r / size;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- translation
+const isBullet = (s) => s.en === '?' && !s.zh;
+// (and several such items run together as one sentence: "? plaques rondes ? les plaques ...",
+// "Materials: ? Bridelia ... ? Water". Only where it opens so, or a colon is followed by one, and
+// no "?" of it closes it as a question; one character for one, so what is marked or picked out in
+// it stays where it is)
+const listed = (s) => /(^|[:;]\s)\?\s+\S/.test(s.en) && !/\?(?!\s)/.test(s.en);
+// What lies on the characters of a novel's translation (tools/novel): words the original stresses,
+// dotted under as Chinese prints emphasis, and the stretches that render its words (.w, data-g:
+// pointed at, they light with them)
+function dress(el, stressed = [], groups = []) {
+  const t = el.textContent;
+  const marks = [...stressed.map(([a, b]) => ({ a, b })), ...groups.flatMap((q, g) => q.z.map(([a, b]) => ({ a, b, g })))];
+  const cuts = [...new Set([0, t.length, ...marks.flatMap((m) => [m.a, m.b])])].filter((c) => c >= 0 && c <= t.length).sort((a, b) => a - b);
+  el.textContent = '';
+  cuts.slice(1).forEach((b, i) => {
+    const a = cuts[i], on = marks.filter((m) => m.a <= a && m.b >= b), word = on.find((m) => m.g !== undefined);
+    let node = document.createTextNode(t.slice(a, b));
+    if (on.some((m) => m.g === undefined)) { const em = document.createElement('em'); em.append(node); node = em; }
+    if (word) { const w = document.createElement('span'); w.className = 'w'; w.dataset.g = word.g; w.append(node); node = w; }
+    el.append(node);
+  });
+}
 function sentSpan(s, p) {
   const f = fid(p, s.id);
   const span = document.createElement('span');
-  span.className = 'sent' + (s.b ? ' b' : '') + (s.i ? ' i' : '');
+  span.className = 'sent' + (s.b ? ' b' : '') + (s.i ? ' i' : '') + (s.tn ? ' tnoted' : '');
   span.dataset.sid = f;
-  const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = zhOut(s.zh || s.en);
-  const en = document.createElement('span'); en.className = 'en'; en.textContent = s.en;
+  // (the arrow-head bullet of the Agrodok booklets comes out of the PDF's text as a lone "?": the
+  // font that draws it maps it to nothing. Shown as the page prints it, in both languages)
+  const bullet = isBullet(s);
+  if (bullet) span.classList.add('blt');
+  const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = bullet ? '\u27a2\u00a0' : listed(s) ? zhOut(s.zh || s.en).replace(/[?？]/g, '\u27a2') : zhOut(s.zh || s.en);
+  if ((s.em || s.g) && s.zh) dress(zh, s.em, s.g);
+  const en = document.createElement('span'); en.className = 'en'; en.textContent = bullet ? '\u27a2\u00a0' : listed(s) ? s.en.replace(/\?/g, '\u27a2') : s.en;
   span.append(zh, en);                                // (pointed at by region: hitTrans)
   if (!S.zh.has(f)) S.zh.set(f, []);
   S.zh.get(f).push(span);
@@ -1768,36 +2360,46 @@ function sentSpan(s, p) {
 }
 
 function renderList(box, unit, datas) {
+  const frag = document.createDocumentFragment();
   let any = false;
   unit.forEach((p, j) => {
     const d = datas[j];
     if (!d) return;
-    if (unit.length > 1) { const h = document.createElement('h4'); h.textContent = `第 ${p} 页`; box.append(h); }
+    if (unit.length > 1) { const h = document.createElement('h4'); h.textContent = `第 ${p} 页`; frag.append(h); }
     for (const para of d.paras) {
       const el = document.createElement('p');
       for (const s of para) {
-        if (s.nl && el.childNodes.length) el.append(document.createElement('br'));
+        if ((s.nl || isBullet(s)) && el.childNodes.length) el.append(document.createElement('br'));
         el.append(sentSpan(s, p));
       }
-      box.append(el);
+      frag.append(el);
       any = true;
     }
   });
-  if (!any) box.innerHTML = '<p class="empty">（没有可选中的文字）</p>';
+  if (any) box.append(frag);
+  else box.innerHTML = '<p class="empty">（没有可选中的文字）</p>';
 }
 
 // Group a paragraph's line boxes into regions (one per column / block) and give each
 // sentence to the region holding most of its text.
 function regionsOf(para, p) {
   const lines = [];
-  for (const s of para) for (const b of S.boxes.get(fid(p, s.id)) || []) {
-    const L = lines[lines.length - 1];
-    const cy = b.y + b.h / 2;
-    if (L && Math.abs(cy - (L.y + L.h / 2)) < 0.5 * Math.min(b.h, L.h) && b.x >= L.x - b.h) {
-      const x1 = Math.max(L.x + L.w, b.x + b.w), y1 = Math.max(L.y + L.h, b.y + b.h);
-      L.x = Math.min(L.x, b.x); L.y = Math.min(L.y, b.y); L.w = x1 - L.x; L.h = y1 - L.y;
-      L.parts.push({ id: s.id, w: b.w });
-    } else lines.push({ ...b, parts: [{ id: s.id, w: b.w }] });
+  // (a bullet stands out in the margin: left out of the lines' extent, or it drew the whole block's
+  // left edge out to itself and left the lines ragged; it goes with the line that follows it)
+  const words = para.some((s) => !isBullet(s));
+  let marks = [];
+  for (const s of para) {
+    if (words && isBullet(s)) { marks.push({ id: s.id, w: 0 }); continue; }
+    for (const b of S.boxes.get(fid(p, s.id)) || []) {
+      const L = lines[lines.length - 1];
+      const cy = b.y + b.h / 2;
+      if (L && Math.abs(cy - (L.y + L.h / 2)) < 0.5 * Math.min(b.h, L.h) && b.x >= L.x - b.h) {
+        const x1 = Math.max(L.x + L.w, b.x + b.w), y1 = Math.max(L.y + L.h, b.y + b.h);
+        L.x = Math.min(L.x, b.x); L.y = Math.min(L.y, b.y); L.w = x1 - L.x; L.h = y1 - L.y;
+        L.parts.push(...marks, { id: s.id, w: b.w });
+      } else lines.push({ ...b, parts: [...marks, { id: s.id, w: b.w }] });
+      marks = [];
+    }
   }
   const regs = [];
   for (const L of lines) {
@@ -1866,16 +2468,16 @@ function centred(lines, lh) {
 }
 const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)] || 10;
 
-async function renderLayout(sh, d, p, token) {
+async function renderLayout(sh, d, p, token, frameJob = null) {
   if (d.native) return renderSide(sh, d, p, 1);        // (printed: the right page where the translation goes)
   if (d.kind === 'pdf') {
     const img = new Image(); img.src = pageSrc(d, p, true); img.alt = '';
     sh.append(img);
   } else {
-    await pageFrame(sh, d, true);
+    await (frameJob || pageFrame(sh, d, true));
     if (token !== S.token) return;
   }
-  const layer = pageLayer(sh, d);
+  const layer = pageLayer(null, d);
   const own = (s) => s.cell || S.rot.has(fid(p, s.id));      // placed one by one, not flowed
   const cols = tableColumns(d.paras, p);
   for (const para of d.paras) for (const s of para) if (own(s)) placeOwn(layer, s, p, cols.get(s));
@@ -1887,9 +2489,11 @@ async function renderLayout(sh, d, p, token) {
     const el = document.createElement('div');
     el.className = 'tbox' + (F.head ? ' head' : '');
     const padX = F.lh * 0.15;
+    // (room in the margin for a bullet to hang in)
+    const hang = F.parts.some((R) => R.sents.some(isBullet)) ? F.lh * 1.6 : 0;
     Object.assign(el.style, {
-      left: `${F.x0 - padX}px`, top: `${F.y0}px`,
-      width: `${F.x1 - F.x0 + 2 * padX}px`, height: `${F.y1 - F.y0 + F.lh * 0.25}px`,
+      left: `${F.x0 - padX - hang}px`, top: `${F.y0}px`, paddingLeft: hang ? `${hang}px` : '',
+      width: `${F.x1 - F.x0 + 2 * padX + hang}px`, height: `${F.y1 - F.y0 + F.lh * 0.25}px`,
     });
     let dropped = false;
     for (const b of drops) {
@@ -1907,12 +2511,16 @@ async function renderLayout(sh, d, p, token) {
     if (F.centred) el.style.textAlign = 'center';
     else if (!F.head && !F.list) contour(el, F, padX, dropped);
     F.parts.forEach((R, i) => {
-      const tp = document.createElement('div');
       // indent a paragraph's first line, except a lone block (heading, caption) and the
       // first paragraph of a column (books don't indent those either)
+      let tp = document.createElement('div');
       tp.className = 'tp' + (R.first && i > 0 && !F.centred ? ' indent' : '');
       for (const s of R.sents) {
-        if (s.nl && tp.childNodes.length) tp.append(document.createElement('br'));   // list item
+        // (a bulleted item: its own paragraph, the bullet hung out in the margin as the page prints it)
+        if (isBullet(s) && !F.centred) {
+          if (tp.childNodes.length) { el.append(tp); tp = document.createElement('div'); }
+          tp.className = 'tp hang';
+        } else if (s.nl && tp.childNodes.length) tp.append(document.createElement('br'));   // list item
         tp.append(sentSpan(s, p));
       }
       el.append(tp);
@@ -1921,6 +2529,7 @@ async function renderLayout(sh, d, p, token) {
     S.placed.push({ el, lh: F.lh, head: F.head, x0: F.x0, y0: F.y0, x1: F.x1, y1: F.y1, p,
       nlines: F.parts.reduce((n, R) => n + R.lines.length, 0) });
   }
+  sh.append(layer);
 }
 
 // Text set around a picture: the original lines start/end at different x on different
@@ -2028,31 +2637,42 @@ function fitKey() {
 function fitAll() {
   if (!S.book || !S.placed.length) { fitAllNow(); return setByHand(); }
   const key = fitKey(), hit = FITS.get(key);
+  let fitData;
   if (hit && hit.length === S.placed.length) {
     S.placed.forEach((q, i) => { q.el.style.cssText = hit[i][0]; q.el.className = hit[i][1]; });
+    fitData = hit;
   } else {
     fitAllNow();
     setByHand();
-    FITS.set(key, S.placed.map((q) => [q.el.style.cssText, q.el.className]));
+    fitData = S.placed.map((q) => [q.el.style.cssText, q.el.className]);
+    FITS.set(key, fitData);
     if (FITS.size > 60) FITS.delete(FITS.keys().next().value);
   }
   // the picture of this page for the turn is set in these sizes, not fitted again (faces.py)
+  const fk = `${S.book.id}|${S.ui}`;
   S.fitOf = S.fitOf || new Map();
-  S.fitOf.set(`${S.book.id}|${S.ui}`, S.placed.map((q) => [q.el.style.cssText, q.el.className]));
-  if (S.fitOf.size > 20) S.fitOf.delete(S.fitOf.keys().next().value);
+  S.fitJson = S.fitJson || new Map();
+  S.fitOf.set(fk, fitData);
+  const fj = JSON.stringify(fitData);
+  S.fitJson.set(fk, fj.length < 40000 ? fj : '');
+  if (S.fitOf.size > 20) {
+    const oldK = S.fitOf.keys().next().value;
+    S.fitOf.delete(oldK); S.fitJson.delete(oldK);
+  }
 }
 // Type set by hand, not by machine: each block of the translation sits a hair off true, a
 // fraction of a degree and of a pixel, as composed lines on an old page do (the same every time
 // for the same block). Too little to notice while reading.
 function setByHand() {
-  if (!isBook()) return;
-  S.placed.forEach((q, i) => {
+  if (!isBook() || !S.placed.length) return;
+  const longs = S.placed.map((q) => q.el.offsetWidth > 120);        // read all widths before style writes
+  for (let i = 0; i < S.placed.length; i++) {
+    const q = S.placed[i];
     const h = Parchment.hash(`${S.ui}:${i}:${q.el.textContent.slice(0, 24)}`);
     const u = (k) => (((h >>> k) & 255) / 255 - .5) * 2;          // -1 .. 1
-    const long = q.el.offsetWidth > 120;                           // long lines tilt less
-    q.el.style.rotate = `${(u(0) * (long ? .22 : .5)).toFixed(3)}deg`;
+    q.el.style.rotate = `${(u(0) * (longs[i] ? .22 : .5)).toFixed(3)}deg`;
     q.el.style.translate = `${(u(8) * .5).toFixed(2)}px ${(u(16) * .45).toFixed(2)}px`;
-  });
+  }
 }
 
 function fitAllNow() {
@@ -2062,31 +2682,47 @@ function fitAllNow() {
   // A heading is not set larger than its own line either: "HARVESTING FROM / COMPOST" is two
   // lines in English and one in Chinese, and would come out twice the size of the headings
   // beside it (real headings are brought up to the body size below)
-  for (const q of S.placed) {
-    if (q.head && !q.own) q.el.style.height = `${q.y1 - q.y0 + q.lh * 0.25}px`;   // (headRoom may have cut it)
-    fitBox(q.el, q.lh, q.head ? 1.1 : q.nlines && q.nlines <= 6 ? 0.95 : 2.5);
+  if (!S.placed.length) return;
+  const phase1 = new Array(S.placed.length);
+  for (let i = 0; i < S.placed.length; i++) {
+    const q = S.placed[i];
+    if (!q.own) q.el.style.height = `${q.y1 - q.y0 + q.lh * 0.25}px`;   // (headRoom may have cut it, roomBelow grown it)
+    const tlen = q.el.textContent.length;
+    q._tlen = tlen;
+    phase1[i] = { el: q.el, lh: q.lh, maxScale: q.head ? 1.1 : q.nlines && q.nlines <= 6 ? 0.95 : 2.5, n: tlen };
   }
+  fitBoxes(phase1);
   // headings: bold and at least 15% larger than the page's body text (their own line box is
   // often smaller than the body's, e.g. small caps), allowed to spill out of their box
-  const bodies = S.placed.filter((q) => !q.head && q.el.textContent.length > 40);
+  const bodies = S.placed.filter((q) => !q.head && q._tlen > 40);
   const body = median(bodies.map((q) => parseFloat(q.el.style.fontSize)));
   const bodyLh = median(bodies.map((q) => q.lh));
   // a paragraph set in the body type in the original stays at the body size in Chinese, even if
   // its box would take larger characters (Chinese is shorter: a 7-line paragraph would otherwise
   // come out in big type next to the normal-sized columns)
   // ... and a short paragraph in the body type (capped above as a caption) comes up to the body
-  // size when it fits, so the paragraphs of one column don't differ in size
-  if (bodies.length) for (const q of S.placed) {
-    const f = parseFloat(q.el.style.fontSize);
-    if (q.head || q.table || q.own || Math.abs(q.lh - bodyLh) >= 0.15 * bodyLh) continue;
-    if (f > 1.12 * body) {
-      q.el.style.fontSize = `${body}px`;
-      spread(q.el, body);                  // fill the box with line spacing, not empty space below
-    } else if (f < 0.97 * body) {
-      q.el.style.fontSize = `${body}px`;
-      q.el.style.lineHeight = '1.3';
-      if (q.el.scrollHeight <= q.el.clientHeight + 1.5 && q.el.scrollWidth <= q.el.clientWidth + 1.5) spread(q.el, body);
-      else { q.el.style.fontSize = `${f}px`; spread(q.el, f); }
+  // size, or as near it as it fits, so the paragraphs of one column don't differ much in size
+  if (bodies.length) {
+    const toSpread = [], toGrow = [];
+    for (const q of S.placed) {
+      const f = parseFloat(q.el.style.fontSize);
+      if (q.head || q.table || q.own || Math.abs(q.lh - bodyLh) >= 0.15 * bodyLh) continue;
+      if (f > 1.12 * body) toSpread.push({ el: q.el, f: body });
+      else if (f < 0.97 * body) toGrow.push(q);
+    }
+    const growH = toGrow.length ? toGrow.map((q) => q.el.offsetHeight + roomBelow(q)) : null;
+    if (toSpread.length) {
+      for (const s of toSpread) s.el.style.fontSize = `${s.f}px`;
+      spreadBoxes(toSpread);
+    }
+    if (toGrow.length) {
+      const items = new Array(toGrow.length);
+      for (let i = 0; i < toGrow.length; i++) {
+        const q = toGrow[i];
+        q.el.style.height = `${growH[i]}px`;
+        items[i] = { el: q.el, lh: q.lh, maxScale: body / q.lh, n: q._tlen };
+      }
+      fitBoxes(items);
     }
   }
   // a table is set in one size: its smallest fitted cell, and no larger than the body text
@@ -2102,23 +2738,45 @@ function fitAllNow() {
   // (diagram labels and captions don't, and stay as they are)
   const heads = (q) => bodies.some((b) => b.p === q.p && Math.abs(b.x0 - q.x0) < 1.5 * b.lh
     && b.y0 >= q.y1 - 0.5 * b.lh && b.y0 - q.y1 < 3.5 * Math.max(q.lh, b.lh));
-  for (const q of S.placed) if (q.head && q.lh >= 0.88 * bodyLh && heads(q)) {
-    const f = parseFloat(q.el.style.fontSize);
-    if (body && f < body * PREFS.headScale) {
-      q.el.style.fontSize = `${body * PREFS.headScale}px`;
-      q.el.style.lineHeight = '1.25';
-      q.el.classList.add('overflow');
+  const headQs = [];
+  for (const q of S.placed) {
+    if (q.head && q.lh >= 0.88 * bodyLh && heads(q)) {
+      const f = parseFloat(q.el.style.fontSize);
+      if (body && f < body * PREFS.headScale) {
+        q.el.style.fontSize = `${body * PREFS.headScale}px`;
+        q.el.style.lineHeight = '1.25';
+        q.el.classList.add('overflow');
+      }
     }
+    if (q.head && !q.own) headQs.push(q);
   }
-  for (const q of S.placed) if (q.head && !q.own) headRoom(q, body);
+  if (headQs.length) headRooms(headQs, body);
+}
+
+// The white under a block of the translation, up to a line of it: as far as the next block in its
+// column, never further (what is under a block may be a picture, which has no box here).
+function roomBelow(q) {
+  if (q.y0 === undefined) return 0;
+  let free = q.lh;
+  for (const o of S.placed) {
+    if (o === q || o.el.parentNode !== q.el.parentNode) continue;
+    const a = o.x0 ?? o.el.offsetLeft, c = o.x1 ?? a + o.el.offsetWidth, b = o.y0 ?? o.el.offsetTop;
+    if (a >= q.x1 || c <= q.x0 || b <= q.y0 + 0.5 * q.lh) continue;
+    free = Math.min(free, b - (q.y0 + q.el.offsetHeight) - 0.15 * q.lh);
+  }
+  return Math.max(0, free);
 }
 
 // A heading's line box often reaches into the text it heads (it is larger than its original line,
 // or enlarged, growing upward from a quarter line below its box: CSS .head.overflow): its bottom no
 // lower than the next block's top then, set upward, and smaller if the block above leaves no room.
-function headRoom(q, body) {
+function headRoomPlan(q, body) {
   const el = q.el, size = parseFloat(el.style.fontSize);
-  const text = () => [...el.querySelectorAll(':scope > .tp')].reduce((h, t) => h + t.offsetHeight, 0);
+  const textH = () => {
+    let h = 0;
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (c.classList.contains('tp')) h += c.offsetHeight;
+    return h;
+  };
   const box = (o) => (o.y0 === undefined
     ? [o.el.offsetLeft, o.el.offsetTop, o.el.offsetLeft + o.el.offsetWidth, o.el.offsetTop + o.el.offsetHeight]
     : [o.x0, o.y0, o.x1, o.y1]);
@@ -2132,55 +2790,133 @@ function headRoom(q, body) {
     else if (d < q.y0 + 0.5 * q.lh) above = Math.max(above, d);
   }
   const up = el.classList.contains('overflow');
-  if (below === Infinity || (up ? q.y1 + 0.25 * q.lh : q.y0 + text()) <= below + 0.5) return;
-  const bottom = Math.min(q.y1 + 0.25 * q.lh, below), h = text();
-  if (h > bottom - above) el.style.fontSize = `${Math.max(Math.min(body || size, size), size * (bottom - above) / h)}px`;
-  el.classList.add('overflow');
-  el.style.height = `${bottom - q.y0}px`;
+  let h = -1;
+  if (below === Infinity || (up ? q.y1 + 0.25 * q.lh : q.y0 + (h = textH())) <= below + 0.5) return null;
+  const bottom = Math.min(q.y1 + 0.25 * q.lh, below);
+  if (h < 0) h = textH();
+  const nextFs = h > bottom - above ? `${Math.max(Math.min(body || size, size), size * (bottom - above) / h)}px` : null;
+  return { el, nextFs, height: `${bottom - q.y0}px` };
+}
+function headRooms(qs, body) {
+  const plans = [];
+  for (const q of qs) { const p = headRoomPlan(q, body); if (p) plans.push(p); }
+  for (const p of plans) {
+    if (p.nextFs) p.el.style.fontSize = p.nextFs;
+    p.el.classList.add('overflow');
+    p.el.style.height = p.height;
+  }
+}
+function headRoom(q, body) { headRooms([q], body); }
+
+function lastTpOf(el) {
+  for (let c = el.lastElementChild; c; c = c.previousElementSibling) if (c.classList.contains('tp')) return c;
+  return null;
 }
 
-function fitBox(el, lh, maxScale = 2.5) {
-  el.classList.remove('overflow');
-  el.style.lineHeight = '1.3';
-  const H = el.clientHeight, W = el.clientWidth;
-  // clientWidth/Height are rounded to whole pixels (302.5 -> 302) while scrollWidth may round
-  // up (303): a 0.5 px tolerance made the fit flicker between sizes and the binary search land
-  // on a far too small one
-  const fits = () => el.scrollHeight <= H + 1.5 && el.scrollWidth <= W + 1.5;
-  let lo = lh * 0.2, hi = lh * maxScale;
-  // start near the size the text would take if it filled the box (area of its glyphs), then
-  // bisect until the step is under 0.1 px: 6-9 layouts, not 16
-  const n = el.textContent.length;
-  if (n && H && W) {
-    const est = Math.min(hi, Math.max(lo, Math.sqrt((W * H) / (n * 1.3))));
-    el.style.fontSize = `${est}px`;
-    if (fits()) { lo = est; el.style.fontSize = `${Math.min(hi, est * 1.25)}px`; if (!fits()) hi = Math.min(hi, est * 1.25); else lo = Math.min(hi, est * 1.25); }
-    else { hi = est; el.style.fontSize = `${est * 0.8}px`; if (fits()) lo = est * 0.8; else hi = est * 0.8; }
+// Batched parallel bisection over independent absolutely-positioned .tbox elements:
+// mathematically identical per-box steps as serial fitBox(), but reduces forced reflows from O(N*10) to ~10.
+function fitBoxes(items) {
+  if (!items.length) return;
+  for (let i = 0; i < items.length; i++) {
+    const el = items[i].el;
+    el.classList.remove('overflow');
+    el.style.lineHeight = '1.3';
   }
-  while (hi - lo > 0.1) {
-    const mid = (lo + hi) / 2;
-    el.style.fontSize = `${mid}px`;
-    if (fits()) lo = mid; else hi = mid;
+  const states = new Array(items.length), estList = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i], el = it.el;
+    const H = el.clientHeight, W = el.clientWidth;
+    const lo = it.lh * 0.2, hi = it.lh * (it.maxScale ?? 2.5);
+    const n = it.n !== undefined ? it.n : el.textContent.length;
+    const st = { el, H, W, lo, hi, est: 0, ok1: false, probe2: 0, mid: 0 };
+    if (n && H && W) {
+      st.est = Math.min(hi, Math.max(lo, Math.sqrt((W * H) / (n * 1.3))));
+      estList.push(st);
+    }
+    states[i] = st;
   }
-  el.style.fontSize = `${lo}px`;
-  if (!fits()) { el.classList.add('overflow'); return; }
-  spread(el, lo);
+  if (estList.length) {
+    for (let i = 0; i < estList.length; i++) estList[i].el.style.fontSize = `${estList[i].est}px`;
+    for (let i = 0; i < estList.length; i++) {
+      const st = estList[i];
+      st.ok1 = st.el.scrollHeight <= st.H + 1.5 && st.el.scrollWidth <= st.W + 1.5;
+      if (st.ok1) { st.lo = st.est; st.probe2 = Math.min(st.hi, st.est * 1.25); }
+      else { st.hi = st.est; st.probe2 = st.est * 0.8; }
+    }
+    for (let i = 0; i < estList.length; i++) estList[i].el.style.fontSize = `${estList[i].probe2}px`;
+    for (let i = 0; i < estList.length; i++) {
+      const st = estList[i];
+      const ok2 = st.el.scrollHeight <= st.H + 1.5 && st.el.scrollWidth <= st.W + 1.5;
+      if (st.ok1) { if (!ok2) st.hi = st.probe2; else st.lo = st.probe2; }
+      else { if (ok2) st.lo = st.probe2; else st.hi = st.probe2; }
+    }
+  }
+  let active = [];
+  for (let i = 0; i < states.length; i++) if (states[i].hi - states[i].lo > 0.1) active.push(states[i]);
+  while (active.length) {
+    for (let i = 0; i < active.length; i++) {
+      const st = active[i];
+      st.mid = (st.lo + st.hi) / 2;
+      st.el.style.fontSize = `${st.mid}px`;
+    }
+    const next = [];
+    for (let i = 0; i < active.length; i++) {
+      const st = active[i];
+      if (st.el.scrollHeight <= st.H + 1.5 && st.el.scrollWidth <= st.W + 1.5) st.lo = st.mid;
+      else st.hi = st.mid;
+      if (st.hi - st.lo > 0.1) next.push(st);
+    }
+    active = next;
+  }
+  for (let i = 0; i < states.length; i++) states[i].el.style.fontSize = `${states[i].lo}px`;
+  // Final fit check + spread calculation in the same read pass (lineHeight is already '1.3')
+  const overflowed = [], expanded = [];
+  for (let i = 0; i < states.length; i++) {
+    const st = states[i], el = st.el;
+    if (el.scrollHeight > st.H + 1.5 || el.scrollWidth > st.W + 1.5) { overflowed.push(el); continue; }
+    const last = lastTpOf(el);
+    const textH = last ? last.offsetTop + last.offsetHeight : el.scrollHeight;
+    const lines = Math.round(textH / (st.lo * 1.3));
+    if (lines > 1) expanded.push({ el, H: st.H, W: st.W, lh: Math.min(st.H / lines, st.lo * 2.0) });
+  }
+  for (let i = 0; i < overflowed.length; i++) overflowed[i].classList.add('overflow');
+  if (expanded.length) {
+    for (let i = 0; i < expanded.length; i++) expanded[i].el.style.lineHeight = `${expanded[i].lh}px`;
+    const revert = [];
+    for (let i = 0; i < expanded.length; i++) {
+      const e = expanded[i];
+      if (e.el.scrollHeight > e.H + 1.5 || e.el.scrollWidth > e.W + 1.5) revert.push(e.el);
+    }
+    for (let i = 0; i < revert.length; i++) revert[i].style.lineHeight = '1.3';
+  }
 }
 
-// Spread the lines of a fitted box over its height (up to double spacing).
-function spread(el, f) {
-  el.style.lineHeight = '1.3';
-  const H = el.clientHeight, W = el.clientWidth;
-  // the text's own height: the shape floats (contour, drop numbers) are as tall as the box
-  const tps = el.querySelectorAll(':scope > .tp');
-  const last = tps[tps.length - 1];
-  const textH = last ? last.offsetTop + last.offsetHeight : el.scrollHeight;
-  const lines = Math.round(textH / (f * 1.3));
-  if (lines > 1) {
-    el.style.lineHeight = `${Math.min(H / lines, f * 2.0)}px`;
-    if (el.scrollHeight > H + 1.5 || el.scrollWidth > W + 1.5) el.style.lineHeight = '1.3';
+function fitBox(el, lh, maxScale = 2.5) { fitBoxes([{ el, lh, maxScale }]); }
+
+// Spread the lines of fitted boxes over their height (up to double spacing).
+function spreadBoxes(list) {
+  if (!list.length) return;
+  for (let i = 0; i < list.length; i++) list[i].el.style.lineHeight = '1.3';
+  const expanded = [];
+  for (let i = 0; i < list.length; i++) {
+    const el = list[i].el, f = list[i].f;
+    const H = el.clientHeight, W = el.clientWidth;
+    // the text's own height: the shape floats (contour, drop numbers) are as tall as the box
+    const last = lastTpOf(el);
+    const textH = last ? last.offsetTop + last.offsetHeight : el.scrollHeight;
+    const lines = Math.round(textH / (f * 1.3));
+    if (lines > 1) expanded.push({ el, H, W, lh: Math.min(H / lines, f * 2.0) });
   }
+  if (!expanded.length) return;
+  for (let i = 0; i < expanded.length; i++) expanded[i].el.style.lineHeight = `${expanded[i].lh}px`;
+  const revert = [];
+  for (let i = 0; i < expanded.length; i++) {
+    const e = expanded[i];
+    if (e.el.scrollHeight > e.H + 1.5 || e.el.scrollWidth > e.W + 1.5) revert.push(e.el);
+  }
+  for (let i = 0; i < revert.length; i++) revert[i].style.lineHeight = '1.3';
 }
+function spread(el, f) { spreadBoxes([{ el, f }]); }
 
 // ---------------------------------------------------------------- 简 / 繁
 // The model translates into Simplified Chinese (it was trained on far more of it); the reader
@@ -2228,26 +2964,53 @@ const FONTS = [
   ['翩翩体', '"HanziPen SC", cursive'],
 ];
 
+let _fontProbeCtx = null, _fontProbeBase = null;
 function installed(stack) {          // is the first family installed?
   const first = stack.split(',')[0];
-  const ctx = document.createElement('canvas').getContext('2d');
   const probe = '自给自足的意义永和Aa';
-  return ['monospace', 'serif'].some((fb) => {
-    ctx.font = `40px ${fb}`; const a = ctx.measureText(probe).width;
-    ctx.font = `40px ${first}, ${fb}`; return ctx.measureText(probe).width !== a;
-  });
+  if (!_fontProbeCtx) {
+    _fontProbeCtx = document.createElement('canvas').getContext('2d');
+    _fontProbeBase = ['monospace', 'serif'].map((fb) => {
+      _fontProbeCtx.font = `40px ${fb}`;
+      return [fb, _fontProbeCtx.measureText(probe).width];
+    });
+  }
+  for (let i = 0; i < _fontProbeBase.length; i++) {
+    const [fb, a] = _fontProbeBase[i];
+    _fontProbeCtx.font = `40px ${first}, ${fb}`;
+    if (_fontProbeCtx.measureText(probe).width !== a) return true;
+  }
+  return false;
 }
 
+// (probing a font loads it: some 250 ms for all of them at the opening. The one in use is found at once; the list is
+// filled when the layout card is opened, or a font a time in quiet moments after)
+let fontsAt = 0;
+function fontStep(all) {
+  const sel = $('font');
+  while (fontsAt < FONTS.length) {
+    const [name, stack] = FONTS[fontsAt], k = fontsAt++;
+    if ([...sel.options].some((o) => o.value === stack) || !installed(stack)) { if (all) continue; break; }
+    // (in FONTS' order, the one put in first kept where it belongs)
+    const after = [...sel.options].find((o) => FONTS.findIndex((f) => f[1] === o.value) > k);
+    const was = sel.value;
+    sel.add(new Option(name, stack), after || null);
+    sel.value = was;
+    if (!all) break;
+  }
+}
+const fontsLater = () => { if (fontsAt < FONTS.length) window.Sched.later(() => { fontStep(false); fontsLater(); }, { key: 'fonts', prio: 9, delay: 300 }); };
 function setupFonts() {
   const sel = $('font');
-  for (const [name, stack] of FONTS) if (installed(stack)) sel.add(new Option(name, stack));
   // 京华老宋体 became the default: a choice saved before that is set aside once
   if (localStorage.getItem('zhFontDefault') !== 'kinghwa') {
     localStorage.removeItem('zhFont');
     localStorage.setItem('zhFontDefault', 'kinghwa');
   }
   const saved = localStorage.getItem('zhFont');
-  if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved;
+  const first = FONTS.find(([, stack]) => stack === saved && installed(stack)) || FONTS.find(([, stack]) => installed(stack));
+  if (first) sel.add(new Option(first[0], first[1]));
+  if (!FACE) fontsLater();
   const apply = () => {
     document.documentElement.style.setProperty('--zh-font', sel.value);
     // a font with one weight only: headings and bold text get a stroke instead (no bold face
@@ -2264,6 +3027,7 @@ function setupFonts() {
 // ---------------------------------------------------------------- highlight + scrolling
 function hover(f, from) {
   S.hover = f;
+  if (S.word && S.word.f !== f) S.word = null;
   paint();
   if (f && from === 'page' && modeNow() === 'list') S.zh.get(f)?.[0].scrollIntoView({ block: 'nearest' });
 }
@@ -2279,11 +3043,39 @@ function pin(f, scrollTo) {
   if (scrollTo === 'page' || scrollTo === 'both') scrollPageTo(f);
 }
 
+const _painted = { token: -1, n: -1, hover: null, pin: new Set(), noted: new Set() };
+function _setCls(f, cls, on) {
+  if (!f) return;
+  const r = S.rects.get(f); if (r) for (let i = 0; i < r.length; i++) r[i].classList.toggle(cls, on);
+  const z = S.zh.get(f); if (z) for (let i = 0; i < z.length; i++) z[i].classList.toggle(cls, on);
+}
 function paint() {
-  for (const m of [S.rects, S.zh]) for (const [f, els] of m) for (const el of els) {
-    el.classList.toggle('hover', f === S.hover);
-    el.classList.toggle('pin', f === S.pinned || S.sel.includes(f));
-    el.classList.toggle('noted', S.noted?.has(f) || false);
+  const n = S.rects.size + S.zh.size;
+  const nextPin = new Set(S.sel);
+  if (S.pinned) nextPin.add(S.pinned);
+  const nextNoted = S.noted || new Set();
+  if (_painted.token !== S.token || _painted.n !== n) {
+    _painted.token = S.token; _painted.n = n;
+    _painted.hover = S.hover; _painted.pin = nextPin; _painted.noted = new Set(nextNoted);
+    for (const m of [S.rects, S.zh]) for (const [f, els] of m) {
+      const hv = f === S.hover, pn = nextPin.has(f), nt = nextNoted.has(f);
+      for (let i = 0; i < els.length; i++) {
+        const cl = els[i].classList;
+        cl.toggle('hover', hv); cl.toggle('pin', pn); cl.toggle('noted', nt);
+      }
+    }
+  } else {
+    if (_painted.hover !== S.hover) {
+      _setCls(_painted.hover, 'hover', false);
+      _setCls(S.hover, 'hover', true);
+      _painted.hover = S.hover;
+    }
+    for (const f of _painted.pin) if (!nextPin.has(f)) _setCls(f, 'pin', false);
+    for (const f of nextPin) if (!_painted.pin.has(f)) _setCls(f, 'pin', true);
+    _painted.pin = nextPin;
+    for (const f of _painted.noted) if (!nextNoted.has(f)) _setCls(f, 'noted', false);
+    for (const f of nextNoted) if (!_painted.noted.has(f)) _setCls(f, 'noted', true);
+    _painted.noted = new Set(nextNoted);
   }
   Marks.draw();                                        // (the reader's pencil and red ink, marks.js)
 }

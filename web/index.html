@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>双语对照阅读</title>
-<link rel="stylesheet" href="style.css?v=1797200000">
+<link rel="stylesheet" href="style.css?v=1797953876">
 </head>
 <body class="theme-light unlaid">
 <svg width="0" height="0" style="position:absolute">
@@ -33,6 +33,7 @@
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.8" r="1.1" fill="currentColor"/></symbol>
   <symbol id="i-shift" viewBox="0 0 24 24"><rect x="3" y="6.5" width="7.5" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="13.5" y="4" width="7.5" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 3.5h5.5M11.5 1.8l2 1.7-2 1.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-fitw" viewBox="0 0 24 24"><path d="M3.5 5v14M20.5 5v14M7 12h10M9.8 9l-3 3 3 3M14.2 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-fill" viewBox="0 0 24 24"><path d="M3.5 9V3.5H9M15 3.5h5.5V9M20.5 15v5.5H15M9 20.5H3.5V15M3.8 3.8l5 5M20.2 3.8l-5 5M20.2 20.2l-5-5M3.8 20.2l5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-fitp" viewBox="0 0 24 24"><path d="M4 8.5V4h4.5M20 8.5V4h-4.5M4 15.5V20h4.5M20 15.5V20h-4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="8.5" y="7.5" width="7" height="9" rx=".8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-overlay" viewBox="0 0 24 24"><rect x="4.5" y="3" width="15" height="18" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 7h9M7.5 10.5h4M7.5 14h9M7.5 17.5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="13" y="9.3" width="3.5" height="2.6" fill="currentColor" opacity=".55"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.8" cy="6" r="1.3" fill="currentColor"/><circle cx="4.8" cy="12" r="1.3" fill="currentColor"/><circle cx="4.8" cy="18" r="1.3" fill="currentColor"/></symbol>
@@ -79,6 +80,7 @@
   <div class="group end">
     <button id="btnToc" class="word" title="索引：目录 · 书签 · 笔记 · 搜索（T · N · /）"><svg><use href="#i-toc"/></svg><span>索引</span></button>
     <button id="btnMark" class="word toggle" title="给当前页夹书签 / 取下（B）"><svg><use href="#i-mark"/></svg><span>书签</span></button>
+    <button id="btnFill" class="word toggle book-only" title="书填满屏幕；再点一下回到实际比例（Z）"><svg><use href="#i-fill"/></svg><span>填满</span></button>
     <i class="rule"></i>
     <span class="popwrap">
       <button id="viewBtn" class="word" title="版式：版面、译文、字体、纸色"><svg><use href="#i-view"/></svg><span>版式</span></button>
@@ -92,7 +94,12 @@
         <button data-v="tb" title="双页 · 上下（原文跨页在上，译文在下）"><svg><use href="#i-tb"/></svg><span>上下</span></button>
             </div></div>
           <button id="shift" class="swrow toggle spread-only" title="跨页配对错开一页（左右页对不上时用）"><svg><use href="#i-shift"/></svg><span>跨页错开一页</span><i class="sw"></i></button>
-          <div class="vrow"><span>大小</span>
+          <div class="vrow book-only"><span>书的大小</span>
+            <div class="seg labeled" id="sizeSeg" role="group" aria-label="书的大小">
+        <button data-v="real" title="按书的实际开本画：小书就小一些，桌上其余东西摆在旁边"><svg><use href="#i-book"/></svg><span>实际</span></button>
+        <button data-v="fill" title="书尽量填满屏幕"><svg><use href="#i-fill"/></svg><span>填满</span></button>
+            </div></div>
+          <div class="vrow flat-only"><span>大小</span>
             <div class="seg labeled" id="fitSeg" role="group" aria-label="缩放">
         <button data-v="width" title="页面宽度适合窗口"><svg><use href="#i-fitw"/></svg><span>适宽</span></button>
         <button data-v="page" title="整页显示在窗口内"><svg><use href="#i-fitp"/></svg><span>整页</span></button>
@@ -125,6 +132,23 @@
         <button data-v="glass" title="在书页上捏合时拿起放大镜，跟着指针走（M 键拿起或放下）；按住 ⌥ 捏合仍放大整页"><svg><use href="#i-glass"/></svg><span>放大镜</span></button>
         <button data-v="page" title="捏合放大整页，两指平移"><svg><use href="#i-size"/></svg><span>整页</span></button>
             </div></div>
+          <div class="vrow"><span>纬度</span>
+            <select id="solarLat" title="书房所在纬度（按真实太阳高度角计算光斑）">
+              <option value="48.21,16.37">维也纳 · 48.2°N（默认）</option>
+              <option value="39.90,116.40">北京 · 39.9°N</option>
+              <option value="31.23,121.47">上海 · 31.2°N</option>
+              <option value="35.68,139.69">东京 · 35.7°N</option>
+              <option value="51.51,-0.13">伦敦 · 51.5°N</option>
+              <option value="40.71,-74.01">纽约 · 40.7°N</option>
+            </select></div>
+          <div class="vrow"><span>窗向</span>
+            <div class="seg labeled" id="winAzSeg" role="group" aria-label="窗朝向">
+              <button data-v="135" title="东南向：晨光入室">东南</button>
+              <button data-v="180" title="正南向：午日当窗">正南</button>
+              <button data-v="225" title="西南向：午后斜阳（默认）">西南</button>
+              <button data-v="270" title="正西向：黄昏长影">正西</button>
+            </div></div>
+          <button id="pageSunBtn" class="swrow toggle" title="俯视读书时，书页和桌面也按书房的光照亮（太阳、天光、烛光、台灯、水晶的光）；关掉则书页按原样显示"><svg><use href="#i-sun"/></svg><span>书房光照</span><i class="sw"></i></button>
         </section>
       </div>
     </span>
@@ -156,6 +180,7 @@
   <h3 class="phead">说 明</h3>
   <div class="legend">
     <span class="li"><svg><use href="#i-overlay"/></svg></span><span>悬停对照原文与译文 · 点击固定</span><span class="k"><kbd>Esc</kbd></span>
+    <span class="li"><svg><use href="#i-search"/></svg></span><span>逐词对应的小说：点德语词查德语助手（联网），再点收起；⌥-点击只固定句子</span><span class="k"></span>
     <span class="li"><svg><use href="#i-prev"/></svg><svg><use href="#i-next"/></svg></span><span>翻页</span><span class="k"><kbd>←</kbd><kbd>→</kbd></span>
     <span class="li"><svg><use href="#i-shelf"/></svg></span><span>书房：左上角书名牌。到书架前挑书、换书；看过的书留在桌上</span><span class="k"><kbd>S</kbd></span>
     <span class="li"><svg><use href="#i-lib"/></svg></span><span>书房里：点书取阅 · 右键挪到书桌或放回 · 书目按中英文书名找书</span><span class="k"><kbd>P</kbd><kbd>C</kbd></span>
@@ -167,6 +192,7 @@
     <span class="li"><svg><use href="#i-glass"/></svg></span><span>放大镜：在书页上捏合拿起，跟着指针走；再捏合调倍数，捏回、点桌面放下</span><span class="k"><kbd>M</kbd><kbd>Esc</kbd></span>
     <span class="li"><svg><use href="#i-size"/></svg></span><span>放大整页：按住 ⌥ 捏合（或版式里选“整页”），两指平移</span><span class="k"><kbd>0</kbd></span>
     <span class="li"><svg><use href="#i-full"/></svg></span><span>全屏</span><span class="k"><kbd>F</kbd></span>
+    <span class="li"><svg><use href="#i-fill"/></svg></span><span>书按实际开本摆在桌上；填满屏幕 / 回到实际比例</span><span class="k"><kbd>Z</kbd></span>
   </div>
 </div>
 
@@ -183,13 +209,13 @@
   </div>
   <section data-pane="search">
     <input id="q" type="search" placeholder="原文 · 译文 · 笔记" autocomplete="off">
-    <div class="drow"><div class="seg small" id="qScope"><button data-v="all" class="on" title="全部书"><svg><use href="#i-lib"/></svg></button><button data-v="book" title="本书"><svg><use href="#i-book"/></svg></button></div><span id="qInfo" class="muted"></span></div>
+    <div class="drow"><div class="seg small" id="qScope"><button data-v="all" class="on" title="全部书"><svg><use href="#i-lib"/></svg></button><button data-v="book" title="本书"><svg><use href="#i-book"/></svg></button></div><span id="qInfo" class="muted"></span><button id="qSpread" class="cact" title="把搜到的笔记信笺按日期摊开在桌上">摊开笔记</button></div>
     <div id="qResults" class="dlist"></div>
   </section>
   <section data-pane="notes" hidden>
     <input id="nq" type="search" placeholder="筛选" autocomplete="off">
     <div class="drow"><div class="seg small" id="nScope"><button data-v="all" class="on" title="全部书"><svg><use href="#i-lib"/></svg></button><button data-v="book" title="本书"><svg><use href="#i-book"/></svg></button></div>
-      <span id="nInfo" class="muted"></span><button id="nExport" class="icon" title="把当前列表导出为 Markdown"><svg><use href="#i-export"/></svg></button></div>
+      <span id="nInfo" class="muted"></span><button id="nSpread" class="cact" title="把筛选到的笔记纸按日期平铺摊开在桌上">摊开在桌上</button><button id="nExport" class="icon" title="把当前列表导出为 Markdown"><svg><use href="#i-export"/></svg></button></div>
     <div id="nTags" class="chips"></div>
     <div id="nList" class="dlist"></div>
   </section>
@@ -208,7 +234,7 @@
 
 <div id="notePop" hidden>
   <div class="nphead"><span id="npInfo" class="muted"></span>
-    <span class="npbtns"><button id="npAdd" class="icon primary" title="添加笔记（N）"><svg><use href="#i-noteadd"/></svg></button><button id="npCopy" class="icon" title="复制"><svg><use href="#i-copy"/></svg></button><button id="npClose" class="icon" title="取消选择（Esc）"><svg><use href="#i-x"/></svg></button></span></div>
+    <span class="npbtns"><button id="npAdd" class="icon primary" title="添加笔记（N）"><svg><use href="#i-noteadd"/></svg></button><button id="npMap" class="cact" title="在书房左墙世界地图上查找此地">地图上看</button><button id="npCopy" class="icon" title="复制"><svg><use href="#i-copy"/></svg></button><button id="npClose" class="icon" title="取消选择（Esc）"><svg><use href="#i-x"/></svg></button></span></div>
   <div id="npNotes"></div>
   <div id="npEditor" hidden>
     <div id="neQuote" class="quote"></div>
@@ -221,16 +247,21 @@
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="zoom.js?v=1796700020"></script>
-<script src="parchment.js?v=1797100000"></script>
-<script src="desk.js?v=1796600002"></script>
-<script src="lamp.js?v=1796700020"></script>
+<script src="paper.js?v=1797953876"></script>
+<script src="sched.js?v=1797953876"></script>
+<script src="zoom.js?v=1797953876"></script>
+<script src="parchment.js?v=1797953876"></script>
+<script src="desk.js?v=1797953876"></script>
+<script src="cloudbook.js?v=1797953876"></script>
+<script src="lamp.js?v=1797953876"></script>
 <script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
-<script type="module" src="book.js?v=1797100000"></script>
-<script src="pagecurl.js?v=1797100000"></script>
-<script src="features.js?v=1796800000"></script>
-<script src="marks.js?v=1797200000"></script>
-<script src="app.js?v=1797200000"></script>
-<script type="module" src="magnifier.js?v=1797200000"></script>
+<script type="module" src="book.js?v=1797953876"></script>
+<script src="deskplan.js?v=1797953876"></script>
+<script src="features.js?v=1797953876"></script>
+<script src="marks.js?v=1797953876"></script>
+<script src="dict.js?v=1797953876"></script>
+<script src="deck.js?v=1797953876"></script>
+<script src="app.js?v=1797953876"></script>
+<script type="module" src="magnifier.js?v=1797953876"></script>
 </body>
 </html>

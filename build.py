@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Build sentence-aligned bilingual pages for the local reader (web/).
 
-    # every EPUB, then every PDF in a folder (resumable, safe to interrupt)
-    python3 -E build.py library ~/Books [--recursive]
+    # the books of a folder the reader chose to translate (notes/native.json: false, set by "改为翻译" in
+    # the reader's library; resumable, safe to interrupt). None chosen: it ends at once, the model is
+    # not asked for. Every other book is read as printed (native.py); --dry-run lists what would be done
+    python3 -E build.py library ~/Books [--recursive] [--dry-run]
     # one book, some pages
     python3 -E build.py pdf  BOOK.pdf  [--id ID] [--title TITLE] [--pages 18-39]
     python3 -E build.py epub BOOK.epub [--id ID] [--title TITLE] [--pages 18-41]
@@ -45,12 +47,15 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from html.parser import HTMLParser
+
+import cloud
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
@@ -80,13 +85,17 @@ def log(msg):
         f.write(line + "\n")
 
 
-def write_json_atomic(path, obj, indent=None):
+_WRITE_SYNC_OPT = True
+
+
+def write_json_atomic(path, obj, indent=None, sync=True):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "%s.%d.tmp" % (path, os.getpid())         # (the server writes some of these too)
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())         # (the server writes some of these too)
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=indent)
-        f.flush()
-        os.fsync(f.fileno())
+        if sync:
+            f.flush()
+            os.fsync(f.fileno())
     os.replace(tmp, path)
 
 
@@ -115,34 +124,58 @@ ABBR = {
 }
 TERM = re.compile(r"[.!?…]+[\"”’»)\]]*")
 OPENERS = "“\"‘'([«"
+_NO_SPACE_BREAK_RE = re.compile(r"[a-z]{2}[.!?]+$")
+_LAST_WORD_RE = re.compile(r"(\S+)$")
+_SINGLE_LOWER_RE = re.compile(r"[a-z]")
+_DOTTED_ABBR_RE = re.compile(r"(?:[a-z]\.)+[a-z]")
+_ENDS_SENT_RE = re.compile(r"[.!?…:][\"”’)\]]*\s*$")
+_DANGLING_PUNCT_RE = re.compile(r"[,\-–—(/&]$")
+_DANGLING_FR_RE = re.compile(r"\b(?:d|l)['’]$", re.I)
+_NON_ASCII_ALPHA_RE = re.compile(r"[^A-Za-z]")
+_ASCII_LETTER_RE = re.compile(r"[A-Za-z]")
+_FOREIGN_RE = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f]")
+_CJK_BASIC_RE = re.compile(r"[\u4e00-\u9fff]")
+_BRACKET_RE = re.compile(r"[（(][^）)]*[）)]")
+_LOWER4_RE = re.compile(r"(?<![A-Za-z])[a-z]{4,}(?![A-Za-z])")
+_HEADING_END_RE = re.compile(r"[.!?…:;,]['\"”’)\]]*$")
+_CLEAN_HEAD_ZH_RE = re.compile(r"[.。:：…,，;；]+$")
+_WORD_LETTER_RE = re.compile(r"[^\W\d_]")
+_NORM_PUNCT_RE = re.compile(r"([a-z][,;:])(?=[A-Za-z])")
+_NORM_SENT_RE = re.compile(r"([a-z]{2}[.!?])(?=[A-Z])")
+_NORM_FRAC_RE = re.compile(r"(\d)\s*⁄\s*(\d)")
+_WS_RE = re.compile(r"\s+")
+_WANTED_3_RE = re.compile(r"\s*([A-Za-z]{3})\W*")
+_SOFT_HY_RE = re.compile(r"[A-Za-z][-­]$")
+_HARD_HY_RE = re.compile(r"[‐‑]$")
 
 
 def split_sentences(text):
     """Return (start, end) spans of sentences in text."""
     spans, start = [], 0
+    tlen = len(text)
     for m in TERM.finditer(text):
         end = m.end()
         nxt = end
-        while nxt < len(text) and text[nxt] == " ":
+        while nxt < tlen and text[nxt] == " ":
             nxt += 1
-        if nxt >= len(text):
+        if nxt >= tlen:
             break
         c = text[nxt]
         if nxt == end:              # "e.g.x", "3.5", "p.121": no space -> no break ...
             # ... except "sell.Of": some fixed-layout EPUBs drop the space glyph
-            if not (c.isupper() and re.search(r"[a-z]{2}[.!?]+$", text[:end])):
+            if not (c.isupper() and _NO_SPACE_BREAK_RE.search(text, 0, end)):
                 continue
         if not (c.isupper() or c.isdigit() or c in OPENERS):
             continue
         if text[m.start()] == "." and m.end() - m.start() == 1:
-            wm = re.search(r"(\S+)$", text[start:m.start()])
+            wm = _LAST_WORD_RE.search(text, start, m.start())
             w = (wm.group(1) if wm else "").lower().lstrip(OPENERS)
-            if w in ABBR or re.fullmatch(r"[a-z]", w) or re.fullmatch(r"(?:[a-z]\.)+[a-z]", w):
+            if w in ABBR or _SINGLE_LOWER_RE.fullmatch(w) or _DOTTED_ABBR_RE.fullmatch(w):
                 continue
         spans.append((start, end))
         start = nxt
     if text[start:].strip():
-        spans.append((start, len(text)))
+        spans.append((start, tlen))
     out = []
     for s, e in spans:
         while s < e and text[s].isspace():
@@ -155,7 +188,7 @@ def split_sentences(text):
 
 
 def ends_sentence(t):
-    return bool(re.search(r"[.!?…:][\"”’)\]]*\s*$", t))
+    return _ENDS_SENT_RE.search(t) is not None
 
 
 GLOSSARY = os.path.join(ROOT, "glossary.tsv")
@@ -164,22 +197,30 @@ GLOSSARY = os.path.join(ROOT, "glossary.tsv")
 class Glossary:
     """glossary.tsv: term <TAB> Chinese [<TAB> note]. Reloaded when the file changes."""
     def __init__(self):
-        self.mtime, self.entries, self.rx = None, [], None
+        self.mtime, self.entries, self.rx, self.by = None, [], None, {}
+        self._path, self._last_stat = None, 0.0
 
     def load(self):
-        try:
-            mt = os.stat(GLOSSARY).st_mtime
-        except OSError:
-            self.entries, self.rx = [], None
+        now = time.monotonic()
+        path_changed = self._path != GLOSSARY
+        if not path_changed and self.mtime is not None and now - self._last_stat < 1.0:
             return
-        if mt == self.mtime:
+        self._path, self._last_stat = GLOSSARY, now
+        try:
+            st = os.stat(GLOSSARY)
+            mt = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            self.mtime, self.entries, self.rx, self.by = None, [], None, {}
+            return
+        if not path_changed and mt == self.mtime:
             return
         self.mtime, self.entries = mt, []
-        for line in open(GLOSSARY, encoding="utf-8"):
-            if line.strip() and not line.startswith("#"):
-                f = line.rstrip("\n").split("\t")
-                if len(f) >= 2 and f[0].strip() and f[1].strip():
-                    self.entries.append((f[0].strip(), f[1].strip()))
+        with open(GLOSSARY, encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip() and not line.startswith("#"):
+                    f = line.rstrip("\n").split("\t")
+                    if len(f) >= 2 and f[0].strip() and f[1].strip():
+                        self.entries.append((f[0].strip(), f[1].strip()))
         self.entries.sort(key=lambda e: -len(e[0]))              # longest first: "muck-heap" before "muck"
         self.rx = re.compile(r"(?<![\w-])(%s)(?:e?s)?(?![\w-])" % "|".join(re.escape(e) for e, _ in self.entries),
                              re.I) if self.entries else None
@@ -215,7 +256,7 @@ DANGLING = re.compile(r"(?:^|\s)(?:of|the|a|an|and|or|nor|but|to|for|in|on|at|by
 def dangling(t):
     """Text that cannot end here: 'The Complete Book of', 'THE MEANING OF', 'soil,'."""
     t = t.rstrip()
-    return bool(DANGLING.search(t) or re.search(r"[,\-–—(/&]$", t) or re.search(r"\b(?:d|l)['’]$", t, re.I))
+    return bool(DANGLING.search(t) or _DANGLING_PUNCT_RE.search(t) or _DANGLING_FR_RE.search(t))
 
 
 def continues(text, nxt):
@@ -230,27 +271,35 @@ _SHORT_WORDS = None
 _WORDS = None
 
 
+def _load_dict_words():
+    global _WORDS, _SHORT_WORDS
+    words, short = set(), set()
+    try:
+        with open("/usr/share/dict/words", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                w = line.strip()
+                n = len(w)
+                if n >= 4:
+                    if w.islower():
+                        words.add(w)
+                elif n == 3:
+                    short.add(w.lower())
+    except OSError:
+        pass
+    _WORDS, _SHORT_WORDS = words, short
+
+
 def english_words():
     """Lower-case English words of 4+ letters (macOS /usr/share/dict/words)."""
-    global _WORDS
     if _WORDS is None:
-        try:
-            with open("/usr/share/dict/words", encoding="utf-8", errors="replace") as f:
-                _WORDS = {w.strip() for w in f if len(w.strip()) >= 4 and w.strip().islower()}
-        except OSError:
-            _WORDS = set()
+        _load_dict_words()
     return _WORDS
 
 
 def short_words():
     """Three-letter English words (macOS /usr/share/dict/words): tells "Hay" from "Oce"."""
-    global _SHORT_WORDS
     if _SHORT_WORDS is None:
-        try:
-            with open("/usr/share/dict/words", encoding="utf-8", errors="replace") as f:
-                _SHORT_WORDS = {w.strip().lower() for w in f if len(w.strip()) == 3}
-        except OSError:
-            _SHORT_WORDS = set()
+        _load_dict_words()
     return _SHORT_WORDS
 
 
@@ -275,10 +324,13 @@ QTY_PREFIX = re.compile(r"(%s)(?:\s+(or|to)\s+(%s))?\s+(%s)\b\.?(?:\s*\((%s)\s+(
                         % (_NUM, _NUM, _UNIT, _NUM, _UNIT), re.I)
 
 
+_QTY_SLASH_RE = re.compile(r"\s*/\s*")
+
+
 def qty_zh(m):
     """"8 lb (3.5 kg) " -> "8 磅（3.5 公斤）": quantities are written out, never left to the model
     (it turned "3 cwt (150 kg)" into "3000 公斤" and "30 lb (13 kg)" into "净重 13 公斤（约 30 磅）")."""
-    n = lambda x: re.sub(r"\s*/\s*", "/", x.strip())
+    n = lambda x: _QTY_SLASH_RE.sub("/", x.strip())
     out = n(m.group(1)) + (" %s %s" % ({"or": "或", "to": "至"}[m.group(2).lower()], n(m.group(3))) if m.group(2) else "")
     out += " " + UNITS_ZH[m.group(4).lower()]
     if m.group(5):
@@ -287,7 +339,7 @@ def qty_zh(m):
 
 
 def is_caps(t):
-    letters = re.sub(r"[^A-Za-z]", "", t)
+    letters = _NON_ASCII_ALPHA_RE.sub("", t)
     return len(letters) > 3 and letters.isupper()
 
 
@@ -296,14 +348,17 @@ def badness(src, out, tl):
     translation, or flags an untranslated echo of an English sentence."""
     if not tl.startswith("zh"):
         return 0
-    foreign = len(re.findall(r"[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u0e00-\u0e7f]", out))
-    untranslated = len(re.findall(r"[A-Za-z]", src)) > 3 and not re.search(r"[\u4e00-\u9fff]", out)
+    # (a letter the original has too is a symbol, not a stray script: "μg", "π × r²")
+    foreign = sum(c not in src for c in _FOREIGN_RE.findall(out)) if _FOREIGN_RE.search(out) else 0
+    untranslated = (_CJK_BASIC_RE.search(out) is None) and (len(_ASCII_LETTER_RE.findall(src)) > 3)
     # English words left in a Chinese sentence ("烤至一面变 brown", "火 blight"); a term given in
     # brackets after its translation ("紫草（comfrey）") is fine
     left = 0
     if not untranslated:
-        bare = re.sub(r"[（(][^）)]*[）)]", "", out)
-        left = sum(w in english_words() for w in re.findall(r"(?<![A-Za-z])[a-z]{4,}(?![A-Za-z])", bare))
+        bare = _BRACKET_RE.sub("", out) if ("(" in out or "（" in out) else out
+        if _LOWER4_RE.search(bare):
+            ew = english_words()
+            left = sum(w in ew for w in _LOWER4_RE.findall(bare))
     return foreign + left + (100 if untranslated else 0)
 
 
@@ -316,8 +371,8 @@ LIST_NUM = re.compile(r"^(\d{1,2})\s+([A-Za-zÀ-ÿ(].*)$")   # "4 roots", "12 Ga
 
 def heading_like(t):
     """A short line without final punctuation: section heading, label, run-in title."""
-    return len(t.split()) <= 10 and bool(re.search(r"[A-Za-z]", t)) \
-        and not re.search(r"[.!?…:;,]['\"”’)\]]*$", t)
+    return len(t.split()) <= 10 and (_ASCII_LETTER_RE.search(t) is not None) \
+        and (_HEADING_END_RE.search(t) is None)
 
 
 def new_para_in_column(text, indent, size, face_changed, prev_len, para_max):
@@ -337,25 +392,30 @@ def new_para_in_column(text, indent, size, face_changed, prev_len, para_max):
 def clean_heading_zh(z):
     """A heading has no final punctuation in the original: drop the '..', '：' or '。' the
     model sometimes adds ('使用土豆种植机时..', '生长过程中的注意事项：')."""
-    return re.sub(r"[.。:：…,，;；]+$", "", z.strip()) or z
+    return _CLEAN_HEAD_ZH_RE.sub("", z.strip()) or z
 
 
 def is_heading(t):
     """Short all-caps line without final punctuation: 'THE FOOD CHAIN'."""
-    letters = re.sub(r"[^A-Za-z]", "", t)
-    return 0 < len(t) <= 60 and len(letters) >= 3 and letters.isupper() and not ends_sentence(t)
+    if not (0 < len(t) <= 60):
+        return False
+    letters = _NON_ASCII_ALPHA_RE.sub("", t)
+    return len(letters) >= 3 and letters.isupper() and not ends_sentence(t)
 
 
 def keep_para(pa):
-    return bool(re.search(r"[^\W\d_]", pa.text))      # drop bare page numbers
+    return _WORD_LETTER_RE.search(pa.text) is not None      # drop bare page numbers
 
 
 def norm(s):
-    s = unicodedata.normalize("NFKC", s).replace("­", "")
-    s = re.sub(r"([a-z][,;:])(?=[A-Za-z])", r"\1 ", s)        # "land,you" -> "land, you"
-    s = re.sub(r"([a-z]{2}[.!?])(?=[A-Z])", r"\1 ", s)        # "sell.Of"  -> "sell. Of"
-    s = re.sub(r"(\d)\s*⁄\s*(\d)", r"\1/\2", s)              # 1⁄4 -> 1/4 (NFKC keeps the fraction slash)
-    s = re.sub(r"\s+", " ", s).strip()
+    s = unicodedata.normalize("NFKC", s)
+    if "\xad" in s:
+        s = s.replace("\xad", "")
+    s = _NORM_PUNCT_RE.sub(r"\1 ", s)                         # "land,you" -> "land, you"
+    s = _NORM_SENT_RE.sub(r"\1 ", s)                          # "sell.Of"  -> "sell. Of"
+    if "⁄" in s:
+        s = _NORM_FRAC_RE.sub(r"\1/\2", s)                    # 1⁄4 -> 1/4 (NFKC keeps the fraction slash)
+    s = _WS_RE.sub(" ", s).strip()
     toks = s.split(" ")
     if len(toks) >= 3 and all(len(t) == 1 for t in toks):    # letter-spaced "O c e a n s"
         s = "".join(toks)
@@ -413,6 +473,21 @@ class Translator:
                         pass                    # half-written last line after a crash
         self.new = 0
         self.repaired = set()                            # texts whose translation went through _repair
+        self.model_lock = threading.Lock()
+        self.model_ready = engine != "mlx"               # (the model's server is asked for only when a sentence goes to it: see ready_model)
+
+    def ready_model(self):
+        """The model's server (started, or waited for, as ensure_mlx_server does) before the first
+        sentence is sent to it: a run with nothing to translate (every page built, no sentence new
+        to the cache) never asks for it, and with it the 12B model is never loaded for nothing."""
+        if self.model_ready:
+            return
+        with self.model_lock:
+            if not self.model_ready:
+                ensure_mlx_server()
+                self.model_ready = True
+                if STATUS_NOW.get("state") == "waiting":         # (ensure_mlx_server said it waited)
+                    status(state="running", error=None, retry_at=None)
 
     def key(self, t):
         # local model translations are made with paragraph context: own namespace, so the
@@ -430,9 +505,9 @@ class Translator:
     def wanted(t):
         # fragments of <= 3 letters ("W", "e a", "Oce": letters of curved text) stay as they are,
         # but a real three-letter word is a label to translate ("Hay", "Sow", "nil")
-        if len(re.findall(r"[^\W\d_]", t)) > 3:
+        if len(_WORD_LETTER_RE.findall(t)) > 3:
             return True
-        w = re.fullmatch(r"\s*([A-Za-z]{3})\W*", t)
+        w = _WANTED_3_RE.fullmatch(t)
         return bool(w) and w.group(1).lower() in short_words()
 
     def _store(self, pairs):
@@ -565,6 +640,8 @@ class Translator:
                 self.ctx_head = para[0]
             if sents:
                 self.ctx_prev = sents[-1]
+        if jobs:
+            self.ready_model()                                     # (here, not in a worker: Ctrl-C reaches this thread)
         from concurrent.futures import ThreadPoolExecutor
         def run(job):
             ctx, chunk, seq = job
@@ -629,12 +706,16 @@ class Translator:
         the Chinese in its place."""
         for lang, rng in self.SCRIPTS:
             for run in sorted(set(re.findall(r"[%s]+(?:[\s-]+[%s]+)*" % (rng, rng), z)), key=len, reverse=True):
+                if len(run) < 2:                          # a lone letter is a symbol: asked to translate
+                    continue                              # it, the model asks for the text instead
                 zh = self._request_patiently(("from", lang, run))[0].strip().rstrip("。.")
-                if zh and not re.search("[%s]" % rng, zh):
+                if zh and len(zh) <= 8 + 2 * len(run) and not re.search("[%s]|翻译|文本" % rng, zh):
                     z = re.sub(r"\s*" + re.escape(run) + r"\s*", zh, z)
         return z
 
     def _translate_local(self, todo):
+        if todo:
+            self.ready_model()
         from concurrent.futures import ThreadPoolExecutor
         def one(t):
             return t, self._request_patiently([t])[0]
@@ -645,6 +726,7 @@ class Translator:
         return len(todo)
 
     def _request_patiently(self, lines):
+        self.ready_model()
         wait = None
         while True:
             try:
@@ -704,6 +786,12 @@ class Translator:
         return len(todo)
 
 
+_PARA_NUM_RE = re.compile(r"\d{1,2}\.?")
+_LIST_ITEM_RE = re.compile(r"\d{1,2}\s+\S")
+_LIST_END_RE = re.compile(r"[\w)\]]$")
+_LIST_END_MANY_RE = re.compile(r"[\w)\]!?.]$")
+
+
 # ---------------------------------------------------------------- paragraphs
 class Para:
     """Paragraph text plus a map from text ranges back to source units."""
@@ -727,7 +815,7 @@ class Para:
             self.cur_style = st
             return
         run_words = self.text.split()[self.run:] if self.run is not None else []
-        number = bool(run_words) and all(re.fullmatch(r"\d{1,2}\.?", w) for w in run_words)
+        number = bool(run_words) and all(_PARA_NUM_RE.fullmatch(w) for w in run_words)
         if self.run is not None and self.nwords - self.run <= 8 and not ends_sentence(self.text) \
                 and not dangling(self.text) and not number:   # a bold "1" of "1 Dutch hoe ..." is no heading
             self.breaks.add(len(self.text))              # end of the run-in heading
@@ -741,12 +829,12 @@ class Para:
         if self.text and glue is not None:
             self.text += glue
         elif self.text:
-            if first_in_line and re.search(r"[A-Za-z][-­]$", self.text) and piece[:1].islower():
+            if first_in_line and _SOFT_HY_RE.search(self.text) and piece[:1].islower():
                 # soft line-break hyphen: "conser-" + "vation"
                 ps, pe, pu = self.units[-1]
                 self.text = self.text[:-1]
                 self.units[-1] = (ps, pe - 1, pu)
-            elif first_in_line and re.search(r"[‐‑]$", self.text):
+            elif first_in_line and _HARD_HY_RE.search(self.text):
                 pass                         # hard hyphen at line end: keep, no space
             else:
                 self.text += " "
@@ -774,7 +862,7 @@ class Para:
             return
         bounds = [0] + starts + [len(self.text)]
         items = [self.text[a:z].strip() for a, z in zip(bounds, bounds[1:])]
-        if len(items) >= 2 and all(re.match(r"\d{1,2}\s+\S", it) and len(it) <= 45 and not ends_sentence(it)
+        if len(items) >= 2 and all(_LIST_ITEM_RE.match(it) and len(it) <= 45 and not ends_sentence(it)
                                    for it in items):
             self.hard = set(starts)                       # numbered list: "1 grass (for four years) / 2 potatoes"
             self.breaks |= self.hard
@@ -786,10 +874,11 @@ class Para:
         if longest > (60 if len(bounds) >= 6 else 45):
             return                                       # items are short; prose lines are not
         many = len(starts) >= 4                           # 5+ lines that all start a new item
+        end_re = _LIST_END_MANY_RE if many else _LIST_END_RE
         for p in starts:
             before, after = self.text[:p].rstrip(), self.text[p:p + 1]
             if (ends_sentence(before) and not many) or dangling(before) or not (after.isupper() or after.isdigit()) \
-                    or not re.search(r"[\w)\]]$" if not many else r"[\w)\]!?.]$", before):
+                    or not end_re.search(before):
                 return
         self.hard = set(starts)
         self.breaks |= self.hard
@@ -810,8 +899,20 @@ def sentences_of(para):
                 if b > a:
                     cut.append((a, b))
         spans = cut
+    units = para.units
+    nu = len(units)
+    ui = 0
     for s, e in spans:
-        yield s, e, [(max(s, us), min(e, ue), u) for us, ue, u in para.units if us < e and ue > s]
+        while ui < nu and units[ui][1] <= s:
+            ui += 1
+        j = ui
+        parts = []
+        while j < nu and units[j][0] < e:
+            us, ue, u = units[j]
+            if ue > s:
+                parts.append((s if s > us else us, e if e < ue else ue, u))
+            j += 1
+        yield s, e, parts
 
 
 def styled_share(parts, key):
@@ -821,6 +922,9 @@ def styled_share(parts, key):
 
 
 # ---------------------------------------------------------------- PDF
+FLOW_RE = re.compile(r"<flow>(.*?)</flow>", re.S)
+BLOCK_RE = re.compile(r"<block[^>]*>(.*?)</block>", re.S)
+LINE_RE = re.compile(r"<line[^>]*>(.*?)</line>", re.S)
 WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>')
 TEXT_RUN = re.compile(r'<text top="(-?[\d.]+)" left="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)"[^>]*>(.*?)</text>', re.S)
 
@@ -828,11 +932,12 @@ TEXT_RUN = re.compile(r'<text top="(-?[\d.]+)" left="(-?[\d.]+)" width="([\d.]+)
 def pdf_lines(bbox):
     """[(flow, block, line_key, height, [(text, x0, y0, x1, y1)])] in reading order."""
     out = []
-    for fi, flow in enumerate(re.findall(r"<flow>(.*?)</flow>", bbox, re.S)):
-        for bi, block in enumerate(re.findall(r"<block[^>]*>(.*?)</block>", flow, re.S)):
-            for li, line in enumerate(re.findall(r"<line[^>]*>(.*?)</line>", block, re.S)):
-                words = [(html.unescape(t), float(a), float(b), float(c), float(d))
-                         for a, b, c, d, t in WORD.findall(line)]
+    unesc = html.unescape
+    for fi, fm in enumerate(FLOW_RE.finditer(bbox)):
+        for bi, bm in enumerate(BLOCK_RE.finditer(fm.group(1))):
+            for li, lm in enumerate(LINE_RE.finditer(bm.group(1))):
+                words = [(unesc(t) if "&" in t else t, float(a), float(b), float(c), float(d))
+                         for a, b, c, d, t in WORD.findall(lm.group(1))]
                 if not words:
                     continue
                 hs = sorted(w[4] - w[2] for w in words)
@@ -855,33 +960,125 @@ def style_at(runs, x, y):
     return False, False
 
 
-def erase_text(src, dst, boxes, W, H):
-    """Copy of the page image with every text line painted over by the paper beside it: row by row,
-    a gradient between the paper found left and right of the box. The paper is looked for past any
-    other line of text on that row (two sentences share a line: the pixels just outside one box are
-    the letters of the next), and only taken if it is near the box's own paper (its commonest
-    colour: letters are the lesser part of it) -- else that colour: sampled from ink or a drawing
-    beside it, a row came out a dark bar across the whole line. Rules through a box are kept."""
+def _beside_strip_np(np, orig, text_mask, Y0, Y1, x0, x1, rev, p16):
+    """For every row in [Y0, Y1), mean of up to 4 paper-like non-text pixels beside the box (or paper)."""
+    bh = Y1 - Y0
+    if x1 <= x0:
+        return np.broadcast_to(p16, (bh, 3))
+    if rev:
+        fx0 = max(x0, x1 - 4)
+        fs = orig[Y0:Y1, fx0:x1].astype(np.int16)
+        fm = ~text_mask[Y0:Y1, fx0:x1]
+    else:
+        fx1 = min(x1, x0 + 4)
+        fs = orig[Y0:Y1, x0:fx1].astype(np.int16)
+        fm = ~text_mask[Y0:Y1, x0:fx1]
+    if fs.shape[1] == 4 and np.all(fm & (np.abs(fs - p16).sum(axis=2) < 48)):
+        return fs.sum(axis=1) >> 2
+    strip = orig[Y0:Y1, x0:x1]
+    mstrip = text_mask[Y0:Y1, x0:x1]
+    if rev:
+        strip = strip[:, ::-1]
+        mstrip = mstrip[:, ::-1]
+    s16 = strip.astype(np.int16)
+    valid = (~mstrip) & (np.abs(s16 - p16).sum(axis=2) < 48)
+    pick = valid & (np.cumsum(valid, axis=1) <= 4)
+    cnt = pick.sum(axis=1)
+    tot = (s16 * pick[:, :, None]).sum(axis=1)
+    return np.where(cnt[:, None] >= 2, tot // np.maximum(cnt[:, None], 1), p16)
+
+
+def _erase_text_image(src, boxes, W, H):
+    """PIL Image of `src` with every text line painted over by the paper beside it (see erase_text)."""
     from PIL import Image, ImageChops, ImageDraw
-    orig = Image.open(src).convert("RGB")
-    im = orig.copy()
-    sx, sy = im.width / W, im.height / H
+    orig_im = Image.open(src).convert("RGB")
+    sx, sy = orig_im.width / W, orig_im.height / H
     rects = []
     for x0, y0, x1, y1 in boxes:
         h = (y1 - y0) * sy
         X0, X1 = int(x0 * sx - 0.12 * h) - 1, int(x1 * sx + 0.12 * h) + 2
         Y0, Y1 = int(y0 * sy - 0.12 * h) - 1, int(y1 * sy + 0.18 * h) + 2
         X0, Y0 = max(X0, 0), max(Y0, 0)
-        X1, Y1 = min(X1, im.width), min(Y1, im.height)
+        X1, Y1 = min(X1, orig_im.width), min(Y1, orig_im.height)
         if X1 > X0 and Y1 > Y0:
             rects.append((X0, Y0, X1, Y1))
+    if not rects:
+        return orig_im
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        orig = np.asarray(orig_im, dtype=np.uint8)
+        im = orig.copy()
+        ih, iw = orig.shape[:2]
+        text_mask = np.zeros((ih, iw), dtype=np.bool_)
+        for X0, Y0, X1, Y1 in rects:
+            text_mask[Y0:Y1, X0:X1] = True
+        thresh = 247.0 / 255.0
+        for X0, Y0, X1, Y1 in rects:
+            bh, bw = Y1 - Y0, X1 - X0
+            sy_step = max(2, bh // 40) if bh > 1 else 1
+            sx_step = max(2, bw // 160) if bw > 1 else 1
+            sub = orig[Y0:Y1:sy_step, X0:X1:sx_step].reshape(-1, 3)
+            q = ((sub[:, 0].astype(np.int32) >> 3) << 10) | ((sub[:, 1].astype(np.int32) >> 3) << 5) | (sub[:, 2].astype(np.int32) >> 3)
+            best_bin = int(np.argmax(np.bincount(q)))
+            sel = sub[q == best_bin]
+            p16 = ((sel.sum(axis=0, dtype=np.int64) + (len(sel) >> 1)) // len(sel)).astype(np.int16)
+
+            left_c = _beside_strip_np(np, orig, text_mask, Y0, Y1, max(0, X0 - 48), X0, True, p16)
+            right_c = _beside_strip_np(np, orig, text_mask, Y0, Y1, X1, min(iw, X1 + 48), False, p16)
+            diff_lr = right_c - left_c
+            if not np.any(diff_lr):
+                im[Y0:Y1, X0:X1] = left_c[:, None, :].astype(np.uint8)
+            else:
+                # Matches Pillow's BILINEAR resize of a 2x1 row to bw x 1
+                t_w = np.clip((np.arange(bw, dtype=np.float32) + 0.5) * (2.0 / bw) - 0.5, 0.0, 1.0)
+                grad = left_c[:, None, :] + diff_lr[:, None, :] * t_w[None, :, None]
+                im[Y0:Y1, X0:X1] = np.clip(np.rint(grad), 0, 255).astype(np.uint8)
+
+            e = 3
+            xa, xb, ya, yb = max(X0 - e, 0), min(X1 + e, iw), max(Y0 - e, 0), min(Y1 + e, ih)
+
+            def mark_arr(arr):
+                df = np.abs(arr.astype(np.int32) - p16)
+                return (df[:, :, 0] * 299 + df[:, :, 1] * 587 + df[:, :, 2] * 114 + 500) >= 40000
+
+            lp = mark_arr(orig[Y0:Y1, xa:X0]).mean(axis=1) >= thresh if X0 > xa else np.zeros(bh, dtype=np.bool_)
+            rp = mark_arr(orig[Y0:Y1, X1:xb]).mean(axis=1) >= thresh if xb > X1 else np.zeros(bh, dtype=np.bool_)
+            cand_r = lp | rp
+            if np.any(cand_r):
+                idx_r = np.flatnonzero(cand_r)
+                across = mark_arr(orig[Y0 + idx_r, X0:X1]).mean(axis=1) >= thresh
+                if np.any(across):
+                    keep_r = idx_r[across]
+                    im[Y0 + keep_r, X0:X1] = orig[Y0 + keep_r, X0:X1]
+
+            htot = yb - ya
+            max_unmarked = int(htot * (8.0 / 255.0))
+            unmarked_out = np.zeros(bw, dtype=np.int32)
+            if Y0 > ya:
+                unmarked_out += (Y0 - ya) - mark_arr(orig[ya:Y0, X0:X1]).sum(axis=0)
+            if yb > Y1:
+                unmarked_out += (yb - Y1) - mark_arr(orig[Y1:yb, X0:X1]).sum(axis=0)
+            cand_c = unmarked_out <= max_unmarked
+            if np.any(cand_c):
+                idx_c = np.flatnonzero(cand_c)
+                in_unmarked = bh - mark_arr(orig[Y0:Y1, X0 + idx_c]).sum(axis=0)
+                total_marked = htot - (unmarked_out[idx_c] + in_unmarked)
+                keep_c = idx_c[(total_marked * 255) >= (247 * htot)]
+                if len(keep_c):
+                    im[Y0:Y1, X0 + keep_c] = orig[Y0:Y1, X0 + keep_c]
+        return Image.fromarray(im)
+
+    im = orig_im.copy()
     mask = Image.new("L", im.size, 0)                  # where there is text (any box)
     draw = ImageDraw.Draw(mask)
     for X0, Y0, X1, Y1 in rects:
         draw.rectangle((X0, Y0, X1 - 1, Y1 - 1), fill=255)
-    src_px, text = orig.load(), mask.load()
+    src_px, text = orig_im.load(), mask.load()
     for X0, Y0, X1, Y1 in rects:
-        paper = dominant(orig.crop((X0, Y0, X1, Y1)))
+        paper = dominant(orig_im.crop((X0, Y0, X1, Y1)))
         def beside(x, step, y):
             """the paper next to the box on this side, looking past other lines of text and marks"""
             got = []
@@ -902,12 +1099,9 @@ def erase_text(src, dst, boxes, W, H):
             row = Image.new("RGB", (2, 1))
             row.putpixel((0, 0), beside(X0 - 1, -1, y)); row.putpixel((1, 0), beside(X1, 1, y))
             im.paste(row.resize((X1 - X0, 1), Image.BILINEAR), (X0, y))
-        # rules through the box stay: a table's line right across it and on past it (an underline
-        # ends with its words, and goes with them), or one down it going on above and below
-        # (letters never fill a whole row or column)
         e = 3
         xa, xb, ya, yb = max(X0 - e, 0), min(X1 + e, im.width), max(Y0 - e, 0), min(Y1 + e, im.height)
-        around = orig.crop((xa, ya, xb, yb))
+        around = orig_im.crop((xa, ya, xb, yb))
         marked = ImageChops.difference(around, Image.new("RGB", around.size, paper)).convert("L").point(
             lambda v: 255 if v >= 40 else 0)
         across = marked.crop((X0 - xa, Y0 - ya, X1 - xa, Y1 - ya)).resize((1, Y1 - Y0), Image.BOX).getdata()
@@ -915,14 +1109,33 @@ def erase_text(src, dst, boxes, W, H):
         past = [s.resize((1, Y1 - Y0), Image.BOX).getdata() if s.width else [0] * (Y1 - Y0) for s in sides]
         for k, v in enumerate(across):
             if v >= 247 and max(past[0][k], past[1][k]) >= 247:
-                im.paste(orig.crop((X0, Y0 + k, X1, Y0 + k + 1)), (X0, Y0 + k))
+                im.paste(orig_im.crop((X0, Y0 + k, X1, Y0 + k + 1)), (X0, Y0 + k))
         down = marked.crop((X0 - xa, 0, X1 - xa, yb - ya))
         for k, v in enumerate(down.resize((X1 - X0, 1), Image.BOX).getdata()):
             if v >= 247:
-                im.paste(orig.crop((X0 + k, Y0, X0 + k + 1, Y1)), (X0 + k, Y0))
+                im.paste(orig_im.crop((X0 + k, Y0, X0 + k + 1, Y1)), (X0 + k, Y0))
+    return im
+
+
+def erase_text(src, dst, boxes, W, H):
+    """Copy of the page image with every text line painted over by the paper beside it: row by row,
+    a gradient between the paper found left and right of the box. The paper is looked for past any
+    other line of text on that row (two sentences share a line: the pixels just outside one box are
+    the letters of the next), and only taken if it is near the box's own paper (its commonest
+    colour: letters are the lesser part of it) -- else that colour: sampled from ink or a drawing
+    beside it, a row came out a dark bar across the whole line. Rules through a box are kept."""
+    im = _erase_text_image(src, boxes, W, H)
     tmp = dst + ".tmp.jpg"
     im.save(tmp, quality=82)
     os.replace(tmp, dst)
+
+
+def erase_text_bytes(src, boxes, W, H):
+    """Same as erase_text(), encoded straight to JPEG bytes in memory (no intermediate disk files)."""
+    import io
+    buf = io.BytesIO()
+    _erase_text_image(src, boxes, W, H).save(buf, format="JPEG", quality=82)
+    return buf.getvalue()
 
 
 def dominant(crop):
@@ -980,9 +1193,10 @@ def ocr_blocks(lines):
 def ocr_order(blocks):
     """Reading order by recursive XY cuts: columns (a vertical gap no block crosses) left to right,
     else bands (a horizontal gap) top to bottom. Returns groups of blocks; a group is one flow."""
-    def bb(b):
-        return (min(l["box"][0] for l in b), min(l["box"][1] for l in b),
-                max(l["box"][2] for l in b), max(l["box"][3] for l in b))
+    if not blocks:
+        return []
+    bbs = {id(b): (min(l["box"][0] for l in b), min(l["box"][1] for l in b),
+                   max(l["box"][2] for l in b), max(l["box"][3] for l in b)) for b in blocks}
     def cuts(items, lo, hi, gap):
         """Split items (sorted by lo) wherever the covered interval has a gap of at least `gap`."""
         items = sorted(items, key=lo)
@@ -997,26 +1211,26 @@ def ocr_order(blocks):
     def rec(bs):
         if len(bs) == 1:
             return [bs]
-        boxes = [(b, bb(b)) for b in bs]
+        boxes = [(b, bbs[id(b)]) for b in bs]
         cols = cuts(boxes, lambda t: t[1][0], lambda t: t[1][2], 8)
         if len(cols) > 1:
             return [g for c in cols for g in rec([t[0] for t in c])]
         rows = cuts(boxes, lambda t: t[1][1], lambda t: t[1][3], 2)
         if len(rows) > 1:
             return [g for r in rows for g in rec([t[0] for t in r])]
-        return [sorted(bs, key=lambda b: bb(b)[1])]
-    if not blocks:
-        return []
+        return [sorted(bs, key=lambda b: bbs[id(b)][1])]
     # running heads and feet (one line at the very top or bottom of the page) are read apart:
     # heads first, feet last, never inside a column
-    ys = [l["box"][1] for b in blocks for l in b] + [l["box"][3] for b in blocks for l in b]
-    top, bot = min(ys), max(ys)
+    top = min(v[1] for v in bbs.values())
+    bot = max(v[3] for v in bbs.values())
     band = 0.06 * (bot - top)
-    head = [b for b in blocks if len(b) == 1 and bb(b)[3] < top + band]
-    foot = [b for b in blocks if len(b) == 1 and bb(b)[1] > bot - band and b not in head]
-    body = [b for b in blocks if b not in head and b not in foot]
-    return ([[b] for b in sorted(head, key=lambda b: bb(b)[0])] + (rec(body) if body else [])
-            + [[b] for b in sorted(foot, key=lambda b: bb(b)[0])])
+    head = [b for b in blocks if len(b) == 1 and bbs[id(b)][3] < top + band]
+    head_ids = {id(b) for b in head}
+    foot = [b for b in blocks if len(b) == 1 and bbs[id(b)][1] > bot - band and id(b) not in head_ids]
+    hf_ids = head_ids | {id(b) for b in foot}
+    body = [b for b in blocks if id(b) not in hf_ids]
+    return ([[b] for b in sorted(head, key=lambda b: bbs[id(b)][0])] + (rec(body) if body else [])
+            + [[b] for b in sorted(foot, key=lambda b: bbs[id(b)][0])])
 
 
 def ocr_runs(page):
@@ -1106,12 +1320,26 @@ class PdfBook:
         m = re.search(r'<page width="([\d.]+)" height="([\d.]+)"', bbox)
         W, H = float(m.group(1)), float(m.group(2))
         runs = ocr_runs(self.ocr_page(p)) if self.ocr else pdf_runs(self.path, p)   # (OCR: bold from ink, no italic)
+        run_bands = {}
+        for r in runs:
+            for band_i in range(int((r[1] - 0.5) // 20), int((r[3] + 0.5) // 20) + 1):
+                run_bands.setdefault(band_i, []).append(r)
+
+        def style_fast(x, y):
+            for x0, y0, x1, y1, b, i in run_bands.get(int(y // 20), ()):
+                if x0 - 0.5 <= x <= x1 + 0.5 and y0 - 0.5 <= y <= y1 + 0.5:
+                    return b, i
+            return False, False
+
         paras, cur, prev, boxes, cur_w = [], None, None, [], 0
         for flow, block, lkey, h, words in pdf_lines(bbox):
             boxes.append((min(w[1] for w in words), min(w[2] for w in words),
                           max(w[3] for w in words), max(w[4] for w in words)))
+            wstyles = [style_fast((w[1] + w[3]) * 0.5, (w[2] + w[4]) * 0.5) for w in words]
+            bold0 = wstyles[0][0]
             first = words[0][0]
-            heading = is_heading(" ".join(w[0] for w in words))
+            line_text = " ".join(w[0] for w in words)
+            heading = is_heading(line_text)
             new = cur is None or heading or prev[3]
             if not new and abs(h - prev[1]) > 0.22 * max(h, prev[1]):
                 new = True                      # font size change: heading / caption
@@ -1119,14 +1347,11 @@ class PdfBook:
                 new = ends_sentence(cur.text) or not first[:1].islower()
             elif not new and block != prev[2] and ends_sentence(cur.text):
                 new = True
-            elif not new and self.ocr and prev[8] and not style_at(runs, (words[0][1] + words[0][3]) / 2,
-                                                                     (words[0][2] + words[0][4]) / 2)[0]:
+            elif not new and self.ocr and prev[8] and not bold0:
                 new = True                         # OCR: a line all in bold (a heading), then the text
             elif not new:
-                bold = style_at(runs, (words[0][1] + words[0][3]) / 2, (words[0][2] + words[0][4]) / 2)[0]
-                new = new_para_in_column(cur.text, words[0][1] - prev[4], h, bold != prev[6],
+                new = new_para_in_column(cur.text, words[0][1] - prev[4], h, bold0 != prev[6],
                                          prev[5] - prev[4], cur_w)
-            line_text = " ".join(w[0] for w in words)
             if new and cur is not None and continues(cur.text, line_text) \
                     and -0.3 * h < min(w[2] for w in words) - prev[7] < 1.6 * max(h, prev[1]):
                 new = False                        # heading / title broken over lines
@@ -1134,14 +1359,11 @@ class PdfBook:
                 cur = Para(); paras.append(cur); cur_w = 0
             elif prev is not None:
                 cur_w = max(cur_w, prev[5] - prev[4])
-            for i, (t, x0, y0, x1, y1) in enumerate(words):
-                b, it = style_at(runs, (x0 + x1) / 2, (y0 + y1) / 2)
+            for i, ((t, x0, y0, x1, y1), (b, it)) in enumerate(zip(words, wstyles)):
                 cur.style((b, it), i == 0)
                 cur.add(t, {"line": lkey, "box": (x0, y0, x1, y1), "b": b, "i": it}, i == 0)
             prev = (flow, h, block, heading, words[0][1], max(w[3] for w in words),
-                    style_at(runs, (words[0][1] + words[0][3]) / 2, (words[0][2] + words[0][4]) / 2)[0],
-                    max(w[4] for w in words),
-                    all(style_at(runs, (w[1] + w[3]) / 2, (w[2] + w[4]) / 2)[0] for w in words))
+                    bold0, max(w[4] for w in words), all(b for b, _ in wstyles))
         return {"W": W, "H": H, "paras": [pa for pa in paras if keep_para(pa)], "boxes": boxes}
 
     def assets(self, p, ex):
@@ -1186,33 +1408,68 @@ class PdfBook:
 
 
 # ---------------------------------------------------------------- EPUB (fixed layout)
+_MARGIN_LEFT_RE = re.compile(r"margin-left:\s*(-?[\d.]+)px")
+_FS_WORD_RE = re.compile(r"\bfs\d+\b")
+_FACE_FS_RE = re.compile(r"f\d+|fs\d+")
+_FACE_RE = re.compile(r"\bf\d+\b")
+_FS_ONLY_RE = re.compile(r"fs\d+")
+_BOTTOM_PX_RE = re.compile(r"bottom:([-\d.]+)px")
+_LEFT_PX_RE = re.compile(r"left:([-\d.]+)px")
+_CSS_ROT_RE = re.compile(r"\.(t\d+)\s*\{[^}]*?[^-]transform:\s*matrix\(\s*([-\d.e]+)\s*,\s*([-\d.e]+)")
+_CSS_FS_RE = re.compile(r"\.(fs\d+)\s*\{\s*font-size:\s*([\d.]+)px")
+_VP_RE = re.compile(r'content="width=([\d.]+),\s*height=([\d.]+)"')
+_DIGIT12_RE = re.compile(r"\d{1,2}")
+_DIGIT12_WS_RE = re.compile(r"\s*\d{1,2}\s*")
+_NUM_DOT_WS_RE = re.compile(r"\s*\d{1,2}\.?\s*")
+_NUM_DOT_RE = re.compile(r"\d{1,2}\.?")
+_FRAC_CHARS_RE = re.compile(r"\s*[\d⁄]{1,3}\s*")
+_DASH_START_RE = re.compile(r"\s*[-‐‑–—]")
+_DASH_ONLY_RE = re.compile(r"\s*[-‐‑–—⁄]\s*")
+_HY_ONLY_RE = re.compile(r"[-‐‑]")
+_HY_END_RE = re.compile(r"[-‐‑]$")
+_WORD_CHAR_RE = re.compile(r"\w")
+_LOWER_START_RE = re.compile(r"[a-z]")
+_WS_LOWER_START_RE = re.compile(r"\s*[a-z]")
+
+
 class LineParser(HTMLParser):
     """Element children of #TextContainer* = lines; text = their textContent."""
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.depth, self.cur, self.lines = 0, None, []
+        self._chunks, self._tlen = [], 0
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if self.depth == 0:
-            if (a.get("id") or "").startswith("TextContainer"):
-                self.depth = 1
+        d = self.depth
+        if d == 0:
+            for k, v in attrs:
+                if k == "id" and v and v.startswith("TextContainer"):
+                    self.depth = 1
+                    return
             return
-        if self.depth == 1:
-            self.cur = {"cls": a.get("class") or "", "style": a.get("style") or "", "text": ""}
+        cls = style = ""
+        for k, v in attrs:
+            if k == "class" and v:
+                cls = v
+            elif k == "style" and v:
+                style = v
+        if d == 1:
+            self.cur = {"cls": cls, "style": style, "text": ""}
             self.lines.append(self.cur)
-        if self.depth >= 2 and self.cur is not None:
-            m = re.search(r"margin-left:\s*(-?[\d.]+)px", a.get("style") or "")
-            if m and float(m.group(1)) > 0:
-                # justified lines: word spaces are drawn as margins, not space characters
-                self.cur.setdefault("gaps", []).append((len(self.cur["text"]), float(m.group(1))))
-        if self.depth == 1:
-            pass
-        elif self.depth == 2 and self.cur is not None and not re.search(r"\bfs\d+\b", self.cur["cls"]):
-            # transformed lines (<div class="t2"><span class="f3 fs3">): face/size sit one level down
-            self.cur["cls"] += " " + " ".join(c for c in (a.get("class") or "").split()
-                                              if re.fullmatch(r"f\d+|fs\d+", c))
-        self.depth += 1
+            self._chunks, self._tlen = [], 0
+        else:
+            cur = self.cur
+            if cur is not None:
+                if style and "margin-left" in style:
+                    m = _MARGIN_LEFT_RE.search(style)
+                    if m and float(m.group(1)) > 0:
+                        # justified lines: word spaces are drawn as margins, not space characters
+                        cur.setdefault("gaps", []).append((self._tlen, float(m.group(1))))
+                if d == 2 and cls and _FS_WORD_RE.search(cur["cls"]) is None:
+                    # transformed lines (<div class="t2"><span class="f3 fs3">): face/size sit one level down
+                    extra = " ".join(c for c in cls.split() if _FACE_FS_RE.fullmatch(c))
+                    cur["cls"] += " " + extra
+        self.depth = d + 1
 
     def handle_startendtag(self, tag, attrs):
         if self.depth == 1:
@@ -1222,19 +1479,106 @@ class LineParser(HTMLParser):
         if self.depth > 0:
             self.depth -= 1
             if self.depth == 1:
+                if self.cur is not None and self._chunks:
+                    self.cur["text"] = "".join(self._chunks)
                 self.cur = None
+                self._chunks = []
 
     def handle_data(self, d):
         if self.depth > 1 and self.cur is not None:
-            self.cur["text"] += d
+            self._chunks.append(d)
+            self._tlen += len(d)
 
 
-def grid_cells(pieces, lines):
+def parse_epub_lines(xhtml):
+    """Element children of #TextContainer* = lines (C-accelerated ElementTree with HTMLParser fallback)."""
+    try:
+        root = ET.fromstring(xhtml)
+    except ET.ParseError:
+        lp = LineParser()
+        lp.feed(xhtml)
+        return lp.lines
+    lines = []
+    ml_re = _MARGIN_LEFT_RE
+    fs_word = _FS_WORD_RE
+    face_fs = _FACE_FS_RE
+    for cont in root.iter():
+        eid = cont.get("id")
+        if not eid or not eid.startswith("TextContainer"):
+            continue
+        for child in cont:
+            cur = {"cls": child.get("class") or "", "style": child.get("style") or "", "text": ""}
+            chunks = []
+            tlen = 0
+            if child.text:
+                chunks.append(child.text)
+                tlen += len(child.text)
+            if len(child):
+                stack = [(sub, 2) for sub in reversed(child)]
+                while stack:
+                    el, depth = stack.pop()
+                    if el is None:
+                        chunks.append(depth)
+                        tlen += len(depth)
+                        continue
+                    st = el.get("style") or ""
+                    if st and "margin-left" in st:
+                        m = ml_re.search(st)
+                        if m and float(m.group(1)) > 0:
+                            cur.setdefault("gaps", []).append((tlen, float(m.group(1))))
+                    if depth == 2:
+                        ecls = el.get("class") or ""
+                        if ecls and fs_word.search(cur["cls"]) is None:
+                            cur["cls"] += " " + " ".join(c for c in ecls.split() if face_fs.fullmatch(c))
+                    if el.tail:
+                        stack.append((None, el.tail))
+                    if len(el):
+                        for sub in reversed(el):
+                            stack.append((sub, depth + 1))
+                    if el.text:
+                        chunks.append(el.text)
+                        tlen += len(el.text)
+            if chunks:
+                cur["text"] = "".join(chunks)
+            lines.append(cur)
+    return lines
+
+
+def _line_attrs(lines, css_sizes):
+    """Precompute (bottom, left, size, fam, font_fs) once per line for epub_reading_order & extract."""
+    out = []
+    for ln in lines:
+        st = ln["style"]
+        bm = _BOTTOM_PX_RE.search(st) if "bottom:" in st else None
+        lm = _LEFT_PX_RE.search(st) if "left:" in st else None
+        cls = ln["cls"]
+        parts = cls.split()
+        size = 1
+        fs_parts = []
+        for c in parts:
+            sz = css_sizes.get(c, 0)
+            if sz > size:
+                size = sz
+            if _FS_ONLY_RE.fullmatch(c):
+                fs_parts.append(c)
+        fm = _FACE_RE.search(cls)
+        out.append((float(bm.group(1)) if bm else 0.0,
+                    float(lm.group(1)) if lm else 0.0,
+                    size,
+                    fm.group(0) if fm else "",
+                    " ".join(fs_parts)))
+    return out
+
+
+def grid_cells(pieces, lines, attrs=None):
     """Cells of tables stored column by column (header, then the column's values, then the next
     column): 3+ rows of short texts that share a baseline across 2+ aligned columns. Rows are
     found over the whole page, not in storage order. Prose never qualifies (its lines are long)."""
-    face = lambda pc: (re.search(r"\bf\d+\b", lines[pc[0]]["cls"]) or [None])[0]
-    short = [pc for pc in pieces if len(pc[4].strip()) <= 32 and re.search(r"\w", pc[4])]   # no marks like "∆"
+    if attrs is not None:
+        face = lambda pc: attrs[pc[0]][3] or None
+    else:
+        face = lambda pc: (_FACE_RE.search(lines[pc[0]]["cls"]) or [None])[0]
+    short = [pc for pc in pieces if len(pc[4].strip()) <= 32 and _WORD_CHAR_RE.search(pc[4])]   # no marks like "∆"
     rows = []
     for pc in sorted(short, key=lambda pc: -pc[1]):
         if rows and abs(rows[-1][0][1] - pc[1]) < 0.3 * pc[3]:
@@ -1253,7 +1597,7 @@ def grid_cells(pieces, lines):
             return
         texts = [pc[4].strip() for r in run for pc in r]
         words = sorted(len(t.split()) for t in texts)
-        lower = sum(bool(re.match(r"[a-z]", t)) for t in texts) / len(texts)
+        lower = sum(_LOWER_START_RE.match(t) is not None for t in texts) / len(texts)
         # table cells are short and self-contained; narrow prose columns continue sentences
         # across lines (lowercase starts, more words per line)
         if words[len(words) // 2] <= 4 and lower <= 0.2:
@@ -1274,24 +1618,25 @@ def grid_cells(pieces, lines):
     return cells
 
 
-def epub_reading_order(lines, css_sizes):
+def epub_reading_order(lines, css_sizes, attrs=None):
     """Line indices in reading order. Tables are stored row by row ("1 grass … | 4 roots", then
     "2 potatoes | 5 pea-and-bean family"), which would glue the columns together. A table here =
     2+ consecutive rows that each split at the same x (±0.5 em, more than 4 em right of the row
     start) into cells with words. Its cells are returned column by column, and the set of line
     indices that start a cell (each becomes its own list item)."""
+    if attrs is None:
+        attrs = _line_attrs(lines, css_sizes)
     pieces = []
     for idx, ln in enumerate(lines):
         if not ln["text"].strip():
             continue
-        bm, lm = re.search(r"bottom:([-\d.]+)px", ln["style"]), re.search(r"left:([-\d.]+)px", ln["style"])
-        size = max([css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
-        pieces.append((idx, float(bm.group(1)) if bm else 0.0, float(lm.group(1)) if lm else 0.0, size, ln["text"]))
+        b, l, size, _, _ = attrs[idx]
+        pieces.append((idx, b, l, size, ln["text"]))
     rows = []                                             # consecutive pieces on one baseline
     def frac_part(i):
         """A piece of a fraction set as "1" (raised, smaller) + "⁄" + "4"."""
         t = lambda j: pieces[j][4].strip() if 0 <= j < len(pieces) else ""
-        return t(i) == "⁄" or (re.fullmatch(r"\d{1,2}", t(i)) is not None and "⁄" in (t(i - 1), t(i + 1)))
+        return t(i) == "⁄" or (_DIGIT12_RE.fullmatch(t(i)) is not None and "⁄" in (t(i - 1), t(i + 1)))
     first_frac = False                                    # the current row starts with a fraction
     for i, pc in enumerate(pieces):
         # (the size of the row's first piece too: a raised numerator "1" of "1⁄4" is set smaller)
@@ -1304,37 +1649,37 @@ def epub_reading_order(lines, css_sizes):
             rows.append([pc])
             first_frac = frac_part(i)
 
-    face = lambda pc: (re.search(r"\bf\d+\b", lines[pc[0]]["cls"]) or [None])[0]
+    face = lambda pc: attrs[pc[0]][3] or None
 
     def splits(row):
         """x of pieces that start a new cell: far right of the row start, with words, in the same
         face as the row start (inline italics like 'Fabaceae' are another face), and not right
         after a hyphen piece (a word broken across spans)."""
         start, size = row[0][2], row[0][3]
-        num = lambda pc: re.fullmatch(r"\s*\d{1,2}\.?\s*", pc[4]) is not None
+        num = lambda pc: _NUM_DOT_WS_RE.fullmatch(pc[4]) is not None
         texty = [pc for pc in row if not num(pc) and pc[4].strip() != "⁄"]   # not the pieces of "1⁄2"
         f0 = face(texty[0]) if texty else face(row[0])           # the text face (numbers may be bold)
         out = []
-        if len(row[0][4].strip()) > 40:                  # cells are short; this is a prose line
-            return []
         first = row[0][4].strip()
-        if re.match(r"[a-z]", first) and len(first.split()) >= 3:
+        if len(first) > 40:                  # cells are short; this is a prose line
+            return []
+        if _LOWER_START_RE.match(first) and len(first.split()) >= 3:
             # "iron for winding up line.  12 Garden line ...": the end of a wrapped sentence, then
             # the next numbered item in the same paragraph, not two table cells
             return []
         for k in range(1, len(row)):
             pc, before = row[k], row[k - 1]
-            if pc[2] - start <= 4 * size or len(pc[4].strip()) > 60 or re.match(r"\s*[-‐‑–—]", pc[4]):
+            if pc[2] - start <= 4 * size or len(pc[4].strip()) > 60 or _DASH_START_RE.match(pc[4]):
                 continue
             if num(pc) and face(before) == f0:                   # "5" of "5 peas and beans", any face
                 out.append(pc[2])
-            elif (len(re.findall(r"\w", pc[4])) >= 2 and face(pc) == f0 and not num(before)
+            elif (len(_WORD_CHAR_RE.findall(pc[4])) >= 2 and face(pc) == f0 and not num(before)
                   and face(before) == f0                         # not text resuming after an italic word
-                  and not re.fullmatch(r"\s*[-‐‑–—⁄]\s*", before[4])):
+                  and not _DASH_ONLY_RE.fullmatch(before[4])):
                 out.append(pc[2])
         return out
 
-    order, cells, i = [], set(grid_cells(pieces, lines)), 0
+    order, cells, i = [], set(grid_cells(pieces, lines, attrs)), 0
     while i < len(rows):
         xs = splits(rows[i])
         j = i + 1
@@ -1365,14 +1710,14 @@ def epub_reading_order(lines, css_sizes):
             for r in grid:
                 # "2 1⁄2 pints": the whole number may be set apart, at the end of the cell before
                 for c in range(1, len(r)):
-                    if r[c] and r[c - 1] and len(r[c]) > 1 and re.fullmatch(r"\s*\d{1,2}\s*", r[c][0][4]) \
-                            and r[c][1][4].strip() == "⁄" and re.fullmatch(r"\s*\d{1,2}\s*", r[c - 1][-1][4]):
+                    if r[c] and r[c - 1] and len(r[c]) > 1 and _DIGIT12_WS_RE.fullmatch(r[c][0][4]) \
+                            and r[c][1][4].strip() == "⁄" and _DIGIT12_WS_RE.fullmatch(r[c - 1][-1][4]):
                         r[c].insert(0, r[c - 1].pop())
             for col in range(len(bounds) - 1):
                 for r in grid:
                     cell = r[col]
                     if cell:
-                        if not re.match(r"\s*[a-z]", cell[0][4]):  # lowercase = a wrapped cell going on
+                        if not _WS_LOWER_START_RE.match(cell[0][4]):  # lowercase = a wrapped cell going on
                             cells.add(cell[0][0])
                         order += [pc[0] for pc in cell]
             i = j
@@ -1416,7 +1761,8 @@ class EpubBook:
         self.z = zipfile.ZipFile(path)
         c = ET.fromstring(self.z.read("META-INF/container.xml"))
         opf_path = c.find(".//{*}rootfile").get("full-path")
-        opf = ET.fromstring(self.z.read(opf_path))
+        opf_raw = self.z.read(opf_path)
+        opf = ET.fromstring(opf_raw)
         man = {i.get("id"): i.get("href") for i in opf.find("{*}manifest")}
         base = posixpath.dirname(opf_path)
         self.spine = [posixpath.normpath(posixpath.join(base, man[r.get("idref")])) for r in opf.find("{*}spine")]
@@ -1425,17 +1771,16 @@ class EpubBook:
         self.meta_title = (t.text or "").strip() if t is not None else ""
         t = opf.find(".//{http://purl.org/dc/elements/1.1/}language")
         self.language = (t.text or "").strip() if t is not None else ""
-        self.fixed = b"pre-paginated" in self.z.read(opf_path)
+        self.fixed = b"pre-paginated" in opf_raw
         self.css_sizes, self.css_rotated = {}, set()
         for n in self.z.namelist():
             if n.endswith(".css"):
                 css = self.z.read(n).decode("utf-8", "replace")
                 # classes that draw a line at an angle (diagram labels): never glued to other text
-                for cls, a, b in re.findall(r"\.(t\d+)\s*\{[^}]*?[^-]transform:\s*matrix\(\s*([-\d.e]+)\s*,\s*([-\d.e]+)", css):
+                for cls, a, b in _CSS_ROT_RE.findall(css):
                     if abs(math.degrees(math.atan2(float(b), float(a)))) > 2:
                         self.css_rotated.add(cls)
-                for cls, px in re.findall(r"\.(fs\d+)\s*\{\s*font-size:\s*([\d.]+)px",
-                                          self.z.read(n).decode("utf-8", "replace")):
+                for cls, px in _CSS_FS_RE.findall(css):
                     self.css_sizes[cls] = float(px)
 
     def has_text(self):
@@ -1444,57 +1789,47 @@ class EpubBook:
     def extract(self, p):
         name = self.spine[p - 1]
         xhtml = self.z.read(name).decode("utf-8", "replace")
-        vp = re.search(r'content="width=([\d.]+),\s*height=([\d.]+)"', xhtml)
+        vp = _VP_RE.search(xhtml)
         W, H = (float(vp.group(1)), float(vp.group(2))) if vp else (1000.0, 1300.0)
-        lp = LineParser(); lp.feed(xhtml)
-        order, cells = epub_reading_order(lp.lines, self.css_sizes)
+        ep_lines = parse_epub_lines(xhtml)
+        attrs = _line_attrs(ep_lines, self.css_sizes)
+        order, cells = epub_reading_order(ep_lines, self.css_sizes, attrs)
         paras, cur, prev, cur_max = [], None, None, 0
         pos = {idx: k for k, idx in enumerate(order)}
 
-        def geo(i):
-            ln = lp.lines[i]
-            bm = re.search(r"bottom:([-\d.]+)px", ln["style"])
-            fm = re.search(r"\bf\d+\b", ln["cls"])
-            size = max([self.css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
-            return (float(bm.group(1)) if bm else 0.0), (fm.group(0) if fm else ""), size
-
         def numerator(k):
             """A raised "1" of "1⁄2" (set smaller): the next piece is the fraction slash."""
-            return re.fullmatch(r"\s*\d{1,2}\s*", lp.lines[order[k]]["text"]) is not None and \
-                k + 1 < len(order) and lp.lines[order[k + 1]]["text"].strip().startswith("⁄")
+            return _DIGIT12_WS_RE.fullmatch(ep_lines[order[k]]["text"]) is not None and \
+                k + 1 < len(order) and ep_lines[order[k + 1]]["text"].strip().startswith("⁄")
 
         def line_info(k):
             """(face of the first piece with letters, text) of the printed line that starts at
             order[k] (a list line may start with a fraction in another face)."""
-            b0, f0, s0 = geo(order[k])
+            b0, _, s0, f0, _ = attrs[order[k]]
             face, text = None, ""
             for j in range(k, min(k + 8, len(order))):
-                b, f, sz = geo(order[j])
+                b, _, sz, f, _ = attrs[order[j]]
                 if j > k and abs(b - b0) > 0.8 * max(sz, s0):
                     break
-                piece = lp.lines[order[j]]["text"]
+                piece = ep_lines[order[j]]["text"]
                 text += piece
-                if face is None and re.search(r"[^\W\d_]", piece):
+                if face is None and _WORD_LETTER_RE.search(piece):
                     face = f
             return face or f0, text
 
         for idx in order:
-            ln = lp.lines[idx]
+            ln = ep_lines[idx]
             raw = ln["text"]
             t = raw.strip()
             if not t:
                 continue
             lead = len(raw) - len(raw.lstrip())
-            font = " ".join(c for c in ln["cls"].split() if re.fullmatch(r"fs\d+", c))   # size only
-            size = max([self.css_sizes.get(c, 0) for c in ln["cls"].split()] + [1])
-            t, ins = with_gap_spaces(raw, lead, t, ln.get("gaps", ()), size)
-            bm, lm = re.search(r"bottom:([-\d.]+)px", ln["style"]), re.search(r"left:([-\d.]+)px", ln["style"])
-            bottom, left = (float(bm.group(1)) if bm else 0), (float(lm.group(1)) if lm else 0)
-            fm = re.search(r"\bf\d+\b", ln["cls"])
-            fam = fm.group(0) if fm else ""                       # font face class
-            rotated = any(c in self.css_rotated for c in ln["cls"].split())
+            bottom, left, size, fam, font = attrs[idx]
+            gaps = ln.get("gaps")
+            t, ins = with_gap_spaces(raw, lead, t, gaps, size) if gaps else (t, [])
+            rotated = bool(self.css_rotated) and any(c in self.css_rotated for c in ln["cls"].split())
             # fraction pieces ("1" raised, "⁄", "4" small) belong to the line they sit in
-            frac = prev is not None and cur is not None and re.fullmatch(r"\s*[\d⁄]{1,3}\s*", raw) \
+            frac = prev is not None and cur is not None and _FRAC_CHARS_RE.fullmatch(raw) \
                 and abs(prev["bottom"] - bottom) < 0.8 * prev["size"] and left > prev["left"] and idx not in cells
             if rotated and (prev or {}).get("rotated") and cur is not None and (
                     t[:1].islower() or (len(cur.text.split()) == 1 and len(t.split()) == 1)):
@@ -1502,13 +1837,13 @@ class EpubBook:
                 cur.add(t, {"line": idx, "start": lead, "ins": ins}, False, glue="" if t[:1].islower() else " ")
                 prev["len"] += len(t)
                 continue
-            after_num = prev is not None and re.fullmatch(r"\d{1,2}\.?", prev.get("text", ""))
+            after_num = prev is not None and _NUM_DOT_RE.fullmatch(prev.get("text", ""))
             same_line = not rotated and not (prev or {}).get("rotated") and (
                 frac or (prev is not None and abs(prev["bottom"] - bottom) < (0.6 if after_num else 0.3) * size
                          and left > prev["left"] and idx not in cells))
             if same_line and cur is not None:
                 # another piece of the same printed line (hyphen, italic word ...)
-                hy = re.fullmatch(r"[-‐‑]", t) or re.search(r"[-‐‑]$", cur.text)
+                hy = _HY_ONLY_RE.fullmatch(t) or _HY_END_RE.search(cur.text)
                 if frac:                           # "1" + "1⁄2" -> "1 1⁄2", "add" + "1⁄4" -> "add 1⁄4"
                     glue = "" if (t.startswith("⁄") or cur.text.endswith("⁄")) else " "
                 elif not hy:
@@ -1590,9 +1925,9 @@ class EpubBook:
             prev["text"] = t
         # a bare number is a page number and dropped, unless it is set much larger than the text:
         # the big step numbers of an instruction sequence ("1 First mark out ...")
-        sizes = sorted(getattr(pa, "size", 0) for pa in paras if re.search(r"[^\W\d_]", pa.text))
+        sizes = sorted(getattr(pa, "size", 0) for pa in paras if _WORD_LETTER_RE.search(pa.text))
         body = sizes[len(sizes) // 2] if sizes else 0
-        big_num = lambda pa: body and re.fullmatch(r"\d{1,2}", pa.text.strip()) and getattr(pa, "size", 0) >= 1.8 * body
+        big_num = lambda pa: body and _DIGIT12_RE.fullmatch(pa.text.strip()) and getattr(pa, "size", 0) >= 1.8 * body
         return {"W": W, "H": H, "name": name, "paras": [pa for pa in paras if keep_para(pa) or big_num(pa)]}
 
     def assets(self, p, ex):
@@ -1604,6 +1939,7 @@ class EpubBook:
             sents = []
             spans = list(sentences_of(pa))
             single = len(spans) == 1
+            unit_start = {id(uu): us for us, _ue, uu in pa.units}
             # a heading on its own line in another face ("Propagation" / "I know of nobody ..."):
             # its own paragraph, not a run-in title of the paragraph below
             own_line = False
@@ -1615,7 +1951,7 @@ class EpubBook:
                     out.append(sents); sents = []; single = len(spans) == 2
                 segs = []
                 for a, b, u in parts:
-                    us = next(us for us, ue, uu in pa.units if uu is u)
+                    us = unit_start[id(u)]
                     segs.append([u["line"], dom_offset(u, a - us), dom_offset(u, b - us)])
                 en = norm(pa.text[s:e])
                 sents.append({"id": "s%d" % n, "en": en, "zh": tr.get(en) or "", "segs": segs})
@@ -1637,8 +1973,13 @@ class EpubBook:
 FINGERPRINTS = {}       # absolute path -> content fingerprint (filled by book_id_for)
 
 
-def fingerprint(path):
-    """Identity of a book file independent of its name and folder: size + first and last MiB."""
+def fingerprint(path, fetch=False):
+    """Identity of a book file independent of its name and folder: size + first and last MiB.
+    A book that is only a stub in the cloud (cloud.is_dataless: Google Drive "stream files") is not read, whichever walk
+    of the library asks: reading it makes the provider download all of it. fetch=True: whoever asks means to have it
+    (a book the reader opened, one chosen to be translated). A walk uses walk_fingerprint() below."""
+    if not fetch and cloud.is_dataless(path):
+        raise cloud.Stub("%s is in the cloud only: not read for its fingerprint" % path)
     size = os.path.getsize(path)
     h = hashlib.sha1(str(size).encode())
     with open(path, "rb") as f:
@@ -1647,6 +1988,17 @@ def fingerprint(path):
             f.seek(-(1 << 20), 2)
             h.update(f.read(1 << 20))
     return h.hexdigest()[:16]
+
+
+def walk_fingerprint(path, base=None, lib_cache=None):
+    """A book's fingerprint, for a walk of the library, never a download: told by reading the file when it is on the disk;
+    for a stub, by what is known of it (the library cache, the index of its root `base`), else None (the book is left alone)."""
+    p = os.path.abspath(path)
+    if FINGERPRINTS.get(p):
+        return FINGERPRINTS[p]
+    if cloud.is_dataless(p):
+        return cloud.known_facts(p, base, lib_cache).get("fp")
+    return fingerprint(p)
 
 
 def register(book_id, title, kind, source, pages, total):
@@ -1665,7 +2017,7 @@ def backfill_fingerprints():
     so it is still recognised after you move or rename it."""
     books, changed = read_json(BOOKS, []), False
     for b in books:
-        if not b.get("fingerprint") and b.get("source") and os.path.exists(b["source"]):
+        if not b.get("fingerprint") and b.get("source") and os.path.exists(b["source"]) and not cloud.is_dataless(b["source"]):
             b["fingerprint"] = fingerprint(b["source"])
             changed = True
     if changed:
@@ -1682,7 +2034,7 @@ def book_id_for(path):
     reorganising the library's folders) keeps its id, and with it the built pages, notes,
     bookmarks and reading progress. The registered source path follows the file."""
     src = os.path.abspath(path)
-    fp = FINGERPRINTS.get(src) or fingerprint(src)
+    fp = FINGERPRINTS.get(src) or fingerprint(src, fetch=True)       # (a book being translated or opened: it is wanted)
     FINGERPRINTS[src] = fp
     books = read_json(BOOKS, [])
     for b in books:                                   # same content (maybe moved / renamed)
@@ -1767,10 +2119,12 @@ def title_zh(title, tr):
 
 
 # ---------------------------------------------------------------- books read as printed
-# A Chinese book needs no translation: the reader shows it as printed, two of its pages to a spread
-# (its server makes it ready, native.py), and the translator passes it by. Which books: told from
-# their own text (read once, kept in cache/lang.json), or as set by hand in the reader's library
-# (notes/native.json: fingerprint -> true: read as printed, false: translate)
+# No book is translated unless the reader asks: each is shown as printed, two of its pages to a
+# spread (its server makes it ready, native.py), and the translator passes it by. The reader's
+# library says which books to translate (notes/native.json: fingerprint -> true: read as printed,
+# false: translate); one told nothing is read as printed, unless it was translated before (its
+# pages stay readable as the translation). Whether any translating runs at all is one more switch,
+# "translate" in the app's config.json (the reader's library drawer, the menu-bar app's menu)
 NATIVE_SET = os.path.join(ROOT, "notes", "native.json")
 LANG_CACHE = os.path.join(CACHE_DIR, "lang.json")
 CJK_CHAR = re.compile(r"[㐀-䶿一-鿿豈-﫿\U00020000-\U0002ffff]")
@@ -1796,9 +2150,10 @@ def ocr_words(path, first, last, langs=OCR_ZH):
 
 
 def detect_native(path):
-    """True: a book that needs no translation (it is in Chinese). Reads some of its text: a PDF's
-    first pages and some further in (a scan: three pages read by Vision), an EPUB's chapters; with
-    nothing to read, its name."""
+    """True: a book in Chinese. Reads some of its text: a PDF's first pages and some further in (a
+    scan: three pages read by Vision), an EPUB's chapters; with nothing to read, its name. (It no
+    longer says what is translated: that is for the reader to choose, native_flag. Kept to tell the
+    language of a book where that is wanted.)"""
     named = bool(CJK_CHAR.search(os.path.basename(path)))
     if path.lower().endswith(".epub"):
         bk = EpubBook(path, "x")
@@ -1823,26 +2178,27 @@ def detect_native(path):
     return said if said is not None else named
 
 
-def native_flag(path, fp, detect=True):
-    """True: read as printed; False: to be translated; as set by hand, else as told from its text
-    (detect: read now if not told before). None: not told yet."""
-    chosen = read_json(NATIVE_SET, {})
+def translated_before(path, fp, reg=None):
+    """Has the translator built pages of this book (books.json; told by its content, else its file)?"""
+    src = os.path.abspath(path)
+    return any(b.get("pages") and (b.get("fingerprint") == fp or b.get("source") == src)
+               for b in (read_json(BOOKS, []) if reg is None else reg))
+
+
+def native_flag(path, fp, detect=True, chosen=None, reg=None):
+    """True: read as printed, whatever its language (the default); False: to be translated. As set
+    by hand (notes/native.json), else printed, unless it was translated before (it stays that).
+    `chosen`, `reg`: native.json and books.json, if the caller has them read (a loop). `detect`:
+    kept for older callers; the language no longer decides (detect_native still tells it)."""
+    chosen = read_json(NATIVE_SET, {}) if chosen is None else chosen
     if fp in chosen:
         return bool(chosen[fp])
-    told = read_json(LANG_CACHE, {})
-    if fp in told:
-        return told[fp] == "zh"
-    if not detect:
-        return None
-    try:
-        res = detect_native(path)
-    except Exception as e:
-        log("could not tell the language of %s: %s" % (path, e))
-        return None
-    told = read_json(LANG_CACHE, {})
-    told[fp] = "zh" if res else ""
-    write_json_atomic(LANG_CACHE, told)
-    return res
+    return not translated_before(path, fp, reg)
+
+
+def chosen_to_translate():
+    """Fingerprints of the books the reader asked to have translated (native.json: false)."""
+    return {fp for fp, v in read_json(NATIVE_SET, {}).items() if v is False}
 
 
 # ---------------------------------------------------------------- one book
@@ -1864,6 +2220,8 @@ def unnote_skipped(path):
 
 def process_book(book, tr, pages, title, label=""):
     if book.kind == "epub" and not book.fixed:
+        if any(b["id"] == book.id and b.get("novel") for b in read_json(BOOKS, [])):
+            return False                       # translated whole by tools/novel
         log("%s skipped %s: reflowable EPUB (only fixed-layout EPUBs are supported so far)" % (label, title))
         note_skipped(book.path, "可重排 EPUB，暂不支持")
         return False
@@ -1904,7 +2262,8 @@ def process_book(book, tr, pages, title, label=""):
 
     for i, p in enumerate(pages, 1):
         pj = os.path.join(book.outdir, "p%03d.json" % p)
-        if page_done(pj) and not missing_translations(pj, tr):
+        # (a translation brought in from outside, tools/align, is never translated over)
+        if read_json(pj, {}).get("external") or page_done(pj) and not missing_translations(pj, tr):
             done.append(p)
             continue
         status(state="running", book=title, book_id=book.id, page=p, pages=len(pages), done_in_book=i - 1)
@@ -2039,7 +2398,11 @@ def ensure_mlx_server():
 def retranslate(tr, engine="google"):
     """Translate again every sentence used on a built page whose cached translation came
     from `engine`, then patch the page JSONs in place (no re-extraction needed)."""
-    pages = sorted(glob.glob(os.path.join(WEB, "data", "*", "p[0-9][0-9][0-9].json")))
+    def ours(f):
+        d = read_json(f, {})
+        # (tools/align's pages are not the model's; the books read as printed have no translation to redo)
+        return not d.get("external") and not d.get("native")
+    pages = sorted(f for f in glob.glob(os.path.join(WEB, "data", "*", "p[0-9][0-9][0-9].json")) if ours(f))
     todo, seen = [], set()
     for f in pages:
         for para in read_json(f, {}).get("paras", []):
@@ -2069,12 +2432,28 @@ def retranslate(tr, engine="google"):
     log("retranslate: done")
 
 
+def library_files(args):
+    """(root, files) of a library folder (and the folders of --also: the reader's inbox), in the order books are
+    done: EPUBs, then top-level books first. Only names are listed: no file is opened."""
+    root = os.path.abspath(os.path.expanduser(args.path))
+    files = []
+    for top in [root] + [os.path.abspath(os.path.expanduser(x)) for x in getattr(args, "also", None) or []]:
+        for d, sub, names in os.walk(top):
+            sub[:] = [s for s in sub if args.recursive and not s.startswith(".")
+                      and os.path.join(d, s) != ROOT and not is_project(os.path.join(d, s))]
+            files += [os.path.join(d, n) for n in names if n.lower().endswith((".epub", ".pdf"))]
+    files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))
+    return root, files
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("kind", choices=["library", "pdf", "epub", "retranslate"],
                     help="retranslate: redo every sentence on built pages that Google translated")
     ap.add_argument("path", nargs="?", help="folder (library) or book file")
     ap.add_argument("--recursive", action="store_true", help="library: include sub-folders")
+    ap.add_argument("--also", action="append", default=[], metavar="DIR",
+                    help="library: another folder of books to look through (the reader's inbox); may be given again")
     ap.add_argument("--id")
     ap.add_argument("--title")
     ap.add_argument("--pages", type=page_list, help="e.g. 18-39 or 5,7,9-12 (default: all)")
@@ -2086,42 +2465,58 @@ def main():
                          'or an Ollama model name such as translategemma:12b')
     ap.add_argument("--workers", type=int, help="parallel requests to the local model "
                     "(default 4 for mlx = its batch size, 1 for Ollama)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="say which books would be translated, and stop (nothing started, no model asked for)")
     args = ap.parse_args()
     if args.workers is None:
         args.workers = 4 if args.engine == "mlx" else 1
-    if args.engine == "mlx":
-        ensure_mlx_server()
 
+    # (what is to be translated is known before anything is started: no model service, no model, not
+    # even the lock, for a run with nothing to do. Books are translated only if the reader chose it)
+    plan = None                                   # library: [(number, file)] of the books to translate
+    root = files = None
+    if args.kind == "library":
+        want = chosen_to_translate()
+        if want:
+            root, files = library_files(args)
+            # (a book that is only a stub in the cloud is told by what the library cache and its index know of it, never by
+            # reading it: that would download it; one not known so is left alone)
+            tops = [root] + [os.path.abspath(os.path.expanduser(x)) for x in args.also]
+            lcache = read_json(os.path.join(CACHE_DIR, "library-cache.json"), {})
+            plan = [(i, f) for i, f in enumerate(files, 1) if walk_fingerprint(
+                f, next((t for t in tops if f.startswith(t + os.sep)), root), lcache) in want]
+        else:
+            plan = []
+        if args.dry_run:
+            print("library: %d books chosen for translation" % len(plan))
+            for i, f in plan:
+                print("  [%d] %s" % (i, f))
+            return
+        if not plan:
+            log("library: no book is chosen for translation (the reader's library: 改为翻译); nothing to do, "
+                "the model is not asked for")
+            status(state="idle", book=None, page=None, pages=None, retry_at=None, error=None)
+            return
+    elif args.dry_run:
+        print("%s: would translate %s" % (args.kind, args.path or ""))
+        return
+    # (the model's server is asked for by the translator, at the first sentence that goes to it: Translator.ready_model)
     take_lock()
     try:
         tr = Translator(args.lang, pace=args.pace, engine=args.engine, workers=args.workers)
         if args.kind == "retranslate":
             retranslate(tr)
         elif args.kind == "library":
-            root = os.path.abspath(os.path.expanduser(args.path))
-            files = []
-            for d, sub, names in os.walk(root):
-                sub[:] = [s for s in sub if args.recursive and not s.startswith(".")
-                          and os.path.join(d, s) != ROOT and not is_project(os.path.join(d, s))]
-                files += [os.path.join(d, n) for n in names if n.lower().endswith((".epub", ".pdf"))]
-            files.sort(key=lambda f: (not f.lower().endswith(".epub"), f.count(os.sep), f.lower()))   # EPUBs, then top-level books first
             backfill_fingerprints()
             gone = [t for t in ("pdfinfo", "pdftotext", "pdftohtml") if not shutil.which(t)]
-            if gone and any(f.lower().endswith(".pdf") for f in files):
+            if gone and any(f.lower().endswith(".pdf") for _, f in plan):
                 log("PDFs skipped: %s not found (PATH %s); install poppler: brew install poppler"
                     % (", ".join(gone), os.environ.get("PATH", "")))
-                files = [f for f in files if not f.lower().endswith(".pdf")]
-            log("library %s: %d books (%d epub, %d pdf)" % (root, len(files),
-                sum(f.lower().endswith(".epub") for f in files), sum(f.lower().endswith(".pdf") for f in files)))
-            for i, f in enumerate(files, 1):
+                plan = [(i, f) for i, f in plan if not f.lower().endswith(".pdf")]
+            log("library %s: %d books (%d epub, %d pdf), %d chosen for translation" % (root, len(files),
+                sum(f.lower().endswith(".epub") for f in files), sum(f.lower().endswith(".pdf") for f in files), len(plan)))
+            for i, f in plan:
                 bid, title = book_id_for(f)
-                # (a book needing no translation: read as printed, nothing to do here. One translated
-                # before, or being translated, stays a translated one)
-                if not any(b["id"] == bid and b.get("pages") for b in read_json(BOOKS, [])) \
-                        and native_flag(f, FINGERPRINTS.get(os.path.abspath(f)) or fingerprint(f)):
-                    log("[%d/%d] %s: needs no translation, read as printed" % (i, len(files), os.path.basename(f)))
-                    unnote_skipped(f)
-                    continue
                 try:
                     book = open_book(f, bid, args.dpi)
                 except Exception as e:

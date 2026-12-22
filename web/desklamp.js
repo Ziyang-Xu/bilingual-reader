@@ -8,7 +8,7 @@
 // World coordinates are three's: x the window's x, y its y turned up, z up off the pages. U: the
 // scene's light uniforms, shared (lampS.w 1 when the lamp is lit).
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797100000';
+import { ROOM_GLSL } from './room.js?v=1797953876';
 
 const W = ([x, y, z]) => new THREE.Vector3(x, -y, z);
 
@@ -57,7 +57,13 @@ void main() {
   // (the light through the green: fullest where seen square through, thinning to dark at its turn,
   // brighter toward the mouth)
   if (glow > 0.5) c += on * vec3(0.016, 0.22, 0.115) * lampTint * (1.0 - smoothstep(0.2, 1.1, d)) * (0.22 + 0.95 * pow(nv, 1.6));
-  if (inner > 0.5) c = mix(col * (0.3 + 0.4 * nl), lampTint * col * mix(1.28, 0.82, clamp(d, 0.0, 1.0)), on);
+  if (inner > 0.5) {
+    // (unlit: white enamel inside a bell, the room let in at its mouth and less and less toward the socket,
+    // more on the side that faces the window; the sheen of the enamel over it)
+    float in_ = clamp(dot(vP - b, vec3(lampD.x, -lampD.y, lampD.z)) / reach * 1.1 + 0.42, 0.0, 1.0);
+    vec3 dim = col * (0.05 + 0.5 * in_ * in_) * (0.45 + 0.55 * nl + 0.75 * max(n.y, 0.0)) * room + polish(vP, n, vec3(0.05), 0.16) * (0.35 + 0.65 * in_);
+    c = mix(dim, lampTint * col * mix(1.28, 0.82, clamp(d, 0.0, 1.0)), on);
+  }
   if (glass > 0.5) c = mix(vec3(0.8, 0.78, 0.72) * (0.45 + 0.55 * nl), mix(vec3(1.0), lampTint, 0.35), on) + polish(vP, n, vec3(0.04), 0.1) * (1.0 - on);
   gl_FragColor = vec4(min(c, vec3(1.0)), 1.0);
 }`;
@@ -75,20 +81,34 @@ void main() {
   gl_FragColor = vec4(0.0, 0.0, 0.0, al);
 }`;
 
+// The materials outlive the lamp built of them: a program is let go of with the last material that has it, so a lamp made anew (its shade turned
+// to its aim as the page the reader has moves, the fill's) had its four shaders linked over again, 15-90 ms the first frame that drew it, which was
+// a face of a crystal's cube; kept, only the geometry is made again.
+let kept = null;
 export function deskLamp(U, rig, shade, zt) {
   const build = window.Lamp.BUILD, u = rig.u * build, H = 950 * rig.u, S = rig.S, D = rig.D, Ux = rig.U;
   const grp = new THREE.Group(), FS = fsLamp();
-  const mat = (o) => new THREE.ShaderMaterial({
-    uniforms: { ...U, col: { value: new THREE.Vector3(...o.col) }, rough: { value: o.rough ?? .3 }, metal: { value: o.metal || 0 },
-      inner: { value: o.inner ? 1 : 0 }, glass: { value: o.glass ? 1 : 0 }, glow: { value: o.glow ? 1 : 0 }, reach: { value: o.reach || 1 }, patina: { value: o.patina || 0 } },
-    vertexShader: VS, fragmentShader: FS, side: o.side ?? THREE.FrontSide,
-  });
-  const brass = mat({ col: [0.82, 0.62, 0.33], rough: 0.24, metal: 1, patina: 1 });
-  const dull = mat({ col: [0.62, 0.47, 0.25], rough: 0.42, metal: 1, patina: 1 });
-  const enamel = mat({ col: [0.035, 0.15, 0.1], rough: 0.08, glow: true, reach: shade.ru * 2.2 });
-  const reflector = mat({ col: [0.88, 0.82, 0.68], inner: true, reach: shade.ru * 1.15, side: THREE.BackSide });
-  const bulb = mat({ col: [0.9, 0.88, 0.82], glass: true });
-  const walnut = mat({ col: [0.12, 0.068, 0.04], rough: 0.2 });
+  if (kept && (kept.U !== U || kept.FS !== FS)) { for (const m of [...kept.mats.values(), ...kept.ao, kept.glow]) m?.dispose(); kept.tex?.dispose(); kept = null; }
+  kept ||= { U, FS, mats: new Map(), ao: [], glow: null, tex: null };
+  const mat = (name, o) => {
+    let m = kept.mats.get(name);
+    if (!m) {
+      m = new THREE.ShaderMaterial({
+        uniforms: { ...U, col: { value: new THREE.Vector3(...o.col) }, rough: { value: o.rough ?? .3 }, metal: { value: o.metal || 0 },
+          inner: { value: o.inner ? 1 : 0 }, glass: { value: o.glass ? 1 : 0 }, glow: { value: o.glow ? 1 : 0 }, reach: { value: 1 }, patina: { value: o.patina || 0 } },
+        vertexShader: VS, fragmentShader: FS, side: o.side ?? THREE.FrontSide,
+      });
+      kept.mats.set(name, m);
+    }
+    m.uniforms.reach.value = o.reach || 1;                      // (the one thing of them the shade's size sets)
+    return m;
+  };
+  const brass = mat('brass', { col: [0.82, 0.62, 0.33], rough: 0.24, metal: 1, patina: 1 });
+  const dull = mat('dull', { col: [0.62, 0.47, 0.25], rough: 0.42, metal: 1, patina: 1 });
+  const enamel = mat('enamel', { col: [0.035, 0.15, 0.1], rough: 0.08, glow: true, reach: shade.ru * 2.2 });
+  const reflector = mat('reflector', { col: [0.88, 0.82, 0.68], inner: true, reach: shade.ru * 1.15, side: THREE.BackSide });
+  const bulb = mat('bulb', { col: [0.9, 0.88, 0.82], glass: true });
+  const walnut = mat('walnut', { col: [0.12, 0.068, 0.04], rough: 0.2 });
   const add = (geo, m, order = 0) => { const x = new THREE.Mesh(geo, m); x.frustumCulled = false; x.renderOrder = order; grp.add(x); return x; };
   // a turned piece: its profile [r, h] round an upright axis at c (window x, y), from height z0
   const turned = (profile, c, z0, m) => {
@@ -215,26 +235,26 @@ export function deskLamp(U, rig, shade, zt) {
   }
   // the bulb, and its light about it
   add(new THREE.SphereGeometry(22 * u, 24, 16).translate(...W([S[0] + D[0] * 6 * u, S[1] + D[1] * 6 * u, S[2] + D[2] * 6 * u]).toArray()), bulb);
-  const gc = document.createElement('canvas'); gc.width = gc.height = 128;
-  const gx = gc.getContext('2d'), gr = gx.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,236,200,.85)'); gr.addColorStop(0.25, 'rgba(255,214,160,.32)'); gr.addColorStop(0.6, 'rgba(255,196,130,.08)'); gr.addColorStop(1, 'rgba(255,190,120,0)');
-  gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
-  const tex = new THREE.CanvasTexture(gc); tex.colorSpace = THREE.NoColorSpace;
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const glow = new THREE.Sprite(kept.glow ||= (() => {
+    const gc = document.createElement('canvas'); gc.width = gc.height = 128;
+    const gx = gc.getContext('2d'), gr = gx.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,236,200,.85)'); gr.addColorStop(0.25, 'rgba(255,214,160,.32)'); gr.addColorStop(0.6, 'rgba(255,196,130,.08)'); gr.addColorStop(1, 'rgba(255,190,120,0)');
+    gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
+    const tex = kept.tex = new THREE.CanvasTexture(gc); tex.colorSpace = THREE.NoColorSpace;
+    return new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  })());
   glow.position.copy(W([S[0] + D[0] * shade.open * 0.9, S[1] + D[1] * shade.open * 0.9, S[2] + D[2] * shade.open * 0.9]));
   glow.scale.set(330 * u, 330 * u, 1); glow.renderOrder = 40;
   grp.add(glow);
   // the dark under it on the table: close under the foot, and faint and wide under the shade
-  const ao = (c, rad, a, order) => {
-    const m = new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Vector2(...c) }, rad: { value: new THREE.Vector2(...rad) }, a: { value: a }, view: { value: new THREE.Vector2(innerWidth, innerHeight) } },
+  const ao = (i, c, rad, a, order) => {
+    const m = kept.ao[i] ||= new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Vector2() }, rad: { value: new THREE.Vector2() }, a: { value: 0 }, view: { value: new THREE.Vector2() } },
       vertexShader: VS, fragmentShader: AO_FS, transparent: true, depthWrite: false });
+    m.uniforms.c.value.set(...c); m.uniforms.rad.value.set(...rad); m.uniforms.a.value = a; m.uniforms.view.value.set(innerWidth, innerHeight);
     const g = new THREE.PlaneGeometry(rad[0] * 4, rad[1] * 4).translate(c[0], -c[1], zt + 0.15);
     add(g, m, order);
   };
-  ao([B[0] + 8 * u, B[1] + 12 * u], [126 * u, 119 * u], 0.64, -4);
-  ao([S[0] + 24 * u, S[1] + 40 * u], [190 * u, 150 * u], 0.24, -4);
-  return { grp, glow, dispose() {
-    grp.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); } });
-    tex.dispose(); glow.material.dispose();
-  } };
+  ao(0, [B[0] + 8 * u, B[1] + 12 * u], [126 * u, 119 * u], 0.64, -4);
+  ao(1, [S[0] + 24 * u, S[1] + 40 * u], [190 * u, 150 * u], 0.24, -4);
+  return { grp, glow, dispose() { grp.traverse((m) => { if (m.isMesh) m.geometry.dispose(); }); } };
 }

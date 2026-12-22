@@ -7,20 +7,51 @@
 // Through the glass: a plano-convex lens, magnifying more toward its rim, the last tenth of it
 // bending hard, red and blue bent a little apart there and the focus soft; on its curved face the
 // room's window mirrored (room.js). The page under it is drawn from a picture of it taken at more
-// than twice the screen's pixels (faces.py; the reader's own picture till that comes), over the
-// stacks of paper, the case, the bookmark and the table, the sentence pointed at marked as on the
-// page, in the lamp's light. Held a little above the page, the glass casts the shadow of its rim and
-// handle away from the light, and gathers the light under it into a brighter middle.
+// than twice the screen's pixels (faces.py; the reader's own picture till that comes), the sentence
+// pointed at marked as on the page; about it, the desk behind the reader's pages (the watch, the
+// crystals, the case, what lies there) drawn finer where the glass is (book.js); over it all the
+// light the room lays on the window. Held a little above the page, the glass casts the shadow of its
+// rim and handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797100000';
+import { irrUniforms } from './irradiance.js?v=1797953876';
+import { ROOM_GLSL } from './room.js?v=1797953876';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
-const TAKE = 1.7, MIN = 1.4, PUT = 1.22, MAX = 3.2;
+const FOCAL_MM = 110;                                 // physical brass reading-glass focal length (mm)
+const U_MIN = 18, U_MAX = 230, U_DEF = 56;            // lens height above page/desk (mm)
+const TAKE = 1.7, MIN = 1.25, PUT = 1.12, MAX = 4.2;
 const HANDLE = 38 * Math.PI / 180;                    // the handle: down to the right, this far below level
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const $ = (id) => document.getElementById(id);
 const setting = () => (localStorage.getItem(KEY) === 'page' ? 'page' : 'glass');
 const radius = () => clamp(innerHeight * .17, 104, 180);
+
+// Physical thin-lens imaging (1/u + 1/v = 1/f, §7.8):
+// - u < f: upright magnified virtual image (sharp in ergonomic sweet spot ~35..78 mm, blurs approaching f)
+// - u ≈ f: focal singularity (high magnification, strongly defocused)
+// - u > f: inverted real image (magnification = -f / (u - f), sharp around 1.45f..2.1f)
+export function thinLens(uMm, fMm = FOCAL_MM) {
+  const u = clamp(uMm, U_MIN, U_MAX);
+  const delta = fMm - u;
+  const nearFocus = Math.abs(delta) < 12;
+  const sign = delta >= 0 ? 1 : -1;
+  const rawMag = fMm / Math.max(12, Math.abs(delta));
+  const mag = clamp(rawMag, 0.85, MAX);
+  // Circle of confusion (0 = razor sharp, 1 = heavily defocused near focal plane)
+  let blur = 0;
+  if (sign > 0) {
+    // Virtual image: sharpest in natural reading accommodation zone (25..78 mm)
+    blur = u < 78 ? Math.max(0, (u - 70) / 38) * 0.25 : clamp((u - 78) / (fMm - 78), 0, 1);
+  } else {
+    // Real inverted image: very blurred right past f, sharpens around 155..215 mm
+    const past = u - fMm;
+    blur = past < 52 ? clamp(1 - past / 52, 0.14, 1) : clamp((past - 95) / 80, 0, 0.35);
+  }
+  if (nearFocus) blur = Math.max(blur, 0.78);
+  return { u, f: fMm, mag, sign, inverted: sign < 0, blur: clamp(blur, 0, 1) };
+}
+// Convert desired virtual magnification M -> corresponding height u < f
+const uForMag = (mag, fMm = FOCAL_MM) => clamp(fMm * (1 - 1 / Math.max(1.15, mag)), U_MIN, fMm - 18);
 
 // ------------------------------------------------------------------ the shaders
 const lampGLSL = () => window.Lamp?.GLSL || `uniform vec4 lampS, lampK; uniform vec3 lampD, lampU, lampTint, roomTint;
@@ -58,8 +89,9 @@ void main() {
   gl_FragColor = vec4(vec3(0.085, 0.075, 0.05) * s.y * (1.0 - s.x), s.x) * uFade;
 }`;
 const lensFS = () => `
-uniform sampler2D tBg, tA, tB; uniform vec4 rBg, rA, rB; uniform float hasA, hasB, uM, uFade;
+uniform sampler2D tBg, tA, tB; uniform vec4 rBg, rA, rB; uniform float hasA, hasB, uM, uSign, uBlur, uFade;
 uniform sampler2D tM; uniform vec4 rM; uniform float hasM, invM;
+uniform sampler2D tG, tL, tS, tD, tK; uniform vec4 rG, rL, rS, rD, rK; uniform float hasG, hasL, hasS, hasD, hasK, uLit;
 varying vec2 vW;
 ${lampGLSL()}
 ${ROOM_GLSL}
@@ -82,10 +114,26 @@ float lampMouth(vec3 p, vec3 n) {
 // the window under the glass, as it lies there, at q
 vec3 under(vec2 q, float bias) {
   vec3 c = texture2D(tBg, (q - rBg.xy) / rBg.zw, bias).rgb;
+  vec2 g = (q - rG.xy) / rG.zw;
+  vec4 tg = texture2D(tG, g, bias);
+  c = mix(c, tg.rgb + c * (1.0 - tg.a), inside(g) * hasG);
   vec2 a = (q - rA.xy) / rA.zw, b = (q - rB.xy) / rB.zw;
   vec4 ta = texture2D(tA, a, bias), tb = texture2D(tB, b, bias);
   c = mix(c, ta.rgb + c * (1.0 - ta.a), inside(a) * hasA);
   c = mix(c, tb.rgb + c * (1.0 - tb.a), inside(b) * hasB);
+  return c;
+}
+// the room's light on the window at q, as the sheets over it lay it: multiplied, dodged
+vec3 dodge(vec3 c, vec3 s) { return min(vec3(1.0), c / max(vec3(0.004), 1.0 - s)); }
+vec3 roomOver(vec3 c, vec2 q) {
+  vec2 l = (q - rL.xy) / rL.zw, s = (q - rS.xy) / rS.zw, k = (q - rK.xy) / rK.zw;
+  c *= mix(vec3(1.0), texture2D(tL, l).rgb, inside(l) * hasL);
+  c = dodge(c, texture2D(tS, s).rgb * (inside(s) * hasS));
+  // (the stars': multiplied, then dodged; their sheets clear where there is no page)
+  vec2 m = (q - rD.xy) / rD.zw;
+  vec4 cut = texture2D(tD, m), add = texture2D(tK, k);
+  c *= mix(vec3(1.0), cut.rgb / max(cut.a, 0.004), cut.a * inside(m) * hasD);
+  c = mix(c, dodge(c, add.rgb / max(add.a, 0.004)), add.a * inside(k) * hasK);
   return c;
 }
 void main() {
@@ -97,19 +145,30 @@ void main() {
   float edge = smoothstep(0.84, 1.0, r);
   vec3 c = vec3(0.0);
   vec2 qg = uC;
+  float defBias = uBlur * 3.8 + edge * 2.6 - 0.35;
+  float defRad = uBlur * uR * 0.042;
   for (int i = 0; i < 3; i++) {
     float k = float(i) - 1.0;                         // (red bent least)
-    float s = r * (1.0 - 0.12 * r * r) / uM * (1.0 + k * 0.0062 * r * r * (1.0 + 3.0 * edge)) + 0.3 * edge * edge * (r - 0.84);
-    vec2 q = uC + u * s * uR;
-    c[i] = under(q, edge * 2.8 - 0.35)[i];
+    float s = r * (1.0 - 0.12 * r * r) / max(0.75, uM) * (1.0 + k * 0.0062 * r * r * (1.0 + 3.0 * edge)) + 0.3 * edge * edge * (r - 0.84);
+    vec2 q = uC + u * (s * uR * uSign);
+    float v = under(q, defBias)[i];
+    if (defRad > 0.35) {
+      v = (v * 2.0
+        + under(q + vec2(defRad, 0.0), defBias)[i]
+        + under(q - vec2(defRad, 0.0), defBias)[i]
+        + under(q + vec2(0.0, defRad), defBias)[i]
+        + under(q - vec2(0.0, defRad), defBias)[i]) / 6.0;
+    }
+    c[i] = v;
     if (i == 1) qg = q;
   }
   // the reader's marks on the pages: multiplied into them; laid over, on inverted ones
   vec2 qm = (qg - rM.xy) / rM.zw;
   vec4 mk = texture2D(tM, qm) * (inside(qm) * hasM);
   c = invM > 0.5 ? c * (1.0 - mk.a) + mk.rgb : c * (1.0 - mk.a + mk.rgb);
+  c = roomOver(c, qg);
   float on = step(0.5, lampS.w);
-  if (on > 0.5) c *= lampLight(vec3(qg, 0.0), vec3(0.0, 0.0, 1.0), 1.0);
+  if (on > 0.5 && uLit < 0.5) c *= lampLight(vec3(qg, 0.0), vec3(0.0, 0.0, 1.0), 1.0);
   vec2 sh = glassShadow(qg);
   c = c * (1.0 - sh.x * 0.85) + vec3(0.07, 0.062, 0.042) * sh.y;
   // the glass itself: a faint green in it, darker toward the rim, a bright ring where the light is
@@ -155,14 +214,26 @@ const LU = {
   lampK: { value: new THREE.Vector4(1, 1, 1, 1) }, lampTint: { value: new THREE.Vector3(1, 1, 1) }, roomTint: { value: new THREE.Vector3(1, 1, 1) },
   lampR: { value: 1 }, camPos: { value: new THREE.Vector3(0, 0, 1e5) }, camOrtho: { value: 1 }, mouth: { value: new THREE.Vector3(1, 1, 1) },
   studyTint: { value: new THREE.Vector3(1, 1, 1) }, envSky: { value: new THREE.Vector3() },   // (over the reader: no day or night)
+  roomOrg: { value: new THREE.Vector4(0, 0, 0, 0) }, sunDir: { value: new THREE.Vector4(0, -1, -0.5, 0) },
+  sunCol: { value: new THREE.Vector3(1, 0.94, 0.82) }, winRect: { value: new THREE.Vector4(-690, 690, 105, 1740) },
+  ...irrUniforms,
+  winY: { value: 1300 }, candlePos: { value: new THREE.Vector4(0, 0, 0, 0) }, studyNight: { value: new THREE.Vector4(0, 0, 0, 1460) },
 };
 const U = {
-  uC: { value: new THREE.Vector2() }, uR: { value: 150 }, uH: { value: 60 }, uM: { value: 2 }, uFade: { value: 1 },
+  uC: { value: new THREE.Vector2() }, uR: { value: 150 }, uH: { value: 60 }, uM: { value: 2 }, uSign: { value: 1 }, uBlur: { value: 0 }, uFade: { value: 1 },
   uToL: { value: new THREE.Vector3(-0.42, -0.52, 0.74) },
   tBg: { value: null }, tA: { value: null }, tB: { value: null },
   rBg: { value: new THREE.Vector4(0, 0, 1, 1) }, rA: { value: new THREE.Vector4(0, 0, 1, 1) }, rB: { value: new THREE.Vector4(0, 0, 1, 1) },
   hasA: { value: 0 }, hasB: { value: 0 },
   tM: { value: null }, rM: { value: new THREE.Vector4(0, 0, 1, 1) }, hasM: { value: 0 }, invM: { value: 0 },
+  // (over the desk: the book's shadow and the paper's stacks; the light on the window: #roomLight,
+  // #roomShine, #starShade, #starLight; uLit: the lamp's light already in what is seen)
+  tG: { value: null }, rG: { value: new THREE.Vector4(0, 0, 1, 1) }, hasG: { value: 0 },
+  tL: { value: null }, rL: { value: new THREE.Vector4(0, 0, 1, 1) }, hasL: { value: 0 },
+  tS: { value: null }, rS: { value: new THREE.Vector4(0, 0, 1, 1) }, hasS: { value: 0 },
+  tD: { value: null }, rD: { value: new THREE.Vector4(0, 0, 1, 1) }, hasD: { value: 0 },
+  tK: { value: null }, rK: { value: new THREE.Vector4(0, 0, 1, 1) }, hasK: { value: 0 },
+  uLit: { value: 0 },
 };
 
 function build() {
@@ -175,7 +246,7 @@ function build() {
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 0, -1, 1, 4000);
   cam.position.z = 2000;
   const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
-  U.tBg.value = U.tA.value = U.tB.value = U.tM.value = blank;
+  U.tBg.value = U.tA.value = U.tB.value = U.tM.value = U.tG.value = U.tL.value = U.tS.value = U.tD.value = U.tK.value = blank;
   const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
   const quad = (fs, uniforms, order) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ uniforms, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false, ...over }));
@@ -187,7 +258,7 @@ function build() {
   const FS = solidFS();
   const solid = (col, rough, metal) => new THREE.ShaderMaterial({ uniforms: { ...LU, col: { value: new THREE.Vector3(...col) }, rough: { value: rough }, metal: { value: metal }, uFade: U.uFade }, vertexShader: SOLID_VS, fragmentShader: FS, ...over });
   const brass = solid([.8, .6, .31], .24, 1), dim = solid([.55, .41, .2], .38, 1), ebony = solid([.1, .065, .045], .12, 0);
-  return (R = { canvas, gl, scene, cam, shadow, lens, grp, brass, dim, ebony, rim: 0, size: 0, tex: new Map(), bg: null, bgKey: '' });
+  return (R = { canvas, gl, scene, cam, shadow, lens, grp, brass, dim, ebony, blank, rim: 0, size: 0, tex: new Map(), bg: null, bgKey: '', desk: null, deskTex: null, sheets: {} });
 }
 // the rim and handle, for a glass of radius r
 function mount(r) {
@@ -255,16 +326,99 @@ function pictures(cx, cy, r) {
   dropTextures(keep);
   return waiting;
 }
-// the rest of the window under the glass: the table, the book's shadow, the case, the bookmark, the
-// stacks of paper at the sides; drawn into one picture, afresh when the glass is taken up or the
-// pages change. True while something of it is still to come
+// the desk behind the pages, drawn finer where the glass is (book.js deskCrop): taken again when the
+// glass has moved off what was taken, magnifies much more or less, or the desk there is drawn anew
+let deskVer = 0;
+const meets = (a, c) => a.x < c.x + c.side && a.x + a.w > c.x && a.y < c.y + c.side && a.y + a.h > c.y;
+document.addEventListener('deskpaint', (e) => {
+  if (!R) return;
+  const { part, lit } = e.detail, c = R.desk;
+  const seen = !part || !c || meets(part, c);
+  if (seen) deskVer++;
+  if (lit) for (const s of Object.values(R.sheets)) s.stale = true;
+  if (out && (seen || lit)) draw();
+});
+// (whether all the glass shows is page: the desk then need not be had again)
+function onPage(cx, cy, r) {
+  const rs = pages().map(([, e]) => e && Zoom.rect(e)).filter(Boolean);
+  const within = (x0, y0, x1, y1) => cx - r >= x0 && cy - r >= y0 && cx + r <= x1 && cy + r <= y1;
+  if (rs.some((b) => within(b.left, b.top, b.right, b.bottom))) return true;
+  const [a, b] = rs;
+  return !!b && b.left - a.right < 2 && within(a.left, Math.max(a.top, b.top), b.right, Math.min(a.bottom, b.bottom));
+}
+function deskUnder(cx, cy) {
+  const A = window.BookAnim;
+  if (!A?.deskCrop || !document.documentElement.dataset.desk) return false;
+  const rs = U.uR.value * (.9 / Math.max(.75, U.uM.value) + .06 + .045 * U.uBlur.value) + 3;   // (how far the glass sees)
+  const fine = Math.min(U.uM.value * Math.min(devicePixelRatio || 1, 2), 8);                 // (px to a css px of the desk)
+  const c = R.desk;
+  const had = c && c.W === innerWidth && c.H === innerHeight;
+  if (!had || (!onPage(cx, cy, rs) && (c.ver !== deskVer || cx - rs < c.x || cy - rs < c.y || cx + rs > c.x + c.side || cy + rs > c.y + c.side
+    || Math.abs(Math.log(c.n / c.side / Math.min(fine, 1024 / c.side))) > .25))) {
+    const side = Math.ceil((2 * rs + 56) / 32) * 32, n = Math.min(1024, Math.ceil(side * fine / 64) * 64);
+    const x = Math.round(cx - side / 2), y = Math.round(cy - side / 2);
+    const data = A.deskCrop(x, y, side, n);
+    if (!data) return !!had;
+    if (R.deskTex?.image.width !== n) {
+      R.deskTex?.dispose();
+      R.deskTex = new THREE.DataTexture(data, n, n);
+      Object.assign(R.deskTex, { colorSpace: THREE.NoColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 });
+    } else R.deskTex.image.data = data;
+    R.deskTex.needsUpdate = true;
+    R.desk = { x, y, side, n, ver: deskVer, W: innerWidth, H: innerHeight };
+  }
+  const q = R.desk;
+  U.tBg.value = R.deskTex; U.rBg.value.set(q.x, q.y + q.side, q.side, -q.side);   // (bottom row first)
+  return true;
+}
+// the light laid over the window's pages (book.js), as it is there
+function roomSheets() {
+  for (const [k, id] of [['L', 'roomLight'], ['S', 'roomShine'], ['D', 'starShade'], ['K', 'starLight']]) {
+    const box = inStudy() ? null : $(id), c = box && !box.hidden ? box.firstElementChild : null;
+    const s = R.sheets[k] || (R.sheets[k] = { t: null, stale: true });
+    if (!c?.width) { U[`has${k}`].value = 0; continue; }
+    if (s.stale || s.t?.image !== c) {
+      s.t?.dispose(); s.stale = false;
+      s.t = Object.assign(new THREE.CanvasTexture(c), { flipY: false, colorSpace: THREE.NoColorSpace, premultiplyAlpha: true, generateMipmaps: false, minFilter: THREE.LinearFilter });
+    }
+    U[`t${k}`].value = s.t; U[`has${k}`].value = 1;
+    U[`r${k}`].value.set(parseFloat(c.style.left), parseFloat(c.style.top), parseFloat(c.style.width), parseFloat(c.style.height));
+  }
+}
+// the rest of the window under the glass: the desk (or, with none behind the pages, the table), the
+// book's shadow, the case, the bookmark, the stacks of paper at the sides; what lies over the desk
+// drawn into one picture, afresh when the glass is taken up or the pages change. True while something
+// of it is still to come
 const tiles = new Map();
 const tile = (u) => {
   if (!tiles.has(u)) { const im = new Image(); im.onload = () => draw(); im.src = u; tiles.set(u, im); }
   return tiles.get(u);
 };
-function ground() {
+function ground(cx, cy) {
   const dpr = Math.min(devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight;
+  // Inside the 3D study: snapshot the live WebGL study canvas directly under the thin-lens magnifier (§7.8)
+  if (document.body.classList.contains('shelf')) {
+    const src = document.querySelector('.bk-scene');
+    if (!src || !src.width) return false;
+    const c = R.bgCanvas || (R.bgCanvas = document.createElement('canvas'));
+    if (c.width !== src.width || c.height !== src.height) { c.width = src.width; c.height = src.height; }
+    c.getContext('2d').drawImage(src, 0, 0);
+    if (!R.bg || R.bg.image !== c) {
+      R.bg?.dispose();
+      R.bg = new THREE.CanvasTexture(c); R.bg.flipY = false; R.bg.colorSpace = THREE.NoColorSpace;
+      R.bg.minFilter = THREE.LinearMipmapLinearFilter; R.bg.anisotropy = 4;
+    }
+    R.bg.needsUpdate = true;
+    R.bgKey = 'study';
+    U.tBg.value = R.bg; U.rBg.value.set(0, 0, W, H);
+    U.hasA.value = U.hasB.value = U.hasM.value = U.hasG.value = 0;
+    U.uLit.value = 1;
+    roomSheets();
+    return false;
+  }
+  const room = !!document.documentElement.dataset.room;   // (the room's light on the pages: the case and ribbon 3D)
+  U.uLit.value = room ? 1 : 0;
+  roomSheets();
   const sheets = pages().map(([, e]) => e);
   if (!sheets[0] && !sheets[1]) return false;
   const bases = ['l', 'r'].map((s) => window.baseRect?.(s) || null);
@@ -273,21 +427,28 @@ function ground() {
   sheets.forEach((e, i) => { if (e && !stacks[i]) { Faces.want(+e.dataset.p, i ? 'rbase' : 'vbase', undefined, true); waiting = true; } });
   const urls = [...getComputedStyle(document.body).backgroundImage.matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)].map((q) => q[1].replace(/\\(.)/g, '$1')).slice(0, 3);
   const ims = urls.map(tile);
-  const sh = $('bookShadow'), shr = sh && !sh.hidden ? sh.getBoundingClientRect() : null;
-  const key = [W, H, dpr, JSON.stringify(bases), sheets.map((e) => e?.dataset.p), stacks.map((b) => !!b), ims.map((im) => im.complete),
+  const sh = $('bookShadow'), shr = !room && sh && !sh.hidden ? sh.getBoundingClientRect() : null;   // (room: the 3D book's own)
+  const desk = deskUnder(cx, cy);
+  const key = [W, H, dpr, desk, room, JSON.stringify(bases), sheets.map((e) => e?.dataset.p), stacks.map((b) => !!b), ims.map((im) => im.complete),
     shr && [shr.left, shr.top, shr.width, shr.height]].join('|');
-  if (R.bgKey === key) return waiting;
+  const lay = () => {
+    if (desk) { U.tG.value = R.bg; U.rG.value.set(0, 0, W, H); U.hasG.value = 1; }
+    else { U.tBg.value = R.bg; U.rBg.value.set(0, 0, W, H); U.hasG.value = 0; }
+  };
+  if (R.bgKey === key) { lay(); return waiting; }
   const c = R.bgCanvas || (R.bgCanvas = document.createElement('canvas'));
   c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
   const x = c.getContext('2d');
   x.scale(dpr, dpr);
-  // (the table as style.css lays it: a gradient under three pictures repeated)
-  x.save(); x.translate(W / 2, 0); x.scale(1.2 * W, .8 * H);
-  const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, '#3c1c23'); g.addColorStop(1, '#241216');
-  x.fillStyle = g; x.fillRect(-1, -.01, 2, 2.6); x.restore();
-  for (const im of [...ims].reverse()) {
-    if (!im.complete || !im.naturalWidth) continue;
-    x.fillStyle = x.createPattern(im, 'repeat'); x.fillRect(0, 0, W, H);
+  // (the table as style.css lays it, where no desk is behind: a gradient under three pictures repeated)
+  if (!desk) {
+    x.save(); x.translate(W / 2, 0); x.scale(1.2 * W, .8 * H);
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, '#401c26'); g.addColorStop(1, '#2e161d');
+    x.fillStyle = g; x.fillRect(-1, -.01, 2, 2.6); x.restore();
+    for (const im of [...ims].reverse()) {
+      if (!im.complete || !im.naturalWidth) continue;
+      x.fillStyle = x.createPattern(im, 'repeat'); x.fillRect(0, 0, W, H);
+    }
   }
   // (the book's shadow, as #bookShadow casts it, and the lamp's of the book)
   if (shr) {
@@ -300,7 +461,7 @@ function ground() {
       if (cv.width && b.width) x.drawImage(cv, b.left, b.top, b.width, b.height);
     }
   }
-  for (const id of ['bookCase', 'bookMark']) {
+  for (const id of room ? [] : ['bookCase', 'bookMark']) {
     const el = $(id), cv = el && !el.hidden && el.firstElementChild;
     if (!cv?.width) continue;
     const w = parseFloat(el.style.width), h = parseFloat(el.style.height), b = el.getBoundingClientRect();
@@ -310,9 +471,9 @@ function ground() {
   stacks.forEach((bm, i) => { const r = bases[i]; if (bm && r) x.drawImage(bm, r.x, r.y, r.w, r.h); });
   R.bg?.dispose();
   R.bg = new THREE.CanvasTexture(c); R.bg.flipY = false; R.bg.colorSpace = THREE.NoColorSpace;
-  R.bg.minFilter = THREE.LinearMipmapLinearFilter; R.bg.anisotropy = 4;
+  R.bg.premultiplyAlpha = true; R.bg.minFilter = THREE.LinearMipmapLinearFilter; R.bg.anisotropy = 4;
   R.bgKey = key;
-  U.tBg.value = R.bg; U.rBg.value.set(0, 0, W, H);
+  lay();
   return waiting;
 }
 // the reader's marks on the pages (marks.js: pencil, red ink, the rule and the hand in the margin),
@@ -363,40 +524,77 @@ function marks() {
 document.addEventListener('marks', () => { if (out) draw(); });
 
 // ------------------------------------------------------------------ in the hand
-let out = false, M = TAKE, m = MIN, up = 0, at = [0, 0], to = [0, 0], from = [0, 0], pointer = null;
-let req = 0, last = 0, later = 0, forget = 0, lift = 1, liftAt = 0;
+let out = false, heightMm = U_DEF, curH = U_DEF, M = TAKE, m = MIN, up = 0, at = [0, 0], to = [0, 0], from = [0, 0], pointer = null;
+let req = 0, last = 0, later = 0, forget = 0, lift = 1, liftAt = 0, tipEl = null, tipHideT = 0;
 const ease = (t) => t * t * (3 - 2 * t);
+const inStudy = () => document.body.classList.contains('shelf');
 const possible = () => {
   const c = document.body.classList;
-  return c.contains('book') && !['shelf', 'face', 'mode-list'].some((k) => c.contains(k)) && !window.BookAnim?.busy?.() && !window.BookAnim?.shelfOpen?.();
+  if (c.contains('face')) return false;
+  if (c.contains('shelf')) return true;                 // usable inside the 3D study too (§7.8)!
+  return (c.contains('book') || c.contains('deck')) && !c.contains('mode-list') && !window.BookAnim?.busy?.();
 };
-const turning = () => !!document.querySelector('.row.turning') || S.turnBusy;
-const overPages = (x, y) => pages().some(([, e]) => { if (!e) return false; const r = e.getBoundingClientRect(); return x > r.left - 30 && x < r.right + 30 && y > r.top - 20 && y < r.bottom + 20; });
-// (where it comes from and goes back to: the desk, off to the lower left)
-const aside = (y) => [-radius() * 2.2, Math.min(innerHeight - 40, y + radius() * 1.6)];
+const turning = () => !inStudy() && S.turn.state !== 'idle';
+const overPages = (x, y) => inStudy() || pages().some(([, e]) => { if (!e) return false; const r = e.getBoundingClientRect(); return x > r.left - 30 && x < r.right + 30 && y > r.top - 20 && y < r.bottom + 20; });
+// (where it comes from and goes back to: in the study, lifted directly from the actual 3D desk magnifier's
+// coordinates so the desk prop itself flies up to the user's eye and lands back down — ISSUE-03!)
+const restOrigin = (y) => {
+  if (inStudy()) {
+    const p = window.BookAnim?.lensScreenPos?.();
+    if (p) return p;
+  }
+  return [-radius() * 2.2, Math.min(innerHeight - 40, y + radius() * 1.6)];
+};
+
+function showLensHud(opt) {
+  if (!tipEl) {
+    tipEl = document.createElement('div');
+    tipEl.id = 'lensHud';
+    document.body.append(tipEl);
+  }
+  const kind = opt.inverted ? '倒立实像' : opt.blur > 0.45 ? '近焦点虚化' : '正立虚像';
+  tipEl.textContent = `${inStudy() ? '镜高' : '离纸'} ${Math.round(opt.u)} mm · ${opt.mag.toFixed(1)}× ${kind} · 滚轮/双指调高`;
+  tipEl.classList.add('on');
+  clearTimeout(tipHideT);
+  tipHideT = setTimeout(() => tipEl?.classList.remove('on'), 2200);
+}
 
 function take(x, y, mag = TAKE) {
   if (!possible() || (!R && !build())) return false;
-  if (!out && up <= 0) { from = aside(y); at = [...from]; m = MIN; }
-  out = true; M = clamp(mag, MIN, MAX); to = [x, y];
+  if (!out && up <= 0) { from = restOrigin(y); at = [...from]; curH = U_MIN; }
+  // Hide the 3D desk magnifier BEFORE snapshotting .bk-scene so the desk spot is physically empty while held!
+  window.BookAnim?.setDeskLensHeld?.(true);
+  out = true; heightMm = uForMag(mag); M = clamp(mag, MIN, MAX); to = [x, y];
   R.bgKey = '';
   held(true);
+  showLensHud(thinLens(heightMm));
   draw();
   return true;
 }
 function put() {
   if (!out) return false;
   out = false; lift = 1;
-  from = aside(at[1]);
+  from = restOrigin(at[1]);
   held(false);
+  tipEl?.classList.remove('on');
   draw();
   return true;
 }
 // (gone at once: the book is shut, or the study looked at)
 function drop() {
   out = false; up = 0; lift = 1;
+  window.BookAnim?.setDeskLensHeld?.(false);
   held(false);
   if (R) { R.canvas.hidden = true; dropTextures(new Set()); }
+  dropDesk();
+}
+function dropDesk() {
+  window.BookAnim?.deskCropDone?.();
+  if (!R) return;
+  R.deskTex?.dispose(); R.deskTex = null; R.desk = null;
+  for (const s of Object.values(R.sheets)) { s.t?.dispose(); s.t = null; s.stale = true; }
+  U.tBg.value = U.tG.value = U.tL.value = U.tS.value = U.tD.value = U.tK.value = R.blank;
+  R.bgKey = '';
 }
 // in hand, no pointer is drawn over the pages; laid down, its sharp pictures are let go in a while
 const CURSOR = 'html.glassing, html.glassing * { cursor: none !important; }';
@@ -418,16 +616,17 @@ function step(now) {
   last = now;
   if (!possible() && (out || up > 0)) { drop(); return; }
   const want = out ? 1 : 0;
-  up = want > up ? Math.min(want, up + dt / .32) : Math.max(want, up - dt / .24);
-  if (up <= 0 && !out) { R.canvas.hidden = true; return; }
+  up = want > up ? Math.min(want, up + dt / .36) : Math.max(want, up - dt / .28);
+  if (up <= 0 && !out) { R.canvas.hidden = true; window.BookAnim?.setDeskLensHeld?.(false); dropDesk(); return; }
   // (the pages turning under it: held aside till they lie)
   const turn = turning();
   R.canvas.style.visibility = turn ? 'hidden' : '';
   if (turn) { R.bgKey = ''; clearTimeout(later); later = setTimeout(draw, 80); return; }
   const f = 1 - Math.pow(1e-12, dt);                  // (follows the hand: all but there in a few frames)
   at = [at[0] + (to[0] - at[0]) * f, at[1] + (to[1] - at[1]) * f];
-  const mWant = clamp(M, MIN, MAX);
-  m += (mWant - m) * (1 - Math.pow(1e-6, dt));
+  curH += (heightMm - curH) * (1 - Math.pow(1e-6, dt));
+  const opt = thinLens(curH);
+  m = opt.mag;
   const k = ease(up), r = radius();
   const cx = from[0] + (at[0] - from[0]) * k, cy = from[1] + (at[1] - from[1]) * k;
   const size = Math.ceil(r * 4.8), ox = Math.round(cx - r * 1.6), oy = Math.round(cy - r * 1.6);
@@ -435,9 +634,15 @@ function step(now) {
   if (R.size !== size) { R.size = size; R.gl.setSize(size, size, false); R.canvas.style.width = R.canvas.style.height = `${size}px`; }
   R.canvas.style.transform = `translate(${ox}px, ${oy}px)`;
   R.cam.left = ox; R.cam.right = ox + size; R.cam.top = -oy; R.cam.bottom = -(oy + size); R.cam.updateProjectionMatrix();
-  const grow = .72 + .28 * k;                          // (nearer the eye as it comes up)
-  U.uC.value.set(cx, cy); U.uR.value = r * grow; U.uM.value = 1 + (m - 1) * k;
-  U.uH.value = 6 + r * .34 * k; U.uFade.value = Math.min(1, up * 2.5);
+  const hRatio = curH / FOCAL_MM;                      // (higher off paper -> closer to eye, larger rim & softer/farther shadow!)
+  const startScale = inStudy() ? .34 : .70;
+  const grow = (startScale + (1 - startScale) * k) * (0.90 + 0.16 * clamp(hRatio, 0.2, 2.0));
+  U.uC.value.set(cx, cy); U.uR.value = r * grow;
+  U.uM.value = 1 + (opt.mag - 1) * k;
+  U.uSign.value = opt.sign;
+  U.uBlur.value = opt.blur * k;
+  U.uH.value = 8 + r * (0.14 + 0.42 * hRatio) * k;
+  U.uFade.value = inStudy() ? Math.min(1, 0.45 + up * 2.2) : Math.min(1, up * 2.5);
   R.grp.position.set(cx, -cy, U.uH.value); R.grp.scale.setScalar(grow);
   R.shadow.scale.set(size, size, 1); R.shadow.position.set(ox + size / 2, -(oy + size / 2), 0);
   R.lens.scale.set(r * grow * 2 + 4, r * grow * 2 + 4, 1); R.lens.position.set(cx, -cy, 0);
@@ -453,11 +658,11 @@ function step(now) {
   const L = LU.lampS.value;
   if (L.w > .5) U.uToL.value.set(L.x - cx, L.y - cy, Math.max(200, L.z)).normalize();
   else U.uToL.value.set(-.42, -.52, .74).normalize();
-  const wait = [ground(), pictures(cx, cy, r)].some(Boolean);
-  marks();
+  const wait = inStudy() ? (ground(cx, cy), false) : [ground(cx, cy), pictures(cx, cy, r)].some(Boolean);
+  if (!inStudy()) marks();
   R.canvas.hidden = false;
   R.gl.render(R.scene, R.cam);
-  if (Math.abs(to[0] - at[0]) + Math.abs(to[1] - at[1]) > .3 || Math.abs(mWant - m) > .004 || up !== want) draw();
+  if (Math.abs(to[0] - at[0]) + Math.abs(to[1] - at[1]) > .3 || Math.abs(heightMm - curH) > .15 || up !== want) draw();
   else if (wait && out) { clearTimeout(later); later = setTimeout(draw, 150); }
 }
 
@@ -475,28 +680,48 @@ function pinch(f, x, y) {
     if (lift > 1.045) { lift = 1; take(x, y, TAKE); }
     return;
   }
-  M = Math.min(MAX, M * f);
-  if (M < PUT) { put(); return; }
+  heightMm = clamp(heightMm + Math.log(f) * 140, U_MIN - 4, U_MAX);
+  if (heightMm <= U_MIN - 2 && f < 1) { put(); return; }
+  showLensHud(thinLens(heightMm));
   to = [x, y]; draw();
 }
+// Mouse wheel adjusts lens height u (mm) above page/desk when held (§7.8)
+addEventListener('wheel', (e) => {
+  if (!out || e.ctrlKey) return;
+  e.preventDefault(); e.stopPropagation();
+  const delta = (e.deltaMode ? e.deltaY * 18 : e.deltaY) * 0.14;
+  heightMm = clamp(heightMm - delta, U_MIN, U_MAX);
+  showLensHud(thinLens(heightMm));
+  draw();
+}, { capture: true, passive: false });
 function move(x, y, target) {
   if (target?.closest?.('#bar, #hot, .pop, #drawer, #catalog, #zoomBadge, #lampKnob')) return;
   pointer = [x, y];
   if (out) { to = [x, y]; draw(); }
 }
+function toggle() {
+  if (out) return put();
+  const [x, y] = pointer || [innerWidth * .44, innerHeight * .50];      // (wherever pointed at: the desk shows too)
+  return take(x, y, 2);
+}
 // app.js's keys (an EPUB frame's too): M takes the glass up or lays it down; Esc and 0 lay it down
 function key(e) {
   if (out && (e.key === 'Escape' || e.key === '0')) return put();
   if (e.key !== 'm' && e.key !== 'M') return false;
-  if (out) return put();
-  const [x, y] = pointer && overPages(...pointer) ? pointer : [innerWidth * .36, innerHeight * .46];
-  return take(x, y, 2);
+  return toggle();
 }
 
 addEventListener('pointermove', (e) => move(e.clientX, e.clientY, e.target), { passive: true });
 // clicked on the table (off the pages and every control): laid down
 addEventListener('pointerdown', (e) => {
-  if (out && !e.target.closest?.('.sheet, #bar, #hot, .pop, #drawer, #catalog, #lampKnob, button, input, select, a')) put();
+  if (!out || e.target.closest?.('.sheet, #bar, #hot, .pop, #drawer, #catalog, #lampKnob, button, input, select, a')) return;
+  put();
+  // (in the study the press only lays it down: nothing under it is taken up, turned over or gone to)
+  if (!inStudy()) return;
+  e.stopPropagation();
+  const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
+  addEventListener('click', eat, { capture: true, once: true });
+  addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', eat, { capture: true })), { capture: true, once: true });
 }, { capture: true });
 addEventListener('resize', () => { if (R) R.bgKey = ''; draw(); });
 document.addEventListener('lampchange', () => { if (R) R.bgKey = ''; draw(); });
@@ -515,6 +740,9 @@ showSetting();
 for (const fr of document.querySelectorAll('#main iframe')) if (fr.contentDocument?.head) frameDoc(fr.contentDocument);
 
 window.Glass = {
-  takes, pinch, key, move, frameDoc, put, drop, take, out: () => out, setting,
-  state: () => ({ out, up, m, M, at: [...at], r: radius(), tex: R ? [...R.tex.keys()].map((b) => [b.width, b.height]) : [] }),
+  takes, pinch, key, move, frameDoc, put, drop, take, toggle, thinLens,
+  setHeight: (uMm) => { heightMm = clamp(uMm, U_MIN, U_MAX); if (out) { showLensHud(thinLens(heightMm)); draw(); } },
+  out: () => out, setting,
+  state: () => ({ out, up, heightMm, curH, opt: thinLens(curH), m, M, at: [...at], r: radius(), tex: R ? [...R.tex.keys()].map((b) => [b.width, b.height]) : [] }),
 };
+window.Magnifier = window.Glass;

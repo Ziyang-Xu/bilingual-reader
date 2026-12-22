@@ -9,7 +9,7 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8765';
 const BOOKS = (process.env.BOOKS || 'seymour-pdf:124,ad16-e48b71:20,seymour-epub:60').split(',').map((s) => s.split(':'));
 const W = +(process.env.W || 1500), H = +(process.env.H || 950);
 fs.mkdirSync(OUT, { recursive: true });
-for (const f of fs.readdirSync(OUT)) fs.unlinkSync(`${OUT}/${f}`);
+for (const f of fs.readdirSync(OUT)) fs.rmSync(`${OUT}/${f}`, { recursive: true, force: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const [b0, p0] = BOOKS[0];
@@ -34,7 +34,7 @@ const GUARD = `(() => {
 // parts were left out of it too). In a tab of its own,
 // not recorded, the book just opened in a browser just started, before the scenario (recorded frame
 // by frame, or after it, the window was drawn whole even where, as a reader opens it, it was blank)
-{
+if (!process.env.NOPINCH) {
   const t2 = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: 'PUT' })).json();
   const w2 = new WebSocket(t2.webSocketDebuggerUrl);
   let i2 = 0; const p2 = new Map();
@@ -121,7 +121,7 @@ const key = async (k) => {
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 0, mobile: false });
 await send('Page.navigate', { url: `${BASE}/data/books.json` });
 await sleep(400);
-await ev(`localStorage.setItem('bkProbe','1'); localStorage.setItem('bkSlow','${process.env.SLOW || 1}'); localStorage.setItem('lamp', JSON.stringify({ on: ${process.env.LAMP === '1'} })); 1`);
+await ev(`localStorage.setItem('bkProbe','1'); localStorage.setItem('studySky','${process.env.SKY || 'day'}'); localStorage.setItem('bkSlow','${process.env.SLOW || 1}'); ${process.env.TTSLOW ? `localStorage.setItem('trueTurnSlow','${process.env.TTSLOW}');` : ''} localStorage.setItem('lamp', JSON.stringify({ on: ${process.env.LAMP === '1'} })); ${process.env.TRUEBOOK === '1' ? "localStorage.setItem('trueBook','1');" : process.env.TRUEBOOK === '0' ? "localStorage.setItem('trueBook','0');" : ''} ${process.env.TRUETURN === '1' ? "localStorage.setItem('trueTurn','1');" : process.env.TRUETURN === '0' ? "localStorage.setItem('trueTurn','0');" : ''} 1`);
 await send('Page.startScreencast', { format: 'jpeg', quality: 82, everyNthFrame: 1 });
 act('load');
 await send('Page.navigate', { url: `${BASE}/#book=${b0}&page=${p0}` });
@@ -131,15 +131,17 @@ await idle(3000, 120000); act('opened'); await sleep(800);
 async function turned(max = 90000) {
   const t0 = Date.now();
   await sleep(300);
-  while (Date.now() - t0 < max) { if (await ev('!S.turnBusy && !document.querySelector(".row.turning")')) return true; await sleep(100); }
+  while (Date.now() - t0 < max) { if (await ev('S.turn.state === "idle"')) return true; await sleep(100); }
   act('TIMEOUT'); return false;
 }
 const ONLY = process.env.ONLY || '';
-if (ONLY !== 'shelf') {
+if (ONLY !== 'shelf' && ONLY !== 'drawer') {
+if (ONLY !== 'jumps') {
 for (const [i, k] of ['ArrowRight', 'ArrowRight', 'ArrowLeft'].entries()) { act(`turn${i + 1}`); await key(k); await turned(); await sleep(600); }
 // pressed again and again while a turn is in hand: only the first is taken
 act('mash'); for (let i = 0; i < 4; i++) { await key('ArrowRight'); await sleep(70); }
 await turned(); await sleep(600);
+}
 // the page list: the leaves between turned over together, forwards and back
 for (const [name, d] of [['jumpFwd', +(process.env.JUMP || 14)], ['jumpBack', -(process.env.JUMPB || 6)]]) {
   act(name);
@@ -147,14 +149,17 @@ for (const [name, d] of [['jumpFwd', +(process.env.JUMP || 14)], ['jumpBack', -(
   await turned(); await sleep(600);
 }
 }
-// (ONLY=turns: no library, no switching: the turns alone; ONLY=shelf: the bookcase alone)
-if (!ONLY) {
+// (ONLY=turns: no library, no switching: the turns alone; ONLY=jumps: the two jumps alone; ONLY=shelf: the bookcase alone;
+// ONLY=drawer: open the book and the library drawer's open/close resize alone)
+if (!ONLY || ONLY === 'drawer') {
 act('drawerOpen');
 await ev(`document.getElementById('btnToc').click(); 1`);
 await sleep(2200);
 act('drawerClose');
 await ev(`document.getElementById('dClose').click(); 1`);
 await sleep(2200);
+}
+if (!ONLY) {
 const order = [...BOOKS.slice(1), BOOKS[0]];
 for (const [i, [b]] of order.entries()) {
   // (from the study, chosen in its catalogue)
@@ -174,7 +179,7 @@ for (const [i, [b]] of order.entries()) {
 // the bookcase: looked at (the camera lifted to it), the pointer over its books, the keys, a book
 // taken from it, back to the desk by the empty place and by Esc, a book chosen in the list (put back
 // and taken from the case), a key pressed to hurry the camera
-if (ONLY !== 'turns') {
+if (ONLY !== 'turns' && ONLY !== 'drawer' && ONLY !== 'jumps') {
   const bk = () => ev('JSON.stringify(window.__bkState ? __bkState() : null)').then((s) => JSON.parse(s || 'null'));
   const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   const click = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); };

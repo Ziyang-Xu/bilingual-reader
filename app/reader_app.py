@@ -2,12 +2,14 @@
 
 * serves the reader (serve.py, http://127.0.0.1:8765) and restarts it if it stops
 * hosts the on-demand TranslateGemma service (model_service.py, port 8090)
-* runs the background translation of your library (build.py library ...), resumable;
-  pause / resume from the menu, progress shown in the menu
+* runs the background translation of your library (build.py library ...), resumable, while the
+  switch "translate" is on (the menu's item, or the reader's library drawer: both keep it in
+  config.json); the job translates only the books chosen for it in the reader's library, and
+  with none chosen it ends at once without asking for the model; progress shown in the menu
 * clicking the app again (Launchpad / Finder) opens the reader
 
 Settings: ~/Library/Application Support/BilingualReader/config.json
-  {"library": "~/Books", "translate": true}
+  {"library": "~/Books", "translate": false}
 Login item: ~/Library/LaunchAgents/io.github.ziyang-xu.bilingual-reader.plist (menu toggle)
 """
 import json
@@ -41,6 +43,8 @@ for homebrew_bin in ("/opt/homebrew/bin", "/usr/local/bin"):
         path_entries.insert(0, homebrew_bin)
 os.environ["PATH"] = os.pathsep.join(path_entries)
 sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+import confio  # noqa: E402  (config.json, which serve.py writes too)
 import model_service  # noqa: E402
 
 SUPPORT = os.path.expanduser("~/Library/Application Support/BilingualReader")
@@ -53,22 +57,47 @@ PY = "/usr/bin/python3"           # build.py / serve.py use the system Python (+
 STATUS = os.path.join(ROOT, "cache", "status.json")
 LOCK = os.path.join(ROOT, "cache", "run.lock")
 BUILD_LOG = os.path.join(ROOT, "cache", "build.log")
+NATIVE_SET = os.path.join(ROOT, "notes", "native.json")   # which books the reader chose to translate
 RESCAN_MIN = 30                   # look for new / moved books this often when nothing is running
 
 
-def load_config():
-    try:
-        cfg = json.load(open(CONFIG))
-    except (OSError, ValueError):
-        cfg = {}
+def with_defaults(cfg):
+    cfg = dict(cfg)
     cfg.setdefault("library", "")
-    cfg.setdefault("translate", False)          # the background translation runs only once you turn it on (menu)
+    cfg.setdefault("translate", False)          # the background translation runs only once you turn it on (menu or the reader's library)
     return cfg
 
 
-def save_config(cfg):
-    os.makedirs(SUPPORT, exist_ok=True)
-    json.dump(cfg, open(CONFIG, "w"), ensure_ascii=False, indent=1)
+def load_config():
+    return with_defaults(confio.read(CONFIG))
+
+
+def save_config(changes, known=None):
+    """The keys given set in config.json, all others as they are on disk now (the server writes it too:
+    the reader's library drawer sets "translate"); in one atomic step. Returns the file as it is now.
+    `known`: what the app has, put in for a key the file has lost."""
+    return with_defaults(confio.update(CONFIG, changes, known))
+
+
+def chosen_to_translate():
+    """Has the reader chosen any book to be translated (notes/native.json: false)? As build.chosen_to_translate."""
+    try:
+        with open(NATIVE_SET, encoding="utf-8") as f:
+            chosen = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return isinstance(chosen, dict) and any(v is False for v in chosen.values())
+
+
+def toggle_action(paused, running, state):
+    """What the menu's switch does when clicked: "resume" (the switch is off), "recheck" (it is on, the job
+    is not running, whatever it last said: the library looked through again), else "pause" (on: running, or
+    nothing chosen to translate)."""
+    if paused:
+        return "resume"
+    if not running and state != "idle":
+        return "recheck"                   # (finished, interrupted, never begun, died: begun again)
+    return "pause"
 
 
 def app_bundle():
@@ -86,7 +115,8 @@ def alive(pid):
 
 def lock_pid():
     try:
-        return int(open(LOCK).read().split()[0])
+        with open(LOCK, encoding="utf-8") as f:
+            return int(f.read().split()[0])
     except (OSError, ValueError, IndexError):
         return None
 
@@ -104,10 +134,14 @@ class App(NSObject):
         self.cfg = load_config()
         self.serve = None
         self.job = None
+        # (the switch is the reader's to turn on, the menu's or the library drawer's, and is kept; the job
+        # asks for the 12B model, ~7 GB, only if some book is chosen to be translated, else it ends at once)
         self.paused = not self.cfg["translate"]
+        self.native_seen = self.native_stamp()
         self.last_scan = time.time()
         self.model_status = None                   # filled by the background thread (watch_model)
         self.pending_start = False
+        self._status_cache = (None, {})
         return self
 
     # Everything that can wait on another process (stopping build.py, claiming :8090, asking the
@@ -119,11 +153,45 @@ class App(NSObject):
         while True:
             try:
                 model_service.start()              # claim :8090 once it is free (no-op while we hold it)
-                self.model_status = json.loads(urllib.request.urlopen(
-                    "http://127.0.0.1:8090/service/status", timeout=2).read())
+                with urllib.request.urlopen("http://127.0.0.1:8090/service/status", timeout=2) as r:
+                    self.model_status = json.loads(r.read())
             except Exception:
                 self.model_status = None
             time.sleep(3)
+
+    @objc.python_method
+    def native_stamp(self):
+        try:
+            return os.stat(NATIVE_SET).st_mtime
+        except OSError:
+            return None
+
+    @objc.python_method
+    def native_changed(self):
+        """Did the books chosen to be translated change since the job began, and are some chosen now? (A
+        book put back to be read as printed, or nothing chosen at all, is no reason for a run.)"""
+        stamp = self.native_stamp()
+        if stamp == self.native_seen:
+            return False
+        self.native_seen = stamp
+        return chosen_to_translate()
+
+    @objc.python_method
+    def sync_switch(self):
+        """The reader's library drawer turns translating on and off in config.json (serve.py): the
+        job follows it, as it follows the menu."""
+        cfg, ok = confio.load(CONFIG)
+        if not ok or not os.path.exists(CONFIG):
+            return
+        want = bool(cfg.get("translate"))
+        if want == (not self.paused):
+            return
+        self.cfg["translate"] = want
+        self.paused = not want
+        if want:
+            self.start_job()
+        else:
+            self.stop_job()
 
     # ------------------------------------------------------------ lifecycle
     def applicationDidFinishLaunching_(self, _):
@@ -153,9 +221,9 @@ class App(NSObject):
             return
         if not model_service.port_free(8765):      # someone (an old serve.py) already serves the reader
             return
-        log = open(os.path.join(LOGDIR, "BilingualReader-serve.log"), "ab")
-        self.serve = subprocess.Popen([PY, "-E", os.path.join(ROOT, "serve.py")], cwd=ROOT,
-                                      stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        with open(os.path.join(LOGDIR, "BilingualReader-serve.log"), "ab") as log:
+            self.serve = subprocess.Popen([PY, "-E", os.path.join(ROOT, "serve.py")], cwd=ROOT,
+                                          stdout=log, stderr=log, stdin=subprocess.DEVNULL)
 
     @objc.python_method
     def job_running(self):
@@ -173,11 +241,14 @@ class App(NSObject):
             self.pending_start = True
             return
         self.pending_start = False
-        log = open(os.path.join(LOGDIR, "BilingualReader-translate.log"), "ab")
+        self.native_seen = self.native_stamp()
         env = dict(os.environ, BR_MODEL_SERVICE="1")   # build.py waits for our :8090, never starts its own
-        self.job = subprocess.Popen(
-            [PY, "-E", os.path.join(ROOT, "build.py"), "library", os.path.expanduser(self.cfg["library"]), "--recursive"],
-            cwd=ROOT, stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
+        cmd = [PY, "-E", os.path.join(ROOT, "build.py"), "library", os.path.expanduser(self.cfg["library"]), "--recursive"]
+        inbox = os.path.expanduser(self.cfg.get("inbox") or "")      # (the folder of new books on this machine, if there is one: looked through too)
+        if inbox and os.path.isdir(inbox):
+            cmd += ["--also", inbox]
+        with open(os.path.join(LOGDIR, "BilingualReader-translate.log"), "ab") as log:
+            self.job = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
 
     @objc.python_method
     def stop_job(self, wait=False):
@@ -250,9 +321,13 @@ class App(NSObject):
 
     def tick_(self, _):
         self.ensure_serve()
+        self.sync_switch()
         running = self.job_running()
         if self.pending_start and not running and not self.paused:
             self.start_job()
+            running = self.job_running()
+        elif not running and not self.paused and self.native_changed():
+            self.start_job()                       # a book was chosen for translation since the job began
             running = self.job_running()
         if running:
             self.last_scan = time.time()
@@ -262,22 +337,33 @@ class App(NSObject):
             self.last_scan = time.time()
         st = {}
         try:
-            st = json.load(open(STATUS))
+            stat = os.stat(STATUS)
+            sig = (stat.st_mtime_ns, stat.st_size)
+            cached = getattr(self, "_status_cache", (None, {}))
+            if sig == cached[0]:
+                st = cached[1]
+            else:
+                with open(STATUS, encoding="utf-8") as f:
+                    st = json.load(f)
+                self._status_cache = (sig, st)
         except (OSError, ValueError):
-            pass
+            self._status_cache = (None, {})
         if running:
             state = {"blocked": "等待翻译服务…", "waiting": "等待重试…"}.get(st.get("state"), "翻译中")
             pages = "第 %s/%s 页" % (st.get("page", "?"), st.get("pages", "?")) if st.get("page") else ""
-            self.i_state.setTitle_("%s %s" % (state, pages))
-            self.i_book.setTitle_("  " + (st.get("book") or "")[:46])
-            self.i_toggle.setTitle_("暂停翻译")
             pct = 100 * (st.get("page") or 0) / max(1, st.get("pages") or 1)
             self.i_state.setTitle_("%s %s（%d%%）" % (state, pages, pct))   # no text on the icon: menu bars are short
+            self.i_book.setTitle_("  " + (st.get("book") or "")[:46])
+            # (the same rule as the click: paused while the job is still on its way out says "continue")
+            self.i_toggle.setTitle_({"resume": "继续翻译", "recheck": "重新检查书库", "pause": "暂停翻译"}[
+                toggle_action(self.paused, True, st.get("state"))])
         else:
             done = st.get("state") == "finished"
-            self.i_state.setTitle_("书库已全部翻译完" if done else ("翻译已暂停" if self.paused else "翻译未运行"))
+            idle = st.get("state") == "idle" and not self.paused
+            self.i_state.setTitle_("书库已全部翻译完" if done else ("没有选定要翻译的书" if idle else ("翻译已暂停" if self.paused else "翻译未运行")))
             self.i_book.setTitle_("")
-            self.i_toggle.setTitle_("继续翻译" if not done else "重新检查书库")
+            self.i_toggle.setTitle_({"resume": "继续翻译", "recheck": "重新检查书库", "pause": "暂停翻译"}[
+                toggle_action(self.paused, False, st.get("state"))])
         self.i_book.setHidden_(not running)
         lib = self.cfg["library"]
         if not lib:
@@ -300,16 +386,25 @@ class App(NSObject):
         NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(URL))
 
     def toggleJob_(self, _):
-        if self.job_running():
+        # (by the switch, not by whether the job is running: with nothing chosen to translate it ends at
+        # once, and the switch is on all the same, to be turned off)
+        try:
+            with open(STATUS) as f:
+                state = json.load(f).get("state")
+        except (OSError, ValueError):
+            state = None
+        action = toggle_action(self.paused, self.job_running(), state)
+        if action == "pause":
             self.paused = True
             self.stop_job()
         else:
             if not self.cfg["library"]:
                 self.chooseLibrary_(None)
+            if not self.cfg["library"]:
+                return                             # (none chosen: nothing to run)
             self.paused = False
             self.start_job()
-        self.cfg["translate"] = not self.paused
-        save_config(self.cfg)
+        self.cfg = save_config({"translate": not self.paused}, self.cfg)
         self.tick_(None)
 
     def chooseLibrary_(self, _):
@@ -319,8 +414,7 @@ class App(NSObject):
         panel.setCanChooseFiles_(False)
         panel.setMessage_("选择放 PDF / EPUB 的文件夹（包括子文件夹）")
         if panel.runModal() == 1:
-            self.cfg["library"] = panel.URL().path()
-            save_config(self.cfg)
+            self.cfg = save_config({"library": panel.URL().path()}, self.cfg)
             if not self.paused:
                 self.stop_job()
                 self.start_job()
@@ -358,7 +452,8 @@ def set_login_item(bundle):
   <key>RunAtLoad</key><true/>
 </dict></plist>
 """ % (AGENT_ID, bundle)
-    open(AGENT, "w").write(plist)
+    with open(AGENT, "w", encoding="utf-8") as f:
+        f.write(plist)
 
 
 def main():

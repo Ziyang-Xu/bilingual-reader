@@ -5,13 +5,18 @@
 // turn from light to dark, the pores drawn out along it. Shared by book.js's materials, the table
 // and desklamp.js. World coordinates: x right, y back (away from you at the study), z up.
 
-// GLSL: after the lamp's (lamp.js, lampAt). camPos: the eye; camOrtho: 1 looking square down on the
-// reader (nothing mirrored there: the reader shows none); studyTint: the room's light as the day
-// goes by; envSky: the sky in the study's window ahead, mirrored (both set by book.js: at the reader
-// white and none, so nothing changes there)
+// GLSL: after the lamp's (lamp.js, lampAt). camPos: the eye; camOrtho: 1 looking square down (only
+// which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
+// light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
+// the room's own light is switched off (书房光照 off) and the reader's pages are as printed
+import { IRR_GLSL } from './irradiance.js?v=1797953876';
+
 export const ROOM_GLSL = `
-uniform vec3 camPos; uniform float camOrtho;
+${IRR_GLSL}
+uniform vec3 camPos; uniform float camOrtho, roomOff;
 uniform vec3 studyTint, envSky;
+uniform vec4 roomOrg, sunDir, winRect, candlePos, studyNight;
+uniform vec3 sunCol; uniform float winY, irrEye, irrUp;
 vec3 studyEnv(vec3 r, float rough) {
   vec3 c = mix(vec3(0.05, 0.03, 0.026), vec3(0.22, 0.18, 0.14), smoothstep(-0.45, 0.85, r.z));
   c = mix(c, vec3(0.06, 0.08, 0.075), smoothstep(0.45, 0.95, r.y) * (1.0 - abs(r.z)));
@@ -30,20 +35,181 @@ vec3 studyEnv(vec3 r, float rough) {
   vec3 f = vec3(0.8956, -0.2634, 0.3582);
   c += vec3(0.42, 0.48, 0.62) * pow(max(dot(r, f), 0.0), mix(80.0, 5.0, rough)) * 0.55;
   c *= studyTint;
-  // (the study's own window ahead over the desk: its three lights, the transom, the sky in them)
+  // (the study's large uninterrupted plate-glass window ahead over the desk: no muntin bars, §7.1)
   vec3 w2 = vec3(0.0, 0.906, 0.423), b2 = vec3(0.0, -0.423, 0.906);
   float d2 = dot(r, w2);
   if (d2 > 0.0) {
     vec2 q = vec2(r.x, dot(r, b2)) / d2;
     float s = 0.02 + rough * 0.5;
-    float pane = (1.0 - smoothstep(0.43 - s, 0.43 + s, abs(q.x))) * (1.0 - smoothstep(0.3 - s, 0.3 + s, abs(q.y)));
-    float bars = max(1.0 - smoothstep(0.012, 0.012 + s * 0.6, abs(abs(q.x) - 0.178)), 1.0 - smoothstep(0.012, 0.012 + s * 0.6, abs(q.y - 0.16)));
-    c += envSky * (pane * (1.0 - 0.6 * bars) * (1.35 - rough) + 0.12 * pow(d2, mix(18.0, 4.0, rough)));
+    float pane = (1.0 - smoothstep(0.52 - s, 0.52 + s, abs(q.x))) * (1.0 - smoothstep(0.36 - s, 0.36 + s, abs(q.y)));
+    c += envSky * (pane * (1.42 - rough) + 0.14 * pow(d2, mix(18.0, 4.0, rough)));
   }
   return c;
 }
-// the way to the eye from p
-vec3 toEye(vec3 p) { return normalize(mix(camPos - p, vec3(0.0, 0.0, 1.0), camOrtho)); }
+// The light traced through the room (tools/bake, irradiance.js) in place of the guesses below it, where there is a
+// bake of this room. A real room's walls beside a window have a hundredth of what the sill has: the eye takes
+// to that, so its even part is drawn together (the power) and the window's share is laid over it.
+// irrRel: a surface's day light, of the room's own (studyTint) as 1; irrNight: the candles' and the shelf lamps'
+bool baked() { return irrOn > 0.5 && roomOff < 0.5 && roomOrg.w > 0.0; }
+vec3 irrMm(vec3 wp) { return (wp - roomOrg.xyz) * roomOrg.w; }
+// (the window's reveal lies beyond the traced grid, whose last probes are the ones beside the candles: it saw them
+// through the wall. What it has of them comes back off the room)
+float niche(vec3 mm) { return 1.0 - 0.8 * smoothstep(winY + 2.0, winY + 60.0, mm.y); }
+vec3 irrRel(vec3 wp, vec3 n) {
+  vec3 mm = irrMm(wp), nn = normalize(n), uvw = irrAt(mm, nn);
+  float f = irrEval(texture(irrT5, uvw), nn);
+  vec3 c = vec3(1.1, 1.05, 0.98) * pow(max(f, 0.0), 0.48);
+  c *= mix(vec3(0.42, 0.33, 0.25), vec3(1.0), niche(mm));   // (and of the room's own light, only what the walnut opposite throws back)
+  if (envSky.r + envSky.g + envSky.b > 0.004) c += envSky / max(studyTint, vec3(0.1)) * 7.0 * irrSky(mm, nn) * (1.0 - 0.8 * min(1.0, studyNight.x) * smoothstep(winY - 60.0, winY + 20.0, mm.y));   // (a night sky hardly tints the reveal beside candles)
+  return c * (1.0 + irrEye);                               // (standing at the cases, the eye taken to their dimness)
+}
+// the lamp's own pool over the desk, seen from the study: its light is held to 1 over the reader's page, so the
+// desk under a lit lamp was no brighter than the room (p, n: lamp.js's, y down; none of it at the page)
+vec3 lampPool(vec3 p, vec3 n, float seen) {
+  if (lampS.w < 0.5 || irrUp < 0.004 || roomOff > 0.5) return vec3(0.0);
+  return lampTint * vec3(1.0, 0.9, 0.74) * (irrUp * 1.5 * (1.0 - lampK.w) * lampAt(p, n) * seen);
+}
+vec3 irrNight(vec3 wp, vec3 n) {
+  vec3 c = vec3(0.0);
+  if (studyNight.x < 0.004 && studyNight.y < 0.004) return c;
+  vec3 nn = normalize(n), uvw = irrAt(irrMm(wp), nn);
+  if (studyNight.x > 0.004) {                              // (by the flame itself the eye is not burnt: drawn together there)
+    float q = pow(irrEval(texture(irrT3, uvw), nn), 0.75);
+    c += mix(vec3(1.3, 0.98, 0.68), vec3(1.2, 0.95, 0.72), q / (1.0 + q)) * (studyNight.x * 1.05 * q / (1.0 + 0.55 * q));
+  }
+  if (studyNight.y > 0.004) c += vec3(1.0, 0.84, 0.62) * (studyNight.y * 1.9 * pow(irrEval(texture(irrT4, uvw), nn), 0.8));
+  return c * niche(irrMm(wp));
+}
+// The sky through the window, as a surface takes light from a bright pane: strongest on what faces it
+// near by (the sill, the reveal, the desk), less on the side walls, none on the wall it is set in. Its
+// two halves each as a patch of their area (the exact integral over the rectangle cost every frame a
+// few milliseconds). envSky its colour as the hour has it (none over the book: nothing changes there)
+float paneLight(vec3 d, vec3 n, float area) {
+  float r2 = dot(d, d);
+  vec3 l = d * inversesqrt(r2);
+  return area * max(0.0, dot(n, l)) * max(0.0, l.y) / (3.14159 * r2 + area);
+}
+vec3 skyLight(vec3 wp, vec3 n) {
+  if (roomOff > 0.5 || roomOrg.w <= 0.0 || envSky.r + envSky.g + envSky.b < 0.004) return vec3(0.0);
+  vec3 p = (wp - roomOrg.xyz) * roomOrg.w, nn = normalize(n);
+  // (its arch taken for the rectangle of as much glass)
+  float w = 0.5 * (winRect.y - winRect.x), top = winRect.w - 0.2146 * w, area = w * (top - winRect.z);
+  // (the glass is at the back of the reveal, 185 mm into the wall)
+  vec3 mid = vec3(winRect.x + 0.5 * w, winY + 185.0, 0.5 * (winRect.z + top)) - p;
+  return envSky * (1.45 * (paneLight(mid, nn, area) + paneLight(mid + vec3(w, 0.0, 0.0), nn, area)));
+}
+// what the room throws back: warm from the floor and desk onto what looks down, less of anything
+// high up toward the ceiling (both gone over the book)
+float roomHigh(vec3 wp) {
+  if (roomOff > 0.5 || roomOrg.w <= 0.0) return 1.0;
+  return 1.0 - 0.16 * smoothstep(700.0, 1900.0, (wp.z - roomOrg.z) * roomOrg.w);
+}
+vec3 floorBounce(vec3 n) {
+  if (roomOff > 0.5) return vec3(0.0);
+  return vec3(0.12, 0.075, 0.042) * max(0.0, -n.z) * studyTint;
+}
+// the lamp's pool thrown back up off the desk: a soft warm fill about it, on the wall behind and
+// what stands near (lamp.js's coordinates: y down the other way)
+vec3 lampFill(vec3 wp, vec3 n) {
+  if (lampS.w < 0.5 || roomOff > 0.5 || roomOrg.w <= 0.0) return vec3(0.0);
+  vec3 d = vec3(lampS.x, -lampS.y, roomOrg.z) - wp;                    // (toward the pool, world)
+  float r = length(d) * roomOrg.w / 620.0;
+  float w = clamp(dot(normalize(n), normalize(d)) * 0.55 + 0.45, 0.0, 1.0);
+  return lampTint * (0.2 * w / (1.0 + r * r * r));
+}
+// Direct astronomical sunlight patch projected through the unobstructed front plate-glass window (§7.5)
+// (mm outside the window's upright edges and the round arch on them, under 0 within)
+float archOut(vec4 r, vec2 p) {
+  float R = 0.5 * (r.y - r.x), x = p.x - 0.5 * (r.x + r.y), z = max(0.0, p.y - (r.w - R));
+  return length(vec2(x, z)) - R;
+}
+vec3 sunLight(vec3 wp, vec3 n) {
+  if (sunDir.w < 0.004 || roomOff > 0.5 || roomOrg.w <= 0.0) return vec3(0.0);
+  vec3 p = (wp - roomOrg.xyz) * roomOrg.w;
+  if (p.y > winY - 2.0) return vec3(0.0);
+  float denom = max(-sunDir.y, 0.04);
+  float t = (winY - p.y) / denom;
+  if (t <= 0.0) return vec3(0.0);
+  float wx = p.x - sunDir.x * t;
+  float wz = p.z - sunDir.z * t;
+  float pen = 18.0 + t * 0.028;
+  // Early-out before normalize/sqrt for the ~85% of pixels outside the sunlit window projection
+  if (wx < winRect.x - pen || wx > winRect.y + pen || wz < winRect.z - pen || wz > winRect.w + pen) return vec3(0.0);
+  float inX = 1.0 - smoothstep(-pen, pen, archOut(winRect, vec2(wx, wz)));
+  float inZ = smoothstep(winRect.z - pen, winRect.z + pen, wz);
+  float facing = sqrt(max(dot(normalize(n), -sunDir.xyz), 0.0));
+  return sunCol * (sunDir.w * inX * inZ * facing * 1.48);
+}
+// Warm breathing glow from the movable brass chamberstick candle on the desk (§7.5)
+vec3 deskCandleLight(vec3 wp, vec3 n) {
+  if (candlePos.w < 0.004 || roomOff > 0.5 || roomOrg.w <= 0.0) return vec3(0.0);
+  vec3 p = (wp - roomOrg.xyz) * roomOrg.w;
+  vec3 d = candlePos.xyz - p;
+  float r = length(d) / 390.0;
+  float ndl = clamp(dot(normalize(n), normalize(d)) * 0.68 + 0.32, 0.0, 1.0);
+  return vec3(1.26, 0.72, 0.30) * (candlePos.w * ndl / (1.0 + r * r * 1.95));
+}
+// Warm candlelight from the two wall sconces flanking the front window, illuminating Karl I & Empress Zita portraits (ISSUE-09)
+vec3 sconceLight(vec3 wp, vec3 n) {
+  if (studyNight.x < 0.004 || roomOff > 0.5 || roomOrg.w <= 0.0) return vec3(0.0);
+  vec3 p = (wp - roomOrg.xyz) * roomOrg.w;
+  vec3 nn = normalize(n);
+  vec3 acc = vec3(0.0);
+  // (each flame lights only what is near it: beyond ~2 m its share is a few percent, cut off smoothly
+  // so the far wall, floor and bookcase pay nothing for it)
+  vec3 sp0 = vec3(-796.0, winY - 66.0, 742.0), sp1 = vec3(796.0, winY - 66.0, 742.0);
+  vec3 d0 = sp0 - p, d1 = sp1 - p;
+  float q0 = dot(d0, d0), q1 = dot(d1, d1);
+  if (q0 < 4.4e6) {
+    float r = sqrt(q0) / 540.0, fade = 1.0 - smoothstep(1.4e6, 4.4e6, q0);
+    acc += vec3(1.58, 0.96, 0.48) * (clamp(dot(nn, normalize(d0)) * 0.58 + 0.42, 0.0, 1.0) / (1.0 + r * r * 1.32)) * fade;
+  }
+  if (q1 < 4.4e6) {
+    float r = sqrt(q1) / 540.0, fade = 1.0 - smoothstep(1.4e6, 4.4e6, q1);
+    acc += vec3(1.58, 0.96, 0.48) * (clamp(dot(nn, normalize(d1)) * 0.58 + 0.42, 0.0, 1.0) / (1.0 + r * r * 1.32)) * fade;
+  }
+  return acc * studyNight.x;
+}
+// The brass picture lamps under the bookcase's cornice, at dusk and by night: bright on the upper
+// shelves and falling away toward the floor, as lamps up there do (ISSUE-09)
+vec3 shelfLight(vec3 wp, vec3 n) {
+  if (studyNight.y < 0.004 || roomOff > 0.5 || roomOrg.w <= 0.0) return vec3(0.0);
+  vec3 p = (wp - roomOrg.xyz) * roomOrg.w;
+  float bx = studyNight.w;
+  float nearCase = smoothstep(bx - 880.0, bx - 220.0, p.x);
+  if (nearCase < 0.004) return vec3(0.0);
+  vec3 nn = normalize(n);
+  float dz = max(0.0, 1560.0 - p.z) / 520.0;
+  float down = clamp(dot(nn, normalize(vec3(-0.62, 0.0, 0.78))) * 0.50 + 0.50, 0.0, 1.0);
+  float wash = nearCase * down * (0.10 + 0.90 / (1.0 + dz * dz));
+  return vec3(1.02, 0.78, 0.52) * (studyNight.y * wash);
+}
+// Subtle architectural room-corner ambient occlusion approximating baked GI contact darkening (§7.4)
+// Uses fast quadratic falloff (zero exp() per pixel across 5.7M Retina pixels!)
+float roomCornerAO(vec3 wp) {
+  if (roomOff > 0.5 || roomOrg.w <= 0.0) return 1.0;
+  vec3 p = (wp - roomOrg.xyz) * roomOrg.w;
+  float dSide = min(abs(p.x + 1420.0), abs(p.x - 1560.0));
+  float dFront = abs(p.y - winY);
+  float dFloor = abs(p.z + 750.0), dCeil = abs(p.z - 1920.0);
+  float sSide = max(0.0, 1.0 - dSide / 480.0); sSide *= sSide;
+  float sFront = max(0.0, 1.0 - dFront / 480.0); sFront *= sFront;
+  float sFloor = max(0.0, 1.0 - dFloor / 310.0); sFloor *= sFloor;
+  float sCeil = max(0.0, 1.0 - dCeil / 480.0); sCeil *= sCeil;
+  float wallCorner = sSide * sFront;
+  float floorJoint = sFloor * min(1.0, sFront + sSide);
+  return clamp(1.0 - 0.26 * wallCorner - 0.16 * floorJoint - 0.14 * sCeil * 0.45, 0.68, 1.0);
+}
+// Gentle ACES filmic highlight rolloff (identity with the room's light off)
+vec3 studyTone(vec3 c) {
+  vec3 x = max(c, vec3(0.0));
+  vec3 aces = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  return mix(mix(min(c, vec3(1.0)), aces, 0.42), min(c, vec3(1.0)), roomOff);
+}
+// the way to the eye from p (the one direction turned smoothly into the other as the camera goes over
+// from looking square down to its own place: unmixed lengths, the far eye of perspective had it all
+// but the last thousandth, and every glint jumped at the start of a move)
+vec3 toEye(vec3 p) { return normalize(mix(normalize(camPos - p), vec3(0.0, 0.0, 1.0), camOrtho)); }
 // the room mirrored at p of normal n (f0 how it mirrors head on, a metal's own colour; more at a
 // glance: F)
 vec3 sheen(vec3 p, vec3 n, vec3 f0, float rough, out vec3 F) {
@@ -56,9 +222,9 @@ vec3 sheen(vec3 p, vec3 n, vec3 f0, float rough, out vec3 F) {
 // what its polish adds at a point p of normal n: the room mirrored, and the lamp's glint
 vec3 polish(vec3 p, vec3 n, vec3 f0, float rough) {
   // (where it turns much within a pixel, a thin bead or rim, mirrored duller, as the pixel takes all
-  // its turns together: else their glints flashed on and off as the head moved)
+  // its turns together: else their glints flashed on and off as the head moved, ISSUE-07)
   vec3 tx = dFdx(n), ty = dFdy(n);
-  rough = min(1.0, sqrt(rough * rough + min(0.18, 0.5 * (dot(tx, tx) + dot(ty, ty)))));
+  rough = min(1.0, sqrt(rough * rough + min(0.40, 0.90 * (dot(tx, tx) + dot(ty, ty)))));
   vec3 F, c;
   c = sheen(p, n, f0, rough, F);
   vec3 v = toEye(p);
