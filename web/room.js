@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1797964091';
+import { IRR_GLSL } from './irradiance.js?v=1797965020';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}
@@ -138,7 +138,7 @@ vec3 sunLight(vec3 wp, vec3 n) {
   float inX = 1.0 - smoothstep(-pen, pen, archOut(winRect, vec2(wx, wz)));
   float inZ = smoothstep(winRect.z - pen, winRect.z + pen, wz);
   float facing = sqrt(max(dot(normalize(n), -sunDir.xyz), 0.0));
-  return sunCol * (sunDir.w * inX * inZ * facing * 1.48);
+  return sunCol * (sunDir.w * inX * inZ * facing * 1.25);
 }
 // Warm breathing glow from the movable brass chamberstick candle on the desk (§7.5)
 vec3 deskCandleLight(vec3 wp, vec3 n) {
@@ -204,7 +204,9 @@ float roomCornerAO(vec3 wp) {
 vec3 studyTone(vec3 c) {
   vec3 x = max(c, vec3(0.0));
   vec3 aces = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-  return mix(mix(min(c, vec3(1.0)), aces, 0.42), min(c, vec3(1.0)), roomOff);
+  // (straight up to 0.7, then let down softly: cut off at 1, the evening sun on the wall's painting was a flat yellowish white)
+  vec3 soft = mix(c, 1.0 - 0.3 * exp(-(x - 0.7) / 0.3), step(0.7, c));
+  return mix(mix(soft, aces, 0.42), min(c, vec3(1.0)), roomOff);
 }
 // the way to the eye from p (the one direction turned smoothly into the other as the camera goes over
 // from looking square down to its own place: unmixed lengths, the far eye of perspective had it all

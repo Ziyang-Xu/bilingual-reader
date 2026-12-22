@@ -149,22 +149,6 @@ vec3 lampTable(vec3 p, float seen) {
     const asp = clamp(Math.sqrt(R.tu / R.tv), 0.84, 1.2), big = clamp(Math.sqrt(Math.sqrt(R.tu * R.tv) / 0.6), 0.9, 1.12), k = BUILD * u;
     return { open: 62 * k, back: 78 * k, ru: 128 * k * asp * big, rv: 128 * k / asp * big };
   }
-  // how far right (towards the page) the shade reaches
-  function shadeRight(R, u) {
-    const sh = shadeOf(R, u), V = cross(R.D, R.U);
-    const c = add(R.S, R.D, sh.open);
-    return Math.max(c[0] + Math.hypot(sh.ru * R.U[0], sh.rv * V[0]), R.S[0] + 40 * u);
-  }
-
-  // how far right the lamp reaches (window px) and where it stands (world y, back on the desk), the
-  // left of its foot and where that stands (desklamp.js's base): what the bookcase is set clear of
-  // (shelf.js)
-  function extent() {
-    const R = worldRig(), H = 950 * R.u;
-    return { right: Math.max(shadeRight(R, R.u), R.S[0] + 140 * R.u), y: -R.S[1],
-      left: R.S[0] - 0.24 * H - 105 * BUILD * R.u, footY: 0.13 * H - R.S[1] };
-  }
-
   // the numbers of the light now (GLSL's uniforms, by name): over the reader, and on the desk
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
   const vals = () => valsOf(rig()), worldVals = () => valsOf(worldRig());
@@ -405,6 +389,6 @@ void main() {
   const get = () => ({ ...L });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
-  return { on, rig, worldRig, vals, worldVals, light, shade: () => shadeOf(rig(), rig().u), extent, placed, GLSL, setUniforms, BUILD, set, get };
+  return { on, rig, worldRig, vals, worldVals, light, shade: () => shadeOf(rig(), rig().u), placed, GLSL, setUniforms, BUILD, set, get };
 })();
 window.Lamp = Lamp;

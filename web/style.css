@@ -1183,6 +1183,8 @@ button svg.ic, .swrow > svg, .tabs button svg, .seg button svg {
   color: var(--ink-2); font: 12px/22px Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
 .sh-cats button:hover { color: #f6ecd4; background: rgba(255, 240, 200, .06); }
 .sh-cats button.on { color: #241806; background: linear-gradient(180deg, #e0ca97, #b49456); text-shadow: 0 1px 0 rgba(255, 245, 214, .45); }
+/* (back to the whole run: kept at the row's left end however far it is brought along) */
+.sh-cats button[data-zone="wall"]:first-child { position: sticky; left: 0; z-index: 1; background: #17110b; box-shadow: -8px 0 0 #17110b, 8px 0 8px #17110b; }
 .sh-cats button i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid rgba(255, 240, 198, .55); flex: none; }
 .sh-cats button em { font-style: normal; opacity: .72; font-size: 11px; }
 /* catalogue category dot & management controls */

@@ -1128,7 +1128,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1797964091';
+    el.src = 'pagecurl.js?v=1797965020';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -2791,7 +2791,6 @@ function headRooms(qs, body) {
     p.el.style.height = p.height;
   }
 }
-function headRoom(q, body) { headRooms([q], body); }
 
 function lastTpOf(el) {
   for (let c = el.lastElementChild; c; c = c.previousElementSibling) if (c.classList.contains('tp')) return c;
@@ -2876,7 +2875,6 @@ function fitBoxes(items) {
   }
 }
 
-function fitBox(el, lh, maxScale = 2.5) { fitBoxes([{ el, lh, maxScale }]); }
 
 // Spread the lines of fitted boxes over their height (up to double spacing).
 function spreadBoxes(list) {

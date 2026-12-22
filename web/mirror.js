@@ -51,7 +51,6 @@ export function drawMirror(gl, scene, eye, z, camPos, hide) {
   // (where a point of the desk is in it: as the eye sees it, x reversed)
   mirUniforms.mirM.value.set(-.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, 1, 0, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
 }
-export const dropMirror = () => { rt?.dispose(); rt = null; mirUniforms.mirT.value = null; mirUniforms.mirK.value = 0; };
 
 export const MIRROR_GLSL = `
 uniform sampler2D mirT; uniform mat4 mirM; uniform float mirK; uniform vec2 mirPx;

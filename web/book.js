@@ -20,23 +20,23 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797964091';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797964091';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797964091';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797964091';
-import { viewReady } from './outdoor.js?v=1797964091';
-import { mountsReady } from './mounts.js?v=1797964091';
-import { galleryReady } from './chamber.js?v=1797964091';
-import { ROOM, MAP_ON } from './chamber.js?v=1797964091';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797964091';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797964091';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797964091';
-import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797964091';
+import { deskLamp } from './desklamp.js?v=1797965020';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797965020';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797965020';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797965020';
+import { viewReady } from './outdoor.js?v=1797965020';
+import { mountsReady } from './mounts.js?v=1797965020';
+import { galleryReady } from './chamber.js?v=1797965020';
+import { ROOM, MAP_ON } from './chamber.js?v=1797965020';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797965020';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797965020';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797965020';
+import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797965020';
 await Promise.race([bindingReady, new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797964091';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797964091';
-import { deskWatch } from './deskwatch.js?v=1797964091';
-import { makePost } from './post.js?v=1797964091';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797965020';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797965020';
+import { deskWatch } from './deskwatch.js?v=1797965020';
+import { makePost } from './post.js?v=1797965020';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -5716,7 +5716,16 @@ function hudWhere() {
       const chip = (id, title, inner) => `<button data-zone="${esc(id)}"${(shelf.focused() || 'wall') === id ? ' class="on"' : ''} title="${esc(title)}">${inner}</button>`;
       catEl.innerHTML = chip('wall', '看整面书架（Esc）', '<span>全景</span>')
         + zones.map((z) => chip(z.id, `走近「${z.name}」（再点一下或按 Esc 回到全景）`, `<i style="background:${z.color}"></i><span>${esc(z.name)}</span><em>${z.count}</em>`)).join('');
-    }
+      // (the row of folders is longer than the window: brought along to the folder gone up to, or to the first that begins in the case before you)
+      const k = shelf.bay(), to = `${shelf.focused() || ''}|${k}`;
+      if (catEl.dataset.to !== to) {
+        const shown = !!catEl.dataset.to, i = zones.findIndex((z) => (shelf.focused() ? z.id === shelf.focused() : z.bay === k));
+        const btn = i < 0 || (!shelf.focused() && k === 0) ? catEl.firstElementChild : catEl.children[i + 1];
+        const x = btn.offsetLeft - (btn === catEl.firstElementChild ? 1e4 : shelf.focused() ? (catEl.clientWidth - btn.offsetWidth) / 2 : catEl.firstElementChild.offsetWidth + 18);
+        catEl.dataset.to = to;
+        catEl.scrollTo({ left: Math.max(0, x), behavior: shown ? 'smooth' : 'instant' });
+      }
+    } else delete catEl.dataset.to;
   }
   for (const btn of hudEl.querySelectorAll('.sh-turn')) {
     const i = beside(+btn.dataset.d);
@@ -6154,7 +6163,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797964091')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797965020')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

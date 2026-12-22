@@ -16,19 +16,19 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797964091';
-import { pbrCanvas } from './pbr.js?v=1797964091';
-import { roseFace } from './mounts.js?v=1797964091';
-import { furnish } from './furnish.js?v=1797964091';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797964091';
-import { makeOutdoor, crown } from './outdoor.js?v=1797964091';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797964091';
-import { along, windowLight } from './daytime.js?v=1797964091';
-import { loadGLB } from './glb.js?v=1797964091';
-import { makeCrest } from './crest.js?v=1797964091';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797964091';
-import { makeFlame, flicker } from './flame.js?v=1797964091';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797964091';
+import { ROOM_GLSL } from './room.js?v=1797965020';
+import { pbrCanvas } from './pbr.js?v=1797965020';
+import { roseFace } from './mounts.js?v=1797965020';
+import { furnish } from './furnish.js?v=1797965020';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797965020';
+import { makeOutdoor, crown } from './outdoor.js?v=1797965020';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797965020';
+import { along, windowLight } from './daytime.js?v=1797965020';
+import { loadGLB } from './glb.js?v=1797965020';
+import { makeCrest } from './crest.js?v=1797965020';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797965020';
+import { makeFlame, flicker } from './flame.js?v=1797965020';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797965020';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -83,7 +83,6 @@ export const ROSE = [0, -1750];                          // (the ceiling's rose,
 export const ROOM = {
   wall: 1300,                                   // the window wall, Y
   left: -1420,                                  // the wall to the left, X (full wall for the historical world map)
-  breast: -1420,                                // legacy alias (fireplace removed in §7.1)
   floor: -750, ceil: 1920,
   desk: { x0: -920, x1: 920, y0: -520, y1: 480 },
   win: { x0: -690, x1: 690, z0: 105, z1: 1740, spring: 1050 },  // one sheet of plate glass under a round arch, its crown just below the cornice
@@ -487,7 +486,7 @@ export function makeChamber(kit) {
   };
   // (the papered field from z0 up, and the frieze over it)
   const upper = (a, b, z0, uAt, order) => { wallPiece(a, b, z0, FRIEZE, paperM, uAt, order); wallPiece(a, b, FRIEZE, ROOM.ceil, friezeM, uAt, order); };
-  const { wall: Yw, left: Xl, breast: Xb, floor: Zf, ceil: Zc, win } = ROOM;
+  const { wall: Yw, left: Xl, floor: Zf, ceil: Zc, win } = ROOM;
   const Xr = kit.right, Yb = kit.back;                                   // (the wall behind the cases, the one behind you)
   const ux = (q) => q[0], uy = (q) => q[1];
   // (the window wall: left and right of the opening, over it and under it)

@@ -34,7 +34,6 @@ async function initPBR() {
 }
 
 export const pbrReady = initPBR();
-export const hasPBR = (name) => !!(loaded && loaded[name]?.diff);
 
 const texCache = new Map();
 function makeTex(bmp, { srgb = false } = {}) {
