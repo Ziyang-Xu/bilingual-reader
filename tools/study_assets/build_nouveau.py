@@ -11,6 +11,8 @@ Wikimedia Commons):
   the vase      a Favrile glass vase by Louis C. Tiffany, 1893-96 (Metropolitan Museum of Art 96.17.21; public domain):
                 its outline measured in the photograph (printed, for chamber.js VASE), its glass laid flat
                 -> web/assets/nouveau/vase.jpg
+  the fern's pot  a Grueby Faience vase in leaves, about 1900-10 (Metropolitan Museum of Art 1982.49; CC0), the same way
+                -> web/assets/nouveau/pot.jpg
 
   uv run --with numpy,pillow,scipy build_nouveau.py [DIR]    DIR: where the photographs are kept (cache/nouveau); fetched when
 """
@@ -22,7 +24,8 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, '../../web/assets')
 SRC = {'grille.jpg': 'Balcony Grille (France), 1909–11 (CH 18794821).jpg', 'frieze.jpg': 'Frieze (USA), 1900–15 (CH 18499763).jpg',
-       'klimt.jpg': 'Gustav Klimt - Schloss Kammer am Attersee III - 4318 - Österreichische Galerie Belvedere.jpg?width=1920'}
+       'klimt.jpg': 'Gustav Klimt - Schloss Kammer am Attersee III - 4318 - Österreichische Galerie Belvedere.jpg?width=1920',
+       'pot.jpg': 'Vase MET DP358620.jpg'}
 VASE = 'https://images.metmuseum.org/CRDImages/ad/original/DT205638.jpg'
 
 def fetch(d):
@@ -114,22 +117,28 @@ def picture(d):
     meta['klimt'] = 'Gustav Klimt, Schloss Kammer am Attersee III (1910). Belvedere, Vienna. Public domain, via Wikimedia Commons.'
     json.dump(meta, open(j, 'w'), indent=1, ensure_ascii=False)
 
-def vase(d):
-    im = Image.open(os.path.join(d, 'vase.jpg')).convert('RGB')
+def turned(d, name, foot=None, lip=18, tail=None, green=False):
+    """a vessel's outline and glaze from its photograph: foot, the row (at 1440 wide) its foot stands at; lip, from the far
+    edge of its mouth to the near one; tail, its last radii (of its height) where its shadow hides them;
+    green: told from the wall and its shadow by its colour alone"""
+    im = Image.open(os.path.join(d, name + '.jpg')).convert('RGB')
     im = im.resize((1440, 1440 * im.height // im.width), Image.LANCZOS)
     a = np.asarray(im, float)
     wall = np.linspace(a[:, 60:110].mean(1), a[:, -110:-60].mean(1), a.shape[1], axis=1)
     m = (a.max(2) - a.min(2) > 17) | (np.abs(a - wall).mean(2) > 34)
+    if green:
+        m = nd.gaussian_filter(a[..., 1] - (a[..., 0] + a[..., 2]) / 2, 2) > 6
     lab, n = nd.label(nd.binary_opening(m, iterations=3))
     m = nd.binary_fill_holes(lab == 1 + np.argmax(nd.sum(m, lab, np.arange(1, n + 1))))
     ys = np.where(m.any(1))[0]
-    top, foot = ys[0] + 18, 1567                            # (the lip's near edge; the foot, where its shadow begins)
+    top, foot = ys[0] + lip, foot or ys[-1] - 22
     L = np.array([np.where(m[y])[0][0] for y in range(top, foot)], float)
     R = np.array([np.where(m[y])[0][-1] for y in range(top, foot)], float)
     mid, r = nd.gaussian_filter1d((L + R) / 2, 25), nd.gaussian_filter1d((R - L) / 2, 3)
     # (its shadow blurs the last of it: the curve carried on to the foot)
     t, n = np.linspace(0, 1, len(r)), len(r)
-    r = np.where(t < .86, r, np.interp(t, [.86, .9, .94, .97, 1], [r[int(.86 * n)], .266 * n, .229 * n, .193 * n, .148 * n]))
+    if tail:
+        r = np.where(t < .86, r, np.interp(t, [.86, .9, .94, .97, 1], [r[int(.86 * n)], *(k * n for k in tail)]))
     r = nd.gaussian_filter1d(r, 5, mode='nearest')
     H, W = 1024, 1024
     out = np.zeros((H, W, 3))
@@ -138,11 +147,13 @@ def vase(d):
     for k in range(3):
         out[..., k] = nd.map_coordinates(a[..., k], [np.repeat((yy + top)[:, None], W, 1), np.interp(yy, np.arange(len(r)), mid)[:, None] + u[None] * .965 * np.interp(yy, np.arange(len(r)), r)[:, None]], order=1)
     os.makedirs(os.path.join(ASSETS, 'nouveau'), exist_ok=True)
-    Image.fromarray(np.uint8(np.clip(out, 0, 255))).save(os.path.join(ASSETS, 'nouveau/vase.jpg'), quality=92)
+    Image.fromarray(np.uint8(np.clip(out, 0, 255))).save(os.path.join(ASSETS, 'nouveau/%s.jpg' % name), quality=92)
     n = len(r)
     pts = [(round(float(r[min(n - 1, int(t * n))]) / n, 4), round(1 - t, 4)) for t in np.r_[np.linspace(0, .9, 28), np.linspace(.92, 1, 9)]]
-    print('VASE (radius, height; of its height):', json.dumps(pts))
+    print(name.upper(), '(radius, height; of its height):', json.dumps(pts))
 
 if __name__ == '__main__':
     d = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '../../cache/nouveau')
-    fetch(d); grille(d); frieze(d); picture(d); vase(d)
+    fetch(d); grille(d); frieze(d); picture(d)
+    turned(d, 'vase', foot=1567, tail=(.266, .229, .193, .148))
+    turned(d, 'pot', lip=34, green=True)

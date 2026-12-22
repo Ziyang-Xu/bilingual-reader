@@ -16,18 +16,18 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797954895';
-import { pbrCanvas } from './pbr.js?v=1797954895';
-import { furnish } from './furnish.js?v=1797954895';
-import { GRILLE, grilleMaterial, grilleTexture, vaseGeometry, vaseTexture } from './nouveau.js?v=1797954895';
-import { makeOutdoor, crown } from './outdoor.js?v=1797954895';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797954895';
-import { along, windowLight } from './daytime.js?v=1797954895';
-import { loadGLB } from './glb.js?v=1797954895';
-import { makeCrest } from './crest.js?v=1797954895';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797954895';
-import { makeFlame, flicker } from './flame.js?v=1797954895';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797954895';
+import { ROOM_GLSL } from './room.js?v=1797955142';
+import { pbrCanvas } from './pbr.js?v=1797955142';
+import { furnish } from './furnish.js?v=1797955142';
+import { GRILLE, grilleMaterial, grilleTexture, vaseGeometry, vaseTexture, potGeometry } from './nouveau.js?v=1797955142';
+import { makeOutdoor, crown } from './outdoor.js?v=1797955142';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797955142';
+import { along, windowLight } from './daytime.js?v=1797955142';
+import { loadGLB } from './glb.js?v=1797955142';
+import { makeCrest } from './crest.js?v=1797955142';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797955142';
+import { makeFlame, flicker } from './flame.js?v=1797955142';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797955142';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -1082,12 +1082,10 @@ export function makeChamber(kit) {
   // ---------------------------------------------------------------- a fern on the sill, in its pot
   {
     const [px, py, pz] = [565, Yw + 52, win.z0];
-    // (its pot glazed dark green, a lighter band about it)
-    const clay = surf(once('glaze', () => T(keep('glaze', () => { const [cc, x] = canvas(256, 128, 1), r = rng(63); x.fillStyle = 'rgb(38,66,56)'; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .5 ? `rgba(8,24,18,${.08 + r() * .2})` : `rgba(130,170,140,${.04 + r() * .12})`; x.beginPath(); x.ellipse(r() * 256, r() * 128, 1 + r() * 7, 1 + r() * 4, r() * 3, 0, 7); x.fill(); } x.fillStyle = 'rgba(206,176,112,.75)'; x.fillRect(0, 22, 256, 2.4); x.fillRect(0, 30, 256, 1.2); grain(x, 256, 128, 9); return cc; }), { repeat: true })), { amb: .6, gloss: .8, rough: .14, winK: .45 });
-    const pot = new THREE.LatheGeometry([[0, 0], [40, 0], [43, 4], [56, 72], [62, 73], [63, 86], [57, 87], [55, 80], [0, 80]].map(([r, h]) => new THREE.Vector2(r, h)), 36);
-    add(pot.rotateX(Math.PI / 2).translate(px, py, pz), clay, -10);
-    add(new THREE.LatheGeometry([[0, 0], [58, 0], [66, 9], [63, 10], [54, 4], [0, 4]].map(([r, h]) => new THREE.Vector2(r, h)), 36).rotateX(Math.PI / 2).translate(px, py, pz - 1), clay, -10);
-    add(new THREE.CircleGeometry(54, 32).translate(px, py, pz + 81), surf(flatTex('soil', '44,30,20'), { amb: .5 }), -10);
+    // (its pot: a Grueby vase in dull green leaves, nouveau.js)
+    const POT_H = 112, clay = surf(own(vaseTexture(() => document.dispatchEvent(new Event('parrotchange')), 'pot')), { amb: .7, gloss: .2, rough: .4, winK: .45, tint: [1.3, 1.36, 1.25] });
+    add(potGeometry(POT_H).translate(px, py, pz), clay, -10);
+    add(new THREE.CircleGeometry(18, 32).translate(px, py, pz + POT_H - 9), surf(flatTex('soil', '44,30,20'), { amb: .5 }), -10);
     // (its fronds: each a spray of leaflets, painted, arched out of the pot and hanging)
     const frond = once('frond', () => T(keep('frond', () => {
       const [cc, x] = canvas(96, 320, 2), r = rng(97);
@@ -1113,9 +1111,9 @@ export function makeChamber(kit) {
     for (let i = 0; i < 17; i++) {
       const a = i / 17 * Math.PI * 2 + r() * .5, L = 120 + r() * 105, up = .5 + r() * .5, back = Math.sin(a);
       const reach = L * (back > 0 ? .62 : 1);                             // (those toward the glass held in)
-      const P0 = new THREE.Vector3(px + Math.cos(a) * 14, py + Math.sin(a) * 14, pz + 82);
-      const P1 = new THREE.Vector3(px + Math.cos(a) * reach * .34, py + Math.sin(a) * reach * .34, pz + 82 + L * up);
-      const P2 = new THREE.Vector3(px + Math.cos(a) * reach * (.92 - up * .2), py + Math.sin(a) * reach * (.92 - up * .2), pz + 82 + L * (up * 1.05 - .62 - r() * .22));
+      const P0 = new THREE.Vector3(px + Math.cos(a) * 9, py + Math.sin(a) * 9, pz + POT_H - 6);
+      const P1 = new THREE.Vector3(px + Math.cos(a) * reach * .34, py + Math.sin(a) * reach * .34, pz + POT_H - 6 + L * up);
+      const P2 = new THREE.Vector3(px + Math.cos(a) * reach * (.92 - up * .2), py + Math.sin(a) * reach * (.92 - up * .2), pz + POT_H - 6 + L * (up * 1.05 - .62 - r() * .22));
       const at = (t) => P0.clone().multiplyScalar((1 - t) ** 2).addScaledVector(P1, 2 * t * (1 - t)).addScaledVector(P2, t * t);
       const side = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0), W2 = L * .17, twist = (r() - .5) * .7;
       sprays.grid(4, 14, (u, v) => {
