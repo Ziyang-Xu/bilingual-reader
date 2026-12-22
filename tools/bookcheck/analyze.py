@@ -349,6 +349,9 @@ for c in starts:
 # ------------------------------------------------------------------ the frames
 G = (12, 16)
 cache = {}
+def went_dark(before, now, after, by, area): return min(before, after) - now >= .3 * by * area
+
+
 def L(i):
     if i not in cache:
         cache[i] = np.asarray(Image.open(fs[i]).convert('L').resize((480, 304)), dtype=np.float32)
@@ -433,6 +436,10 @@ for k in range(len(acts) - 1):
                 evidence(i, m_); fail(f'闪一帧（局部，不在叶片的范围里）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}，{out_} 格在叶片的框外（evidence_{i:05d}.jpg）')
     for i, s, ar in dips:
         if ar >= .2 and not skipped(ts[i]):
+            # (the eye swung fast and few frames caught of it: dark things, trees and the gaps over books, pass over a cell in one frame and
+            # leave it. A light that fails takes from the whole window, and it comes out darker than both its neighbours)
+            if not went_dark(*(float(L(k).mean()) for k in (i - 1, i, i + 1)), s, ar):
+                info(f'镜头快移时暗物扫过，整窗亮度没有变暗：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）'); continue
             fail(f'暗一帧（大片画面只在这一帧变暗）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）')
             evidence(i, np.minimum(cells(L(i - 1)), cells(L(i + 1))) - cells(L(i)))
     loc = [f for f in flashes if f[2] < .2] + [d for d in dips if d[2] < .2]
