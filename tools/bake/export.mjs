@@ -26,7 +26,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function pageExport() {
   const sh = window.__bkDbg.shelf(), THREE = window.__bkDbg.THREE;
   if (sh?.chamber?.furnish) { await sh.chamber.furnish(); await new Promise((r) => setTimeout(r, 2500)); }   // (what stands about the room, its pictures too)
-  sh.full?.();                                        // (books at rest have no meshes of their own: made, for their colours)
   if (!sh) throw new Error('no shelf');
   const S = sh.S, o0 = sh.mm(0, 0, 0);
   const res = performance.getEntriesByType('resource').map((e) => e.name);
@@ -34,6 +33,9 @@ async function pageExport() {
   const { ROOM } = await import(urlOf(/\/chamber\.js/));
   const { bulbsMm, BULB } = await import(urlOf(/\/furnish\.js/)), { ROSE } = await import(urlOf(/\/chamber\.js/));
   const { irrKey } = await import(new URL('./irradiance.js', location.href).href);
+  // (books at rest have no meshes of their own: made, for their colours. Nothing is waited for after this: at the next picture they are let go)
+  sh.full();
+  if (!sh.chamber.behind.visible) throw new Error('the back wall is away: someone is still coming in at the door');
   const toMM = (x, y, z) => [(x - o0.x) / S, (y - o0.y) / S, (z - o0.z) / S];
   const lin = (v) => Math.pow(v, 2.2);
 
@@ -185,6 +187,7 @@ async function pageExport() {
     }
     // (a run of books none of which is dressed yet takes the mean of the others)
     const known = blocks.filter((b) => b.al);
+    if (blocks.length && !known.length) throw new Error('no book has a colour');
     const gm = [0, 1, 2].map((i) => known.reduce((s, b) => s + b.al[i], 0) / Math.max(known.length, 1));
     for (const bl of blocks) if (!bl.al) bl.al = gm;
     const first = tris.length / 9;
@@ -256,6 +259,8 @@ await send('Page.navigate', { url: `${BASE}/#book=${process.env.BOOK || 'ad1-6b3
 for (let t = 0; t < 600; t++) { await sleep(100); if (await ev('!!(window.__bkDbg?.shelf?.()?.items?.length)').catch(() => false)) break; if (t === 599) throw new Error('the study never came up'); }
 // (the shelf is made again as the book loads: wait till one stands for 3 s)
 for (let t = 0; t < 10; t++) { await ev('window.__s0 = __bkDbg.shelf(); 1'); await sleep(3000); if (await ev('!!__s0 && __bkDbg.shelf() === __s0')) break; }
+// (and till one has come in at the door and sat down)
+for (let t = 0, q = 0; q < 8; t++) { await sleep(150); q = await ev('!!(window.BookAnim?.busy() || __bkState().busy || S.opening)') ? 0 : q + 1; if (t > 400) throw new Error('the book never came to rest'); }
 let r;
 try { r = await ev(`(${pageExport})()`); } finally { await fetch(`http://127.0.0.1:${PORT}/json/close/${target.id}`).catch(() => {}); ws.close(); }
 if (con.length) console.error(con.join('\n'));

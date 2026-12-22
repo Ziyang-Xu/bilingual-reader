@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797971955';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797971955';
+import { loadGLB } from './glb.js?v=1797979171';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797979171';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -109,7 +109,7 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
         await piece('marble_bust_01', [L + 260, -1830, F + 761 + 28], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
         shade(L + 20, -2060, L + 500, -1600);
       })(),
-      (async () => { const b = pbr('Chandelier_03', { tint: [1, .92, .78] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); hang(lightK); })(),
+      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); hang(lightK); })(),
     ];
     for (const r of await Promise.allSettled(set)) if (r.status === 'rejected') console.warn('furnish', r.reason);
     grp.updateMatrixWorld(true); redraw();

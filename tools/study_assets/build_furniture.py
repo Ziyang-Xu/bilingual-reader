@@ -5,7 +5,7 @@
   web/assets/pbr/carpet/diff.jpg   the Emperor's Carpet (Safavid, 2nd half 16th c.; once the Habsburgs'), The Met 43.121.1,
                                    public domain (CC0): its worn, wavy outline drawn straight, its length across the picture
 
-  build_furniture.py SRC_DIR     what is missing there is downloaded
+  build_furniture.py SRC_DIR [NAME...]    what is missing there is downloaded
 """
 import json, os, struct, subprocess, sys
 import numpy as np
@@ -13,6 +13,10 @@ from PIL import Image
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../web/assets')
 NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'side_table_tall_01', 'horse_statue_01']
+FINER = {('vintage_grandfather_clock_01', 'diff')}
+# (part of a mirror's metal left in what is silvered and in what is gilt: a silvered chapter ring is matt and white, and
+# lacquered brass is not a mirror; as pure metals they showed only the dark they faced)
+SATIN = {'vintage_grandfather_clock_01': (.12, .55), 'Chandelier_03': (.8, .8)}
 CARPET = 'https://images.metmuseum.org/CRDImages/is/original/DP245045.jpg'
 
 def get(url, to=None):
@@ -41,16 +45,29 @@ def glb(src, name):
     for f in os.listdir(os.path.join(d, 'textures')):
         for k in ('diff', 'nor_gl', 'arm', 'rough'):
             if f.endswith(f'_{k}_1k.jpg'):
-                im = Image.open(os.path.join(d, 'textures', f)).convert('RGB')
+                at = os.path.join(d, 'textures', f)
+                if (name, k) in FINER:                 # (a dial is read: twice as fine)
+                    j = json.loads(get(f'https://api.polyhaven.com/files/{name}'))['gltf']['2k']['gltf']['include']
+                    at = at.replace('_1k', '_2k')
+                    if not os.path.exists(at): get(j['textures/' + os.path.basename(at)]['url'], at)
+                im = Image.open(at).convert('RGB')
                 if name == 'ArmChair_01' and k == 'diff': im = dyed(im)
+                if k == 'arm' and name in SATIN: im = satin(im, Image.open(os.path.join(d, 'textures', f.replace('_arm_', '_diff_'))).convert('RGB'), *SATIN[name])
                 im.save(os.path.join(ASSETS, 'models/textures', f'{name}_{k.split("_")[0]}.jpg'), quality=88)
     print(name, os.path.getsize(out) // 1024, 'KB', mats)
 
+def satin(arm, diff, silver, gilt):
+    a = np.asarray(arm).astype(np.float32); c = np.asarray(diff).astype(np.float32)
+    grey = np.clip(1 - (c.max(2) - c.min(2)) / np.maximum(c.max(2), 1) / .16, 0, 1)
+    a[..., 2] *= gilt + (silver - gilt) * grey
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
+
 def dyed(im):
-    """the armchair's pale linen made a tobacco brown (its weave and wear kept), its frame left as it is"""
+    """the armchair's pale linen made a bottle green (its weave and wear kept), its ebonised frame walnut like the room's"""
     a = np.asarray(im).astype(np.float32); l = a @ [.3, .59, .11]
     k = np.clip((l - 62) / 40, 0, 1)[..., None]; mean = l[l > 105].mean()
-    return Image.fromarray((a * (1 - k) + np.array([112, 66, 40]) * (l / mean)[..., None] ** 1.5 * k).clip(0, 255).astype(np.uint8))
+    wood = np.array([98, 57, 33]) * (np.minimum(l, 62) / np.median(l[l < 62]))[..., None] ** .8
+    return Image.fromarray((wood * (1 - k) + np.array([58, 68, 48]) * (l / mean)[..., None] ** 1.5 * k).clip(0, 255).astype(np.uint8))
 
 def smooth(v, r):
     p = np.pad(v, r, mode='edge'); c = np.cumsum(np.insert(p, 0, 0.)); return (c[2 * r + 1:] - c[:-2 * r - 1]) / (2 * r + 1)
@@ -84,5 +101,5 @@ def carpet(src):
 
 if __name__ == '__main__':
     src = sys.argv[1]; os.makedirs(src, exist_ok=True)
-    for n in NAMES: glb(src, n)
-    carpet(src)
+    for n in sys.argv[2:] or NAMES: glb(src, n)
+    if not sys.argv[2:]: carpet(src)

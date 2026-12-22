@@ -48,9 +48,9 @@ for name, at, yaw, k in re.findall(r"await piece\('(\w+)', \[([^\]]+)\], ([^,\[]
     if 'ROSE' in at: continue                              # (the chandelier hangs)
     ev = lambda t: eval(t, {'L': L, 'F': F, 'EAST': E})
     P[name] = place(name, np.array([ev(t) for t in at.split(',')], float), ev(yaw), float(k))
-# (the pictures on the left wall: their frames as boxes, 55 mm off it)
+# (the pictures on the left wall: their frames as boxes, 55 mm off it, 78 mm wide and their corners 13 more: web/frame.js)
 for y, z, key, w, h, s in re.findall(r"picture\(\[Xl, ([-\w.]+), (\d+)\], '(\w+)', '\w+', (\d+), (\d+), 'east', ([\d.]+)\)", open('web/chamber.js').read()):
-    y = 420. if y == 'ROOM.hearth' else float(y); z, w, h, s = map(float, (z, w, h, s)); a, b = w / 2 + 17.8 * s, h / 2 + 17.8 * s
+    y = 420. if y == 'ROOM.hearth' else float(y); z, w, h, s = map(float, (z, w, h, s)); a, b = w / 2 + 91, h / 2 + 91
     P[key + ' (picture)'] = np.stack(np.meshgrid(np.linspace(L, L + 55, 6), np.linspace(y - a, y + a, 90), np.linspace(z - b, z + b, 60)), -1).reshape(-1, 3)
 D0 = [np.array(v, float) for v in ((-920, -520), (920, 480))]    # (the desk, seen from above)
 n = list(P); bad = len(n) < 5

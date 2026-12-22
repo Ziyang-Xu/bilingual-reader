@@ -16,19 +16,20 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797971955';
-import { pbrCanvas } from './pbr.js?v=1797971955';
-import { roseFace } from './mounts.js?v=1797971955';
-import { furnish } from './furnish.js?v=1797971955';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797971955';
-import { makeOutdoor, crown } from './outdoor.js?v=1797971955';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797971955';
-import { along, windowLight } from './daytime.js?v=1797971955';
-import { loadGLB } from './glb.js?v=1797971955';
-import { makeCrest } from './crest.js?v=1797971955';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797971955';
-import { makeFlame, flicker } from './flame.js?v=1797971955';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797971955';
+import { ROOM_GLSL } from './room.js?v=1797979171';
+import { pbrCanvas } from './pbr.js?v=1797979171';
+import { roseFace } from './mounts.js?v=1797979171';
+import { furnish } from './furnish.js?v=1797979171';
+import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797979171';
+import { makeOutdoor, crown } from './outdoor.js?v=1797979171';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797979171';
+import { along, windowLight } from './daytime.js?v=1797979171';
+import { loadGLB } from './glb.js?v=1797979171';
+import { makeCrest } from './crest.js?v=1797979171';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797979171';
+import { makeFlame, flicker } from './flame.js?v=1797979171';
+import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797979171';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -45,7 +46,7 @@ async function loadGallery() {
   } catch (e) { console.warn('paintings', e); }
   return gallery;
 }
-export const galleryReady = loadGallery();
+export const galleryReady = Promise.all([loadGallery(), frameReady]);
 
 // The world map on the left wall: off unless asked for (localStorage studyMap = '1'). It is to become a
 // plug-in of its own (ISSUE-08); until then a park landscape hangs there.
@@ -787,7 +788,8 @@ export function makeChamber(kit) {
   // where the key's is not there) and its largest size within the frame; facing 'front' (on the window
   // wall) or 'east' (on the side wall or the chimney breast, facing into the room); s: how bold the frame
   function picture(at, key, kind, iw, ih, facing = 'front', s = 3) {
-    const bmp = gallery?.[key], i = 17.8 * s;
+    const carved = facing === 'east' && hasFrame();                // (the landscapes in the carved frame, frame.js)
+    const bmp = gallery?.[key], i = carved ? railMm() : 17.8 * s;
     let pw = iw, ph = ih;
     if (bmp) { const a = bmp.width / bmp.height; if (a > iw / ih) ph = iw / a; else pw = ih * a; }
     const w = pw + 2 * i, h = ph + 2 * i;
@@ -800,9 +802,12 @@ export function makeChamber(kit) {
     add(quad([[-w * .62 + 14 * side, -1, h * .62 - 20], [w * .62 + 14 * side, -1, h * .62 - 20], [w * .62 + 14 * side, -1, -h * .62 - 20], [-w * .62 + 14 * side, -1, -h * .62 - 20]]), surf(shadowTex, { depthWrite: false }), -9, M);
     const rect = [[-w / 2, -h / 2], [-w / 2, h / 2], [w / 2, h / 2], [w / 2, -h / 2]];
     const wallAt = (x, z, o, hh, m) => [x + o * s * m[0], -2 - hh * s, z + o * s * m[1]];
-    add(moulding(rect, goldBody.pr, wallAt, { closed: true, uvL: 300, v: goldBody.v, frame: true }), lit(frameAcanthus || frameTex, { k: .55, lo: .34, gloss: .7, rough: .4, metal: .85, relief: goldRelief }), -7, M);
-    add(moulding(rect, slipBody.pr, wallAt, { closed: true, uvL: 200, v: slipBody.v, frame: true }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045, relief: slipRelief }), -7, M);
-    const tex = bmp ? once('painting|' + key, () => { const t = T(rebated(hasBinding() ? banded(bmp, bmp.width / pw) : bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
+    const got = () => document.dispatchEvent(new Event('parrotchange'));
+    if (carved) add(frameGeo(pw, ph).translate(0, -1, 0), once('carvedGilt', () => own(makePbrMat(LU, loadPbrTex(FRAME_TEX, { straight: true, onLoad: got }), {
+      norMap: loadPbrTex(FRAME_NOR, { normal: true, onLoad: got }), norGL: true, norStr: .9, tint: [1.04, .96, .81], metal: .5, rough: .42, alphaCut: .05 }))), -7, M);
+    else add(moulding(rect, goldBody.pr, wallAt, { closed: true, uvL: 300, v: goldBody.v, frame: true }), lit(frameAcanthus || frameTex, { k: .55, lo: .34, gloss: .7, rough: .4, metal: .85, relief: goldRelief }), -7, M);
+    if (!carved) add(moulding(rect, slipBody.pr, wallAt, { closed: true, uvL: 200, v: slipBody.v, frame: true }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045, relief: slipRelief }), -7, M);
+    const tex = bmp ? once('painting|' + key, () => { const t = T(rebated(hasBinding() && !carved ? banded(bmp, bmp.width / pw) : bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
       : once('picture|' + kind, () => T(rebated(keep(`picture|${kind}|${pw | 0}|${ph | 0}`, () => paintingCanvas(canvas, grain, rng, kind, Math.round(pw / 1.6), Math.round(ph / 1.6))), Math.round(pw / 1.6) / pw)));
     add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: .55, gloss: .35, rough: .3, f0: .035 }), -6, M);
     return h;                                                   // (its frame's height)
@@ -931,7 +936,7 @@ export function makeChamber(kit) {
   if (!MAP_ON) {
     picture([Xl, ROOM.hearth, 700], 'wivenhoe', 'park', 1150, 622, 'east', 3);
     // (Bellotto's Vienna from the Belvedere, over the bust)
-    if (gallery?.bellotto) picture([Xl, -1850, 884], 'bellotto', 'park', 720, 454, 'east', 2.8);
+    if (gallery?.bellotto) picture([Xl, -1870, 884], 'bellotto', 'park', 700, 441, 'east', 2.8);
   } else {
     const M = ROOM.map, mx = Xl + 14, mw = M.y1 - M.y0, mh = M.z1 - M.z0;
     const initMapTex = once('wallMapBase', () => {

@@ -150,6 +150,7 @@ web/            阅读器（index.html、app.js 排版与指句、features.js �
   shelf.js      书柜（Three.js）：整面墙的书柜、装订好的书和散页捆、桌上的书和摆件、书房里的视角
   chamber.js    房间：墙、地板、大窗、画像与壁烛台、油画、窗台上的蕨、桌上的小相框
   door.js       网页开场：站在书房门外，备好后推门进来（tools/study_assets/build_door.py 渲染）
+  frame.js      左墙风景画的雕花鎏金框：实物照片（tools/study_assets/build_frame.py）
   ironwork.js   窗外的巴洛克锻铁阳台栏：实物照片（tools/study_assets/build_ironwork.py）
   mounts.js     柜门的洛可可锁片、天花的石膏花盘：同一脚本
   crest.js      肖像上方的帝国冠冕鎏金饰
