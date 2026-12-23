@@ -5,6 +5,7 @@
 
 Photograph: Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de ("Schloss Schönbrunn Wien 2014", Wikimedia Commons), whole:
 seen from the balcony one looks round to the woods on either side.
+The ground under the balcony: the orthophoto of Austria's surveying offices, basemap.at, CC BY 4.0, recoloured.
 Sky: "Kloofendal 48d Partly Cloudy (Pure Sky)", Greg Zaal, Poly Haven, CC0.
 Taken out of it: the visitors, a digger, a van (the gravel and the bed's other half laid over them). The tall arched window
 sees far more sky than a photograph has: a real one is laid over it, as it stands in that perspective, down to the haze over the
@@ -239,6 +240,109 @@ def grounds(land, dst):
     Image.fromarray(np.clip(np.concatenate(out, 1), 0, 255).astype(np.uint8)).save(os.path.join(dst, "ground.jpg"), quality=88)
 
 
+# ---- the ground under the balcony, as it is: the Gloriette's forecourt, its pool, the head of the great lawn, from the air
+ORTHO = "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/%d/%d/%d.jpeg"   # basemap.at, CC BY 4.0 (Austria's surveying offices)
+TILES = {19: (285891, 181857, 9, 6), 20: (571787, 363718, 8, 5)}                                 # (zoom: first x, first y, how many): the park; the forecourt closer
+STAND, TURN = (1173, 946), math.radians(19.2)   # where the eye stands over it (px of the first), and which way it looks (east of north: to the palace)
+HIGH = 30.0                                  # metres from the eye down to it: from here the lawn begins where the photograph ends
+PLAN = (-136.0, -14.0, 272.0, 150.0)         # what is kept of it, metres from under the eye: x, y, wide, deep
+PX = 2560 / PLAN[2]
+
+
+def tiles(z):
+    x0, y0, nx, ny = TILES[z]
+    im = Image.new("RGB", (nx * 256, ny * 256))
+    for i in range(nx):
+        for j in range(ny):
+            p = os.path.join(fetch.CACHE, "view", "ortho", "%d_%d_%d.jpg" % (z, y0 + j, x0 + i))
+            if not os.path.exists(p):
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                b = fetch_bytes(ORTHO % (z, y0 + j, x0 + i))
+                with open(p, "wb") as f:
+                    f.write(b)
+                time.sleep(.1)
+            im.paste(Image.open(p).convert("RGB"), (i * 256, j * 256))
+    return im
+
+
+def plan(land, dst):
+    """plan.jpg: the ground from straight above, turned to look at the palace, x to the right, y away (its first row the furthest), in the
+    photograph's own green and gravel; under its gravel the green goes on. form.png: B where gravel and stone lie on it, R how light they are
+    (the two laid together only as they are drawn, so that the edge between is as sharp as the screen, however near), G water; its woods
+    in the shade under their trees, which stand in woods.webp. woods.png: how high they are (20 m at 255), for build_view_woods.py"""
+    far, near = tiles(19), tiles(20)
+    im = far.resize((far.width * 2, far.height * 2), Image.BICUBIC)
+    at = [(TILES[20][i] - 2 * TILES[19][i]) * 256 for i in (0, 1)]
+    m = Image.new("L", near.size, 0)
+    ImageDraw.Draw(m).rectangle((40, 40, near.width - 40, near.height - 40), fill=255)
+    im.paste(near, tuple(at), m.filter(ImageFilter.GaussianBlur(14)))
+    mpp = 156543.0339 * math.cos(math.radians(48.1786)) / 2 ** 20
+    w, h = 2560, round(PLAN[3] * PX)
+    c, s_, k = math.cos(TURN), math.sin(TURN), 1 / (PX * mpp)
+    # (its px to theirs: right is (c, s), away is (s, -c))
+    x0, y1 = PLAN[0] / mpp, (PLAN[1] + PLAN[3]) / mpp
+    ox, oy = STAND[0] * 2 + x0 * c + y1 * s_, STAND[1] * 2 + x0 * s_ - y1 * c
+    a = np.asarray(im.transform((w, h), Image.AFFINE, (c * k, -s_ * k, ox, s_ * k, c * k, oy), Image.BICUBIC), np.float32)
+    lum = a.mean(-1)
+    sat = a.max(-1) - a.min(-1)
+    gravel = np.clip((blur((lum - .9 * sat)[..., None], 1.2)[..., 0] - 88) / 34, 0, 1)
+    # the pool: from a place in it, as far as it is one still colour
+    flat = Image.fromarray(np.clip(blur(a, 2.2), 0, 255).astype(np.uint8))
+    seed = (int((2 - PLAN[0]) * PX), int((PLAN[1] + PLAN[3] - 62) * PX))
+    ImageDraw.floodfill(flat, seed, (255, 0, 255), thresh=34)
+    f = np.asarray(flat, np.int16)
+    pool = ((f[..., 0] == 255) & (f[..., 1] == 0) & (f[..., 2] == 255)).astype(np.float32)
+    pool = (blur(pool[..., None], 4)[..., 0] > .5).astype(np.float32)
+    # (weed in one corner of it: the two halves are alike, what one has the other has)
+    col = np.where(pool.any(0))[0]
+    x0, x1 = col[0], col[-1] + 1
+    pool[:, x0:x1] = np.maximum(pool[:, x0:x1], pool[:, x0:x1][:, ::-1])
+    pool = blur(pool[..., None], 1.2)[..., 0] * (1 - gravel)
+    # the trees: the woods on either side (their edges, on the plan 1280 wide), the lanes through them; each crown's sunlit head higher
+    # than the shade between
+    m = Image.new("L", (1280, h // 2), 0)
+    d = ImageDraw.Draw(m)
+    d.polygon([(-9, -9), (265, -9), (318, 28), (328, 90), (314, 160), (306, 300), (312, 400), (296, 470), (312, 520), (306, 600), (296, 720), (-9, 720)], fill=255)
+    d.polygon([(1289, -9), (1012, -9), (964, 36), (936, 110), (950, 168), (954, 280), (950, 400), (952, 480), (930, 540), (944, 640), (950, 720), (1289, 720)], fill=255)
+    d.line([(-9, 176), (240, 412), (312, 492)], fill=0, width=24)
+    d.line([(944, 478), (1080, 360), (1250, 205), (1289, 180)], fill=0, width=30)
+    wood = np.asarray(m.filter(ImageFilter.GaussianBlur(3.5)).resize((w, h), Image.BILINEAR), np.float32) / 255
+    turf = np.clip((blur((a[..., 1] - np.maximum(a[..., 0], a[..., 2]))[..., None], 1.0)[..., 0] - .5) / 2, 0, 1)
+    mean = blur(lum[..., None], 40)[..., 0]
+    heads = np.clip((blur(lum[..., None], 7)[..., 0] - mean) / (.32 * mean), -1, 1)
+    tall = wood * (14 + 3.5 * heads)
+    # in the photograph's own colours: its lawn's green, its gravel's
+    is_lawn = (wood < .02) & (gravel < .02) & (pool < .02) & (a[..., 1] > a[..., 0] + 4)
+    g0, w0 = a[is_lawn].mean(0), a[gravel > .98].mean(0)
+    g1, w1 = .5 * land[-40:, :].reshape(-1, 3).mean(0) + .5 * g0 * 1.35, np.float32([214, 206, 190])   # (its gravel is burnt out: a little under it)
+    e = np.log(w1 / g1) / np.log(w0 / g0)
+    print("ground: lawn", g0.round(), "->", g1.round(), "gravel", w0.round(), "->", w1.round(), "power", e.round(2))
+    a = np.clip(g1 * (np.maximum(a, 1) / g0) ** e, 0, 255)
+    light = a.mean(-1)
+    # (the benches stand on the gravel: a gap in it as narrow as one is theirs, not grass)
+    g8 = Image.fromarray((gravel * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.MinFilter(11))
+    gravel = np.maximum(gravel, np.asarray(g8, np.float32) / 255 * (1 - pool) * (1 - turf))
+    # (what is green, carried on under the gravel)
+    off = np.clip(blur(gravel[..., None], 2.0) * 3, 0, 1)
+    pic, have = a * (1 - off), 1 - off
+    for r in (3, 10, 40):
+        b, m = blur(pic, r), blur(have, r)
+        pic, have = pic + (1 - have) * b, have + (1 - have) * m
+    green = pic / np.maximum(have, 1e-3)
+    # (toward the photograph's foot more and more the very green of its lawn)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dist = np.hypot(xx / PX + PLAN[0], PLAN[1] + PLAN[3] - yy / PX)
+    k = np.clip((dist - 45) / 65, 0, 1)[..., None] * (1 - np.clip(wood * 4, 0, 1))[..., None] * (1 - pool)[..., None]
+    green = green * (1 + k * (land[-40:, :].reshape(-1, 3).mean(0) / g1 - 1))
+    shade = np.clip(blur(wood[..., None], 6) * 1.6 - .3, 0, 1)
+    green = green * (1 - .72 * shade)
+    gravel = gravel * (1 - .8 * shade[..., 0])
+    Image.fromarray(np.clip(green, 0, 255).astype(np.uint8)).filter(ImageFilter.UnsharpMask(1.6, 60, 2)).save(os.path.join(dst, "plan.jpg"), quality=90, subsampling=0)
+    form = np.dstack([np.round(light / 6) * 6, pool * 255, gravel * 255])
+    Image.fromarray(np.clip(form, 0, 255).astype(np.uint8)).save(os.path.join(dst, "form.png"), optimize=True)
+    Image.fromarray(np.clip(tall / 20 * 255, 0, 255).astype(np.uint8)).resize((w // 2, h // 2), Image.BOX).save(os.path.join(dst, "woods.png"))
+
+
 ROUND = math.radians(47)                     # how much further round than the photograph's edge one can look
 
 
@@ -370,11 +474,12 @@ def main():
         os.replace(os.path.join(tmp, "v.jpg"), os.path.join(dst, "view.jpg"))
         os.replace(os.path.join(tmp, "d.png"), os.path.join(dst, "depth.png"))
     grounds(land, dst)
+    plan(land, dst)
     sides(raw, pic, dst)
     meta = {"credit": "Schönbrunn from the Gloriette. Photograph by Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de, via Wikimedia Commons, visitors taken out; "
-                      "sky by Greg Zaal, Poly Haven, CC0.",
+                      "sky by Greg Zaal, Poly Haven, CC0. The ground below: orthophoto, basemap.at, CC BY 4.0.",
             "horizon": (OVER + EYE * K) / H, "center": .5, "span": SPAN, "lights": [], "shore": 0, "water": 0, "moon": [.64, .30], "lit": 1,
-            "foot": [.30, .971, .30, .024], "footAt": .986, "photo": "view.jpg", "ground": "ground.jpg", "sides": "sides.jpg", "sidesSky": "sides_sky.png", "round": ROUND, "depth": "depth.png", "aspect": W / H, "made": int(time.time())}
+            "foot": [.30, .971, .30, .024], "footAt": .986, "photo": "view.jpg", "ground": "ground.jpg", "plan": "plan.jpg", "form": "form.png", "planAt": PLAN, "high": HIGH, "sides": "sides.jpg", "sidesSky": "sides_sky.png", "round": ROUND, "depth": "depth.png", "aspect": W / H, "made": int(time.time())}
     with open(os.path.join(dst, "view.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
     if "--keep" not in sys.argv:

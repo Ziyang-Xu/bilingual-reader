@@ -20,25 +20,25 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798023775';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798023775';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798023775';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798023775';
-import { viewReady } from './outdoor.js?v=1798023775';
-import { mountsReady } from './mounts.js?v=1798023775';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798023775';
-import { ROOM, MAP_ON } from './chamber.js?v=1798023775';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798023775';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798023775';
-import { letGo } from './letgo.js?v=1798023775';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798023775';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798023775';
+import { deskLamp } from './desklamp.js?v=1798025369';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798025369';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798025369';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798025369';
+import { viewReady } from './outdoor.js?v=1798025369';
+import { mountsReady } from './mounts.js?v=1798025369';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798025369';
+import { ROOM, MAP_ON } from './chamber.js?v=1798025369';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798025369';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798025369';
+import { letGo } from './letgo.js?v=1798025369';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798025369';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798025369';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798023775';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798023775';
-import { deskWatch } from './deskwatch.js?v=1798023775';
-import { makePost } from './post.js?v=1798023775';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798023775';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798025369';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798025369';
+import { deskWatch } from './deskwatch.js?v=1798025369';
+import { makePost } from './post.js?v=1798025369';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798025369';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -6312,7 +6312,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798023775')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798025369')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

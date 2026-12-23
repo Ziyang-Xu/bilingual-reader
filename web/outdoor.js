@@ -14,7 +14,7 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { forever } from './letgo.js?v=1798023775';
+import { forever } from './letgo.js?v=1798025369';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -480,6 +480,7 @@ void main() {
 
 // ------------------------------------------------------------------ a photograph in the window
 let view = null;
+const RAW = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };   // (numbers, not colours)
 async function loadView() {
   try {
     const r = await fetch('assets/view/view.json', { cache: 'no-cache' });
@@ -490,10 +491,10 @@ async function loadView() {
       if (!f.ok) throw new Error(name);
       return createImageBitmap(await f.blob(), o);
     };
-    const [photo, depth] = await Promise.all([bitmap(meta.photo), bitmap(meta.depth, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })]);
-    const [ground, sides, sidesSky] = await Promise.all([meta.ground, meta.sides, meta.sidesSky].map((n) => (n ? bitmap(n).catch(() => null) : null)));
+    const [photo, depth] = await Promise.all([bitmap(meta.photo), bitmap(meta.depth, RAW)]);
+    const [ground, plan, form, woods, sides, sidesSky] = await Promise.all([[meta.ground], [meta.plan], [meta.form, RAW], [meta.woods], [meta.sides], [meta.sidesSky]].map(([n, o]) => (n ? bitmap(n, o).catch(() => null) : null)));
     meta.aspect ||= photo.width / photo.height;          // (the photograph itself is let go of)
-    view = { meta, photo, depth, ground: ground && sides && sidesSky ? ground : null, sides, sidesSky };
+    view = { meta, photo, depth, ground: ground && plan && form && woods && sides && sidesSky ? ground : null, plan, form, woods, sides, sidesSky };
   } catch (e) { console.warn('window view', e); }
   return view;
 }
@@ -511,9 +512,10 @@ const PHOTO_FS = `
 precision highp float;
 uniform vec3 camPos, org, eye0;
 uniform float unitM, phase, time, qn, aspect;
-uniform sampler2D tPhoto, tDepth, tNoise, tLawn, tWalk, tSides, tSidesSky;
-uniform float ground, round_;
-const float HIGH = 19.0;                             // (metres from the eye down to the garden)
+uniform sampler2D tPhoto, tDepth, tNoise, tLawn, tWalk, tPlan, tForm, tWoods, tSides, tSidesSky;
+uniform float ground, round_, high;                  // (high: metres from the eye down to the garden)
+uniform vec4 woodsAt;                                // (the woods either side: azimuth from, to, elevation from, to)
+uniform vec4 planAt;                                 // (what the plan holds of it: x, y, wide, deep, metres from under the eye)
 uniform vec4 place;
 uniform vec4 lights[${LIGHTS}];
 uniform float nLights;
@@ -614,6 +616,48 @@ vec3 lamps(vec2 uv, float wet, float skyK) {
   }
   return sum;
 }
+// The ground under the balcony is the place itself, seen from straight above and laid out under the eye: what is green of it (tPlan, a
+// tenth of a metre to the pixel; it goes on under the gravel), and over that the gravel and the stone (tForm b: where they lie, r: how
+// light; g: the pool), put together only here, their edge as sharp as the screen.
+vec3 wetNight = vec3(0.0);                            // (what of the night sky lies in the pool)
+vec3 below(vec3 from, vec2 lie, vec2 lx, vec2 ly, vec2 dir) {
+  vec2 at = vec2((lie.x - planAt.x) / planAt.z, 1.0 - (lie.y - planAt.y) / planAt.w), px = vec2(1.0, -1.0) / planAt.zw;
+  float fp = max(length(lx), length(ly)), near = smoothstep(0.12, 0.02, fp);
+  vec3 form = textureGrad(tForm, at, lx * px, ly * px).rgb, c = textureGrad(tPlan, at, lx * px, ly * px).rgb;
+  // (finer than it was seen from the air: the blades of the grass, the grains of the gravel)
+  vec3 blade = textureGrad(tLawn, lie / 2.6, lx / 2.6, ly / 2.6).rgb / textureLod(tLawn, lie, 12.0).rgb;
+  vec3 tuft = textureGrad(tLawn, lie.yx / 7.3 + 0.37, lx.yx / 7.3, ly.yx / 7.3).rgb / textureLod(tLawn, lie, 12.0).rgb;
+  float grain = textureGrad(tWalk, lie / 1.8, lx / 1.8, ly / 1.8).g / textureLod(tWalk, lie, 12.0).g;
+  float pool = smoothstep(0.4, 0.6, form.g);
+  c *= mix(pow(blade * tuft, vec3(1.35)), vec3(1.0), pool);
+  // (the turf does not end as if cut with a knife)
+  float b = form.b + ((noise(lie * 11.0) - 0.5) * 0.1 + (noise(lie * 31.0) - 0.5) * 0.12) * near * (1.0 - pool), w = clamp(fp * 2.2, 0.05, 0.5);
+  float walk = smoothstep(0.5 - w, 0.5 + w, b);
+  if (pool > 0.0) {
+    // (wind over the water: ripples, and in long patches more of them)
+    float puff = smoothstep(0.35, 0.7, noise(lie * vec2(0.05, 0.11) + time * vec2(0.03, 0.017)));
+    vec2 rip = (vec2(noise(lie * 1.6 + time * vec2(0.3, 0.12)), noise(lie * 1.6 + 17.0 - time * vec2(0.1, 0.27))) - 0.5) * 0.05
+             + (vec2(noise(lie * 5.3 - time * 0.6), noise(lie * 5.3 + 9.0 + time * 0.5)) - 0.5) * 0.05 * smoothstep(0.25, 0.05, fp);
+    rip *= 0.5 + puff;
+    float down = from.z / length(vec3(lie - from.xy, from.z));                  // (how steeply it is looked into)
+    float mirror = 0.08 + 0.92 * pow(1.0 - clamp(down + rip.y * 1.4, 0.0, 1.0), 2.0);
+    // (the sky that lies in it: as high up as the water is looked down on)
+    float el = atan(from.z, length(lie - from.xy)) + rip.y;
+    vec2 up = vec2(place.x + (atan(dir.x, dir.y) + rip.x) * 0.6, mix(place.y - 0.06, 0.05, clamp(el / 1.45, 0.0, 1.0)));
+    vec3 still = c * vec3(0.5, 0.68, 0.62) * (1.0 + 2.2 * rip.x);
+    c = mix(c, mix(still, textureLod(tPhoto, up, 4.5).rgb * vec3(0.95, 1.0, 1.04), mirror), pool);
+    if (phase < 0.5) {
+      // (the moon, as far down in the water as it stands over it, broken into a path toward the eye)
+      float side = atan(dir.x, dir.y) - atan((moonAt.x - place.x) * place.z), under = el - atan((place.y - moonAt.y) * place.w);
+      float glade = exp(-pow(side / (0.035 + max(under, 0.0) * 0.32), 2.0)) * exp(-3.2 * abs(under)) * smoothstep(0.5, 0.86, noise(lie * vec2(1.1, 2.6) + vec2(0.0, time * 0.8)) * 0.6 + noise(lie * vec2(3.1, 6.3) - time * 0.7) * 0.4);
+      wetNight = pool * (vec3(0.045, 0.07, 0.14) * mirror * 1.6 + vec3(0.62, 0.7, 0.82) * glade) * (1.0 - walk);
+    }
+  }
+  // (the shade of the grass's edge and of the basin's rim on what lies beside it)
+  c *= 1.0 - 0.2 * near * smoothstep(0.02, 0.45, b) * (1.0 - walk);
+  c = mix(c, vec3(1.052, 1.013, 0.934) * form.r * mix(1.0, grain, 0.85), walk);
+  return c * mix(0.6, 1.0, smoothstep(4.0, 9.0, lie.y));                          // (the house's own shade)
+}
 void main() {
   vec3 ro = (camPos - org) / unitM, rd = (vW - org) / unitM - ro;
   float a = rd.x / rd.y, b = rd.z / rd.y;
@@ -625,7 +669,13 @@ void main() {
     a = mix(a, set.x / set.y, back); b = mix(b, set.z / set.y, back);
   }
   // (the ground nearer than the photograph's foot: where the line of sight meets it, metres)
-  vec2 lie = ro.xy + vec2(a, 1.0) * (HIGH / max(-b, 0.02));
+  float up_ = high + ro.z - eye0.z;
+  vec2 lie = ro.xy + vec2(a, 1.0) * (up_ / max(-b, 0.02)), way = vec2(a, 1.0);
+  vec2 lieX = dFdx(lie), lieY = dFdy(lie);
+  // (the woods either side stand 65 m off and more: a picture of them all round, moved by what the eye has moved)
+  vec3 to = ro + normalize(vec3(a, 1.0, b)) * 85.0 - vec3(0.0, 0.0, eye0.z);
+  vec2 treeAt = vec2((atan(abs(to.x), to.y) - woodsAt.x) / (woodsAt.y - woodsAt.x), (woodsAt.w - atan(to.z, length(to.xy))) / (woodsAt.w - woodsAt.z));
+  vec2 treeX = dFdx(treeAt), treeY = dFdy(treeAt);
   // (past its sides, looked round to from the balcony, a round horizon instead of a flat picture's)
   float far = -1.0;
   vec2 fx = dFdx(vec2(atan(a) / round_ * 0.5, b)), fy = dFdy(vec2(atan(a) / round_ * 0.5, b));
@@ -695,52 +745,7 @@ void main() {
   // on, a clean piece of it laid over and over, two lays crossed in patches and bent a little so that
   // none can tell, darker as it goes down under the sill)
   if (ground > 0.5 && uv.y > footAt - 0.006) {
-    // (the lawn on toward the house, and the gravel walk along its foot, a clipped edging of box between)
-    vec2 lx = dFdx(lie), ly = dFdy(lie);
-    vec3 g1 = textureGrad(tLawn, lie / 2.6, lx / 2.6, ly / 2.6).rgb, g2 = textureGrad(tLawn, lie.yx / 7.3 + 0.37, lx.yx / 7.3, ly.yx / 7.3).rgb;
-    vec3 lawn = mix(g1, g2, 0.45) * (0.9 + 0.16 * noise(lie * 0.21 + 4.0)) * (0.95 + 0.1 * noise(lie * 1.7));
-    vec3 walk = textureGrad(tWalk, lie / 1.8, lx / 1.8, ly / 1.8).rgb * (0.9 + 0.08 * noise(lie * 0.4 + 9.0));
-    // (laid out as such gardens are: walks of gravel between four plats of grass, round a rond in the middle; each plat edged with clipped
-    // box, flowers in a band within it. d: metres into the grass, from the nearest walk)
-    vec2 q = vec2(abs(lie.x), lie.y - 27.0);
-    float d = min(q.x - 2.2, abs(q.y) - 1.7);
-    d = min(d, length(q) - 6.2);
-    d = min(d, lie.y - 14.5);
-    d = min(d, 24.0 - q.x);
-    float outer = max(q.x - 27.5, lie.y - 40.0);                                  // (and beyond the garden the open lawn)
-    d = max(min(d, 37.0 - lie.y), outer);
-    float fw = max(max(length(vec2(lx.x, ly.x)), length(vec2(lx.y, ly.y))), 0.015);
-    vec3 near = mix(walk, lawn, smoothstep(-fw, fw, d));
-    if (outer < 0.0) {
-      vec3 leaf = textureGrad(tLawn, lie / 0.9, lx / 0.9, ly / 0.9).rgb;
-      float bed = smoothstep(0.55 + fw, 0.55 - fw, abs(d - 1.9)), hedge = smoothstep(0.24 + fw, 0.24 - fw, abs(d - 0.26));
-      // (bedding plants, set out as gardeners do: red begonias in the middle, a row of white at either side; each plant a small head with
-      // its lit and its shaded side. Too far to tell apart they are their mean)
-      float across = abs(d - 1.9) + 0.05 * (noise(lie * 5.0) - 0.5);
-      vec2 st = lie / 0.105, cell = floor(st);
-      float best = 0.0, lit = 0.0, own = 0.5;
-      for (int i = 0; i < 4; i++) {
-        vec2 k = cell + vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0) - step(fract(st), vec2(0.5)), h = vec2(hash(k), hash(k + 71.3));
-        vec2 v = st - k - 0.5 - (h - 0.5) * 0.5;
-        float on = smoothstep(0.52, 0.36, length(v) + 0.34 * (noise(lie * 90.0) - 0.5));
-        if (on > best) { best = on; lit = dot(v, vec2(-0.5, 0.7)); own = h.x; }
-      }
-      float far = smoothstep(0.03, 0.09, fw);
-      vec3 flower = mix(vec3(0.5, 0.075, 0.07), vec3(0.62, 0.63, 0.55), smoothstep(0.34 - fw, 0.38 + fw, across));
-      vec3 plant = mix(leaf * vec3(0.42, 0.46, 0.55), flower * (0.66 + 0.4 * own + 0.4 * lit + 0.3 * (noise(lie * 120.0) - 0.5)), best * 0.8);
-      near = mix(near, mix(plant, mix(leaf * vec3(0.42, 0.46, 0.55), flower * 0.92, 0.66), far), bed);
-      // (the box: rounded, its lit side toward the south, and the shade it lays on the gravel)
-      near = mix(near, leaf * vec3(0.46, 0.56, 0.62) * (0.75 + 0.9 * clamp((0.5 - abs(d - 0.26) / 0.48), 0.0, 1.0)), hedge);
-      near *= 1.0 - 0.42 * smoothstep(-0.35, 0.0, d) * step(d, 0.02);
-      // (a basin of stone in the rond, still water in it)
-      float r = length(q);
-      near = mix(near, walk * vec3(0.82, 0.8, 0.76), smoothstep(2.9 + fw, 2.9 - fw, r));
-      // (the sky lies in it, a little stirred)
-      vec2 sky_ = vec2(0.5 + q.x * 0.016, 0.13 + q.y * 0.012) + (vec2(noise(lie * 2.6 + time * 0.15), noise(lie * 2.6 - time * 0.12 + 9.0)) - 0.5) * 0.004;
-      near = mix(near, vec3(0.05, 0.085, 0.085) + 0.42 * textureLod(tPhoto, sky_, 2.0).rgb, smoothstep(2.45 + fw, 2.45 - fw, r));
-      near *= 1.0 - 0.3 * smoothstep(0.5, 0.0, abs(r - 2.35)) * step(r, 2.45);
-    }
-    near *= mix(0.55, 1.0, smoothstep(7.0, 9.0, lie.y));                         // (the house's own shade)
+    vec3 near = below(vec3(ro.xy, up_), lie, lieX, lieY, way);
     c = mix(c, near, smoothstep(footAt - 0.006, footAt + 0.004, uv.y));
   } else if (uv.y > footAt) {
     vec2 g = vec2(uv.x * aspect, uv.y);
@@ -760,8 +765,16 @@ void main() {
     s *= mix(1.0, cloudShade(vec2(uv.x + (far > 0.5 ? 1.0 : -1.0) * fract(far * 2.0) * 0.8, uv.y), 1.0, 0.1), 1.0 - aside.r);
     c = mix(s, c, smoothstep(footAt - 0.006, footAt + 0.004, uv.y));
   }
+  float tree = 0.0;
+  if (ground > 0.5 && treeAt.x > 0.0 && treeAt.x < 1.0 && treeAt.y > 0.0 && treeAt.y < 1.0) {
+    vec2 half_ = vec2(1.0, 0.5), t = treeAt + (vec2(noise(treeAt * vec2(420.0, 140.0) + time * 0.7), noise(treeAt * vec2(420.0, 140.0) + 31.0 - time * 0.6)) - 0.5) * vec2(0.0007, 0.0016);
+    vec4 leaves = textureGrad(tWoods, vec2(t.x, clamp(t.y, 0.002, 0.998) * 0.5 + (to.x > 0.0 ? 0.5 : 0.0)), treeX * half_, treeY * half_);
+    tree = leaves.a * smoothstep(0.0, 0.05, treeAt.y) * smoothstep(0.0, 0.03, treeAt.x);
+    c = mix(c, leaves.rgb * cloudShade(vec2(treeAt.x + (to.x > 0.0 ? 1.0 : -1.0), 0.5 + treeAt.y * 0.4), 1.0, 0.1), tree);
+  }
   vec3 info = textureLod(tDepth, beside > 0.5 ? other : vec2(uv.x, ground > 0.5 ? min(uv.y, 0.985) : uv.y), 0.0).rgb;
   if (far >= 0.0) info = vec3(smoothstep(place.y, 1.0, uv.y) * 0.3, aside.r, 0.0);
+  info = mix(info, vec3(0.25, 0.0, 0.0), tree);
   float depth = info.r, skyK = info.g;
   float L = dot(c, vec3(0.299, 0.587, 0.114));
   float wet = water.z * (1.0 - skyK) * smoothstep(-0.045, 0.015, c.b - c.g) * smoothstep(water.x - 0.004, water.x + 0.002, uv.y)
@@ -779,6 +792,7 @@ void main() {
     else col = mix(nightLook(c, L, uv, skyK, depth, wet), dusk, phase * 2.0);
     float lit = max(night_(), (1.0 - smoothstep(0.45, 0.62, phase)) * 0.45);
     if (lit > 0.0 && uv.y > water.x - 0.09 && uv.y < water.x + 0.1 && water.z > 0.0) col += lamps(uv, wet, skyK) * lit;
+    col += wetNight * night_() * (1.0 - tree);
     if (far >= 0.0) col += lit * vec3(1.0, 0.72, 0.38) * aside.g;
     // (a palace under its lamps: its front floodlit from below, a warm light in some of its windows, the town's about it)
     if (litK > 0.0 && lit > 0.0 && far < 0.0 && uv.y < footAt) {
@@ -786,7 +800,7 @@ void main() {
       float pane = 4.0 - textureLod(tDepth, uv + e, 0.0).a - textureLod(tDepth, uv - e, 0.0).a - textureLod(tDepth, uv + e * vec2(1.0, -1.0), 0.0).a - textureLod(tDepth, uv - e * vec2(1.0, -1.0), 0.0).a;
       pane = clamp(pane / 3.2, 0.0, 1.0);
       col += lit * litK * pow(max(c, 0.0), vec3(1.25)) * vec3(1.24, 0.86, 0.4) * info.b * 1.1;
-      col = mix(col, vec3(1.0, 0.76, 0.42) * (0.78 + 0.3 * L), pane * lit * litK);
+      col = mix(col, vec3(1.0, 0.76, 0.42) * (0.78 + 0.3 * L), pane * lit * litK * (1.0 - tree));
     }
   }
   float n = hash(gl_FragCoord.xy) - 0.5;
@@ -809,6 +823,8 @@ function photoPane({ texOf, camPos, org, unitM }, { eye0, yw, win }) {
   const patch = (i) => { const t = tex('ground' + i, () => { const [c, x] = blank(1024, 1024); x.drawImage(view.ground, i * 1024, 0, 1024, 1024, 0, 0, 1024, 1024); return c; }, { repeat: true }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
   const tl = view.ground ? patch(0) : tp, tw = view.ground ? patch(1) : tp;
   const ts = view.ground ? tex('sides', () => view.sides, {}) : tp, tk = view.ground ? tex('sidesSky', () => view.sidesSky, { mip: false }) : td; ts.anisotropy = 4;
+  const tn = view.ground ? tex('plan', () => view.plan, {}) : tp, tf = view.ground ? tex('form', () => view.form, {}) : td, tt = view.ground ? tex('woods', () => view.woods, {}) : tp;
+  if (view.ground) { tn.anisotropy = tf.anisotropy = 8; tt.anisotropy = 4; for (const t of [tn, tf]) t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; }
   view.ground?.close?.();                              // (its two halves painted)
   const lights = Array.from({ length: LIGHTS }, (_, i) => new THREE.Vector4(...(meta.lights?.[i] || [0, 0, 1, 0])));
   const m = new THREE.ShaderMaterial({
@@ -818,13 +834,13 @@ function photoPane({ texOf, camPos, org, unitM }, { eye0, yw, win }) {
       // counted a little more than it is: what is near and far told apart as the head moves)
       qn: { value: 1 / (D + 1.6) },
       place: { value: new THREE.Vector4(meta.center, meta.horizon, w, w / aspect) },
-      tPhoto: { value: tp }, tDepth: { value: td }, tLawn: { value: tl }, tWalk: { value: tw }, ground: { value: view.ground ? 1 : 0 }, tSides: { value: ts }, tSidesSky: { value: tk }, round_: { value: meta.round || .7 }, lights: { value: lights }, nLights: { value: Math.min(LIGHTS, meta.lights?.length || 0) },
+      tPhoto: { value: tp }, tDepth: { value: td }, tLawn: { value: tl }, tWalk: { value: tw }, tPlan: { value: tn }, tForm: { value: tf }, tWoods: { value: tt }, woodsAt: { value: new THREE.Vector4(...(meta.woodsAt || [0, 1, 0, 1])) }, planAt: { value: new THREE.Vector4(...(meta.planAt || [0, 0, 1, 1])) }, high: { value: meta.high || 30 }, ground: { value: view.ground ? 1 : 0 }, tSides: { value: ts }, tSidesSky: { value: tk }, round_: { value: meta.round || .7 }, lights: { value: lights }, nLights: { value: Math.min(LIGHTS, meta.lights?.length || 0) },
       water: { value: new THREE.Vector3(meta.shore || 0, meta.water || 0, meta.water > meta.shore ? 1 : 0) },
       foot: { value: new THREE.Vector4(...(meta.foot || [.558, .888, .154, .055])) }, footAt: { value: meta.footAt || .945 }, litK: { value: meta.lit || 0 },
       moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) } },
     vertexShader: VS, fragmentShader: PHOTO_FS, side: THREE.DoubleSide,
   });
-  return { material: m, textures: view.ground ? [tp, td, tl, tw, ts, tk] : [tp, td] };
+  return { material: m, textures: view.ground ? [tp, td, tl, tw, tn, tf, tt, ts, tk] : [tp, td] };
 }
 
 let paintings = null;
