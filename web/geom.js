@@ -1,7 +1,7 @@
 // Shapes shared by the study's woodwork (shelf.js, chamber.js): planks grown once, mouldings swept
 // along paths, quads gathered into one geometry.
 import * as THREE from './vendor/three.module.js';
-import { woodCanvas } from './room.js?v=1798035074';
+import { woodCanvas } from './room.js?v=1798040272';
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -110,6 +110,18 @@ export function hollowed(src, pr, deep = 0.2) {
 // ------------------------------------------------------------------ geometry
 // quads gathered into one geometry (a face each: its corners round it, and where they are on its
 // picture)
+// a grid (w vertices to a row) kept only at some of its columns and rows, their normals as they were
+export function thin(g, w, cols, rows) {
+  for (const [k, a] of Object.entries(g.attributes)) {
+    const n = a.itemSize, out = new Float32Array(cols.length * rows.length * n);
+    rows.forEach((j, y) => cols.forEach((i, x) => { for (let c = 0; c < n; c++) out[(y * cols.length + x) * n + c] = a.array[(j * w + i) * n + c]; }));
+    g.setAttribute(k, new THREE.BufferAttribute(out, n));
+  }
+  const I = [], c = cols.length;
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < c - 1; i++) { const a = j * c + i, b = a + c; I.push(a, a + 1, b + 1, a, b + 1, b); }
+  g.setIndex(I);
+  return g;
+}
 export function Quads() {
   const P = [], U = [], I = [];
   return {

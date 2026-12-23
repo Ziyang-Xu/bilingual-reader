@@ -14,6 +14,19 @@ const plain = (m) => {
   return ok;
 };
 const box = new THREE.Frustum(), ball = new THREE.Sphere();
+const LARGE = 200, m4 = new THREE.Matrix4(), c4 = new THREE.Vector4();
+// whether a geometry's box, put in the view by M, lies wholly past one of its edges (a little further than the edge: some sway)
+function boxOut(g, M) {
+  if (!g.boundingBox) g.computeBoundingBox();
+  const { min, max } = g.boundingBox;
+  let all = 15;
+  for (let i = 0; i < 8 && all; i++) {
+    c4.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1).applyMatrix4(M);
+    const w = c4.w * 1.06;
+    all &= (c4.x < -w ? 1 : 0) | (c4.x > w ? 2 : 0) | (c4.y < -w ? 4 : 0) | (c4.y > w ? 8 : 0);
+  }
+  return all !== 0;
+}
 // VP: the view (its projection by its matrix); the meshes of `scene` now shown that are nowhere in it, added to `out`
 export function outOf(scene, VP, out = []) {
   box.setFromProjectionMatrix(VP);
@@ -24,7 +37,9 @@ export function outOf(scene, VP, out = []) {
     if (!g.boundingSphere) g.computeBoundingSphere();
     ball.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
     ball.radius = ball.radius * 1.1 + 20;               // (some sway a little)
-    if (!box.intersectsSphere(ball)) out.push(o);
+    if (!box.intersectsSphere(ball)) { out.push(o); return; }
+    // (a long thing, a case of books, may lie out of it though the ball about it does not: its box asked)
+    if (ball.radius > LARGE && boxOut(g, m4.multiplyMatrices(VP, o.matrixWorld))) out.push(o);
   });
   return out;
 }

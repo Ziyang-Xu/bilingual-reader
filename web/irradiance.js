@@ -39,7 +39,7 @@ export const irrUniforms = {
   // (the flats: what falls on the walls, wainscot, floor, ceiling and window board, a texel each few mm (bake.cpp, traceFlats);
   // irrFl: where each is in the picture, u v = xy + mm along it * zw)
   irrFlat: { value: (() => { const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); t.needsUpdate = true; return t; })() },
-  irrFl: { value: Array.from({ length: 7 }, () => new THREE.Vector4()) },
+  irrFl: { value: new Float32Array(28) },
   irrFlOn: { value: 0 },
   irrMix: { value: new THREE.Vector4(.92, .53, 17, 1) },
   irrUp: { value: 0 },                                  // (how far up from the page to the study: the lamp's pool, room.js)
@@ -117,7 +117,7 @@ export function loadIrradiance(key, base = 'assets/bake/') {
           const t = new THREE.DataTexture(new Uint16Array(fb), j.flat.w, j.flat.h, THREE.RGBAFormat, THREE.HalfFloatType);
           t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
           irrUniforms.irrFlat.value.dispose(); irrUniforms.irrFlat.value = t;
-          FLATS.forEach((k, i) => irrUniforms.irrFl.value[i].set(...j.flat.at[k]));
+          FLATS.forEach((k, i) => irrUniforms.irrFl.value.set(j.flat.at[k], i * 4));
           irrUniforms.irrFlOn.value = 1;
         }
       }

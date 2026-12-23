@@ -14,22 +14,22 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798035074';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798035074';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798040272';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798040272';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798035074';
-import { deskProps } from './props.js?v=1798035074';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798035074';
-import { makeChamber, ROOM } from './chamber.js?v=1798035074';
-import { flicker } from './flame.js?v=1798035074';
-import { makeCrystals } from './crystal.js?v=1798035074';
-import { pbrCanvas } from './pbr.js?v=1798035074';
-import { letGo, forever } from './letgo.js?v=1798035074';
-import { make3DNoteStack } from './notepaper.js?v=1798035074';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798035074';
-import { noteCovers } from './binding.js?v=1798035074';
-import { makeParrot } from './parrot.js?v=1798035074';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798035074';
+import { LEATHER } from './room.js?v=1798040272';
+import { deskProps } from './props.js?v=1798040272';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798040272';
+import { makeChamber, ROOM } from './chamber.js?v=1798040272';
+import { flicker } from './flame.js?v=1798040272';
+import { makeCrystals } from './crystal.js?v=1798040272';
+import { pbrCanvas } from './pbr.js?v=1798040272';
+import { letGo, forever } from './letgo.js?v=1798040272';
+import { make3DNoteStack } from './notepaper.js?v=1798040272';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798040272';
+import { noteCovers } from './binding.js?v=1798040272';
+import { makeParrot } from './parrot.js?v=1798040272';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798040272';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -1102,7 +1102,9 @@ export function makeShelf(kit, es, win) {
     return card;
   }
   // one bound book, in its own mm (the back board at x 0, the spine's outermost at y 0, its foot at 0)
-  function bookGeos(m) {
+  // (far: as it stands among those of a case, none of them near: its round and its bands at a sixth of the triangles, by the
+  // same normals, so that it looks the same. A case's spines were 300,000 of them, a room's over a million, each smaller than a pixel)
+  function bookGeos(m, far = false) {
     const { T: t, B, XO, bulge, H, h, SQ, w, D: Dp } = m;
     const spineQ = Quads();
     // the spine: its outer round (as shellOf: sag .17 of the chord across the boards), its raised bands
@@ -1117,6 +1119,8 @@ export function makeShelf(kit, es, win) {
       const [x, y] = arcAt(f, BANDH * u * Math.sin(Math.PI * f) ** .6);
       return [[x, y, H * (1 - v)], [f, v]];
     });
+    const spine = spineQ.geo();
+    if (far) thin(spine, NS + 1, [0, 3, 6, 9, 12], Ys.flatMap((f, j) => (f === 0 || f === 1 || BANDS.some((b) => { const d = (f - b) / BANDW * 2; return Math.abs(d) < 2.01 && Math.abs(d - Math.round(d)) < .01; }) ? [j] : [])));
     // the boards: the back one (left of the spine as it stands), the front one (right)
     const sides_ = Quads(), covers = Quads(), edges = Quads();
     const uvSide = (f, p) => p.map(([, y, z]) => [(y - bulge) / XO, 1 - z / H]);
@@ -1143,12 +1147,13 @@ export function makeShelf(kit, es, win) {
     // the headbands, a round of striped silk along the leaves' back at head and foot
     const hbs = Quads(), rr = 1;
     for (const [zc, dir] of [[SQ + h + .55, 1], [SQ - .55, -1]]) {
-      hbs.grid(10, 4, (i, k) => {
-        const f = .06 + .88 * i / 10, x = B * .4 + (t - .8 * B) * f, th = k / 4 * Math.PI;
-        return [[x, inner(x) + .2 + rr - rr * Math.cos(th), zc + dir * (Math.sin(th) * rr - .5)], [i / 10 * t * S / 12, k / 4]];
+      const nu = far ? 5 : 10, nv = far ? 2 : 4;
+      hbs.grid(nu, nv, (i, k) => {
+        const f = .06 + .88 * i / nu, x = B * .4 + (t - .8 * B) * f, th = k / nv * Math.PI;
+        return [[x, inner(x) + .2 + rr - rr * Math.cos(th), zc + dir * (Math.sin(th) * rr - .5)], [i / nu * t * S / 12, k / nv]];
       });
     }
-    return { spine: spineQ.geo(), sides: sides_.geo(), covers: covers.geo(), edges: edges.geo(), leaves: leaves.geo(), hbs: hbs.geo() };
+    return { spine, sides: sides_.geo(), covers: covers.geo(), edges: edges.geo(), leaves: leaves.geo(), hbs: hbs.geo() };
   }
   // (on: the cell its spine already has on its bay's page: then sampled just as at rest, not a shade sharper or softer)
   function bookParts(e, m, on) {
@@ -1391,7 +1396,7 @@ export function makeShelf(kit, es, win) {
     };
     const leafPage = { tex: leafEdgeTex() };
     for (let i = 0; i < order_.length; i++) {
-      const it = order_[i], { title } = it.e, geo = bookGeos(it.m);
+      const it = order_[i], { title } = it.e, geo = bookGeos(it.m, true);
       for (const g_ of Object.values(geo)) g_.applyMatrix4(it.base);
       paint(cells[i], spineCanvas(it.e, it.m));
       put('spine', cells[i].page, it, inCell(geo.spine, cells[i]));

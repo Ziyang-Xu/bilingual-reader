@@ -633,9 +633,17 @@ window.takeBook = async (id) => {
 window.prefetchBook = async (id) => {
   const nb = S.books.find((b) => b.id === id);
   if (!nb || nb.deck || !nb.pages.length || id === S.book?.id || !PREFS.bookAnim || FACE || !isBook() || S.opening) return;   // (a deck is no model: no pictures of its pages to ask for)
-  const page = await savedPage(id), p0 = page && nb.pages.includes(page) ? page : nb.pages[0];
-  for (const sd of ['recto', 'verso', 'rbase', 'vbase']) Faces.want(p0, sd, id);
+  const page = await savedPage(id);
+  await wantFaces(nb, page && nb.pages.includes(page) ? page : nb.pages[0]);
 };
+// The four sheets of a book not open yet, asked for as they will lie here: their size on the desk is its own page's, not that of the book
+// open now (asked for at that, the pictures were of no use, and the book taken stood waiting at the shelf while they were made again: 5 s)
+async function wantFaces(nb, p, urgent = false) {
+  const d = await fetch(`data/${nb.id}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!d || nb.id === S.book?.id) return;
+  const pane = paneOf(nb, d);
+  if (pane) for (const sd of ['recto', 'verso', 'rbase', 'vbase']) Faces.want(p, sd, nb.id, urgent, pane);
+}
 
 function onHash() {
   const q = new URLSearchParams(location.hash.slice(1));
@@ -784,8 +792,7 @@ async function openNow(id, page, sid, stale) {
   // takes them up one after another; the translation's again once it is fitted here)
   const nb = S.books.find((b) => b.id === id);
   if (anim && isBook() && !FACE && nb && !nb.deck && S.book && S.pane) {
-    const p0 = page && nb.pages.includes(page) ? page : nb.pages[0];
-    for (const sd of ['recto', 'verso', 'rbase', 'vbase']) Faces.want(p0, sd, id, true);   // (ahead of the pages read ahead)
+    wantFaces(nb, page && nb.pages.includes(page) ? page : nb.pages[0], true);   // (ahead of the pages read ahead)
   }
   // (put away first: it is still the book in S while it goes, its pictures waited for if need be;
   // back to its place on the bookcase, the new one taken from there)
@@ -1128,7 +1135,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798035074';
+    el.src = 'pagecurl.js?v=1798040272';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1480,7 +1487,7 @@ const Faces = (() => {
   const enqueue = (e, urgent) => { (urgent ? q.unshift(e) : q.push(e)); pump(); };
   // (v: this code's version: new code paints the pages anew, and the server's Chrome takes it up)
   const ver = document.querySelector('script[src*="app.js"]')?.src.split('v=')[1] || '';
-  const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont'), v: ver, ...(S.anew ? { anew: S.anew } : {}) });
+  const cfg = (pane = S.pane) => JSON.stringify({ pw: pane[0], ph: pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont'), v: ver, ...(S.anew ? { anew: S.anew } : {}) });
   // the translation as this browser set it (fitAll): fitted again by the server's Chrome, another
   // version, it came out a hair different and the type moved as the turn began and as it ended
   const fit = (p, side) => {
@@ -1494,10 +1501,11 @@ const Faces = (() => {
   };
   // (book: another than the one open: its pictures asked for ahead of opening it, book.js)
   const key = (p, side, book) => `${cfg()}|${book || S.book.id}|${p}|${side}|${book && book !== S.book.id ? '' : fit(p, side)}`;
-  function want(p, side, book, urgent) {
+  // (pane: the size it will have, of a book not open yet: paneOf)
+  function want(p, side, book, urgent, pane) {
     const bk = book ? S.books.find((b) => b.id === book) : S.book;
     if (p == null || !hasPage(bk, p)) return;
-    const c = cfg(), f = book && book !== S.book.id ? '' : fit(p, side);
+    const c = cfg(pane), f = book && book !== S.book.id ? '' : fit(p, side);
     const k = `${c}|${bk.id}|${p}|${side}|${f}`;
     if (performance.now() - (failed.get(k) ?? -Infinity) < 10000 || performance.now() < (later.get(k) ?? 0)) return;
     if (asked.has(k)) {
@@ -1614,6 +1622,53 @@ const Faces = (() => {
   return { ahead, get, need, want, hold, release, hi, dropSharp };
 })();
 
+// How large pages of this size lie in the window, n of them side by side (the book in S.book): the scale, where on the desk, and the pane that
+// the server's pictures of them are asked for at. The desk's room about them is set as it goes (main's padding), as the measure needs it
+function fitPage(ref, n) {
+  const tb = layoutNow() === 'tb' && modeNow() === 'layout';
+  // scale: n pages side by side in a pane (tb: the whole window width)
+  const gap = 6, pad = 12 + 2;                             // .pane padding 2×6 px (+2 against rounding)
+  const sb = PREFS.fit === 'page' ? 0 : 10;                 // room for a thin scrollbar
+  const book = isBook() && n === 1, deck = isDeck() && n === 1;
+  // the open book on the desk: how large, where in the window, and what lies beside it
+  const desk = !FACE && (book || deck) && !tb ? deskPlanFor(ref) : null;
+  document.body.classList.toggle('desk-laid', !!desk);
+  $('main').style.padding = desk ? `${desk.pad.top}px ${desk.pad.right}px ${desk.pad.bottom}px ${desk.pad.left}px` : '';
+  const paneW = FACE ? FACE.w : tb ? $('main').clientWidth - pad - sb
+    : book ? Math.min($('left').clientWidth, $('right').clientWidth) - 6 - sb / 2   // (its outer padding)
+    : isDeck() ? $('left').clientWidth                         // (a slide: no padding about it, no scroll bar, style.css)
+    : $('left').clientWidth - pad - sb;
+  const paneH = FACE ? FACE.h : $('left').clientHeight - pad;
+  // the book: room on each side for the stack of pages, as if all of them lay on that side
+  const scale = (w) => {
+    const k = (w - gap * (n - 1)) / (n * ref.width * (book ? 1 + edgeShare(ref) : 1));
+    return PREFS.fit === 'page' ? Math.min(k, (tb ? (paneH - gap) / 2 : paneH) / ref.height) : k;
+  };
+  let k = scale(paneW);
+  if (desk) k = Math.min(k, desk.s * pageMm(ref) / ref.width);
+  // the book's pages a whole number of px wide: the spine and the stacks lie on whole pixels, the
+  // same in a row laid out and in one frozen for a turn (else a stack shifted a fraction as a turn began)
+  if (book || deck) k = Math.floor(ref.width * k) / ref.width;
+  // and their heads on a whole pixel, as the 3D book behind them is set (else the pages, resampled
+  // half a pixel off it, shifted as the camera rose)
+  if (desk) {
+    const dpr = devicePixelRatio || 1, half = ref.height * k / 2, off = 2 * (Math.round((desk.cy - half) * dpr) / dpr + half - desk.cy);
+    if (off > 0) desk.pad.top += off; else desk.pad.bottom -= off;
+    desk.cy += off / 2;
+    $('main').style.padding = `${desk.pad.top}px ${desk.pad.right}px ${desk.pad.bottom}px ${desk.pad.left}px`;
+  }
+  // (laid out by the desk's plan: the server's pictures of the pages asked for at a pane that gives just this size)
+  const pane = desk && book ? [(ref.width * k + .5) * (1 + edgeShare(ref)), Math.max(paneH, Math.ceil(ref.height * k) + 2)] : [paneW, paneH];
+  return { tb, gap, book, deck, desk, k, pane };
+}
+// the pane another book's page (d, its data) will have once that book is open: laid out for a moment in its place, all as it was before
+// anything is drawn
+function paneOf(b, d) {
+  const was = S.book, m = $('main'), padding = m.style.padding, laid = document.body.classList.contains('desk-laid');
+  S.book = b;
+  try { return isBook() ? fitPage(d, 1).pane : null; }
+  finally { S.book = was; m.style.padding = padding; document.body.classList.toggle('desk-laid', laid); }
+}
 // turn: the id of the turn this is the openUnit of (turnTo): only that one takes the turn's frozen rows and its direction; a layout asked for again
 // (a resize, the drawer, Z) while a turn waits is only that, and leaves the turn to its own
 async function openUnit(i, sid, keepScroll, turn = 0) {
@@ -1639,47 +1694,11 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
   (S.mmH ||= {})[S.book.id] = pageMm(ref) * ref.height / ref.width;   // the page's height (book.js: how thick the book)
   unit.forEach((p, j) => { for (const para of datas[j]?.paras || []) for (const s of para) { S.sent.set(fid(p, s.id), s); S.order.push(fid(p, s.id)); } });
   applyChrome();
-  const tb = layoutNow() === 'tb' && modeNow() === 'layout';
-
-  // scale: n pages side by side in a pane (tb: the whole window width)
-  const n = unit.length, gap = 6, pad = 12 + 2;            // .pane padding 2×6 px (+2 against rounding)
-  const sb = PREFS.fit === 'page' ? 0 : 10;                 // room for a thin scrollbar
-  const book = isBook() && n === 1, deck = isDeck() && n === 1;
-  // the open book on the desk: how large, where in the window, and what lies beside it
-  const desk = !FACE && (book || deck) && !tb ? deskPlanFor(ref) : null;
+  const { tb, gap, book, deck, desk, k, pane } = fitPage(ref, unit.length);
   S.desk = desk;
   if (desk) desk.page = { w: pageMm(ref), h: pageMm(ref) * ref.height / ref.width };
   S.deskRef = desk ? ref : null;                              // (the desk set out anew: 桌面复位)
-  document.body.classList.toggle('desk-laid', !!desk);
-  $('main').style.padding = desk ? `${desk.pad.top}px ${desk.pad.right}px ${desk.pad.bottom}px ${desk.pad.left}px` : '';
-  const paneW = FACE ? FACE.w : tb ? $('main').clientWidth - pad - sb
-    : book ? Math.min($('left').clientWidth, $('right').clientWidth) - 6 - sb / 2   // (its outer padding)
-    : isDeck() ? $('left').clientWidth                         // (a slide: no padding about it, no scroll bar, style.css)
-    : $('left').clientWidth - pad - sb;
-  const paneH = FACE ? FACE.h : $('left').clientHeight - pad;
-  S.pane = [paneW, paneH];
-  // the book: room on each side for the stack of pages, as if all of them lay on that side
-  const scale = (w) => {
-    const k = (w - gap * (n - 1)) / (n * ref.width * (book ? 1 + edgeShare(ref) : 1));
-    return PREFS.fit === 'page' ? Math.min(k, (tb ? (paneH - gap) / 2 : paneH) / ref.height) : k;
-  };
-  let k = scale(paneW);
-  if (desk) k = Math.min(k, desk.s * pageMm(ref) / ref.width);
-  // the book's pages a whole number of px wide: the spine and the stacks lie on whole pixels, the
-  // same in a row laid out and in one frozen for a turn (else a stack shifted a fraction as a turn began)
-  if (book || deck) k = Math.floor(ref.width * k) / ref.width;
-  S.k = k; S.aspect = ref.height / ref.width;
-  // and their heads on a whole pixel, as the 3D book behind them is set (else the pages, resampled
-  // half a pixel off it, shifted as the camera rose)
-  if (desk) {
-    const dpr = devicePixelRatio || 1, half = ref.height * k / 2, off = 2 * (Math.round((desk.cy - half) * dpr) / dpr + half - desk.cy);
-    if (off > 0) desk.pad.top += off; else desk.pad.bottom -= off;
-    desk.cy += off / 2;
-    $('main').style.padding = `${desk.pad.top}px ${desk.pad.right}px ${desk.pad.bottom}px ${desk.pad.left}px`;
-  }
-  // (laid out by the desk's plan: the server's pictures of the pages asked for at a pane that gives
-  // just this size, S.pane)
-  if (desk && book) S.pane = [(ref.width * k + .5) * (1 + edgeShare(ref)), Math.max(paneH, Math.ceil(ref.height * k) + 2)];
+  S.k = k; S.aspect = ref.height / ref.width; S.pane = pane;
 
   const pagebox = $('pagebox'), trans = $('trans');
   const armed = !!turn && turn === S.turn.id && S.turn.armed;      // (the turn's own openUnit, not a layout asked for again)

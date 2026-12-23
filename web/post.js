@@ -280,6 +280,7 @@ uniform mat4 invVP, prevVP, prevView;
 uniform vec3 eye;
 uniform vec2 texel, aoTexel;
 uniform float alpha, prevEyeZ, unit, loose, outY, settle;
+uniform vec4 less;                                  // (the frame has fewer pixels than the window: how many across and up, and where in its pixels it was drawn; 0: as many)
 uniform vec4 roomOrg;
 // (what moves of itself, not with the view: where it is and was on the window, uv x0 y0 x1 y1; and how far about it its shadow and its
 // light reach, uv, and whether it is large)
@@ -298,10 +299,13 @@ vec3 sharp(vec2 uv) {
 }
 ${AWAY}
 void main() {
-  vec4 c = texture2D(tCur, vUv);
+  bool fewer = less.x > 0.0;
+  // (where this point lies on the frame, in its pixels, and on it, uv)
+  vec2 q = vUv * less.xy + less.zw, here = fewer ? q / less.xy : vUv, by = fewer ? 1.0 / less.xy : texel;
+  vec4 c = texture2D(tCur, here);
   // (at an edge, by what is nearer: a rail against the sky goes with the rail, its soft edge with it)
   float dz = 1.0;
-  for (int i = 0; i < 5; i++) dz = min(dz, texture2D(tDepth, vUv + (i == 4 ? vec2(0.0) : vec2(float(i & 1) * 2.0 - 1.0, float(i >> 1) * 2.0 - 1.0)) * texel).r);
+  for (int i = 0; i < 5; i++) dz = min(dz, texture2D(tDepth, here + (i == 4 ? vec2(0.0) : vec2(float(i & 1) * 2.0 - 1.0, float(i >> 1) * 2.0 - 1.0)) * by).r);
   vec4 w = invVP * vec4(vUv * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0);
   w /= w.w;
   // (what is seen out of the window, marked so by the shade's pass, is as far off as can be: where it
@@ -320,12 +324,27 @@ void main() {
   bool past = (w.y - roomOrg.y) * roomOrg.w > outY - 9.0;
   float a = alpha, slack = 0.03 * then + 0.015;
   bool hidden = outdoors ? lo > then * 1.6 + 0.2 : !past && (then < lo - slack || then > hi + slack);
+  vec3 mn = c.rgb, mx = c.rgb, alone = c.rgb;
+  if (fewer) {
+    // Fewer pixels than the window's, each frame's a little elsewhere: a pixel of the window is made of those of them that fall near it, and the
+    // frame counts for as much as they are near; over a few frames all of the window's are filled, as fine as if each had been drawn whole
+    ivec2 at = ivec2(floor(q)), end = ivec2(less.xy) - 1;
+    vec3 sum = vec3(0.0), wide = vec3(0.0); float near = 0.0, all = 0.0; mn = vec3(1e3); mx = vec3(-1e3);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      ivec2 i = clamp(at + ivec2(x, y), ivec2(0), end);
+      vec3 s = texelFetch(tCur, i, 0).rgb;
+      vec2 d = (vec2(i) + 0.5 - q) * by / texel;           // (px of the window)
+      float dd = dot(d, d), k = exp(-5.0 * dd), w1 = exp(-1.6 * dd);
+      sum += s * k; near += k; wide += s * w1; all += w1; mn = min(mn, s); mx = max(mx, s);
+    }
+    c.rgb = sum / max(near, 1e-4); alone = wide / all;
+    a = min(1.0, a * near * 1.8);
+  }
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) a = 1.0;
   // (what was hidden then: its colour held to what is about it now, but still mixed: taken bare, each frame's hair's breadth
   // of a shift showed along every outline, a book's top against the window most)
   else if (hidden) a = max(a, 0.3);
-  vec3 mn = c.rgb, mx = c.rgb;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+  if (!fewer) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec3 s = texture2D(tCur, vUv + vec2(float(x), float(y)) * texel).rgb;
     mn = min(mn, s); mx = max(mx, s);
   }
@@ -341,6 +360,8 @@ void main() {
     if (settle > 0.3) slk = 0.0;
   }
   // (loose: at rest, the same picture again and again, each a hair off the last: more of what they had)
+  // (where little is mixed: made of more of them, or the place of each frame in its pixels would show)
+  c.rgb = mix(c.rgb, alone, smoothstep(0.2, 0.6, a));
   vec3 h = clamp(sharp(uv), mn - slk, mx + slk);
   gl_FragColor = vec4(mix(h, c.rgb, a), c.a);
 }`;
@@ -381,7 +402,7 @@ export function makePost() {
     bright: mat(BRIGHT_FS, { tSrc: u(null), texel: u(new THREE.Vector2()), from: u(.8) }),
     spread: mat(SPREAD_FS, { tSrc: u(null), tAdd: u(null), texel: u(new THREE.Vector2()), keep: u(1) }),
     out: mat(OUT_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tDof: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()) }),
-    mix: mat(MIX_FS, { settle: u(1), moverN: u(0), movers: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), about: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
+    mix: mat(MIX_FS, { less: u(new THREE.Vector4()), settle: u(1), moverN: u(0), movers: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), about: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
       prevView: u(new THREE.Matrix4()), texel: u(new THREE.Vector2()), aoTexel: u(new THREE.Vector2()), loose: u(0), outY: u(0), roomOrg: u(new THREE.Vector4()), alpha: u(1), prevEyeZ: u(0), unit: u(1) }),
     copy: mat(COPY_FS, { tSrc: u(null) }),
     part: mat(PART_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()), part: u(new THREE.Vector4()) }),
@@ -397,11 +418,15 @@ export function makePost() {
   const was = { VP: new THREE.Matrix4(), view: new THREE.Matrix4(), eyeZ: 0 }, VP = new THREE.Matrix4();
   let still = 0, kept = false, seen = false, side = 0;
   const innerWidthHeight = { x: 1, y: 1 };
-  const STILL = 16;                                 // frames after the view stops until nothing is mixed: the mean of so many, each a part of a pixel off the last
+  const STILL = 16;                                 // frames after the view stops until the picture is as fine as it gets: the mean of about so many, each a part of a pixel off the last
   // The scene at LOW of the window's width and height (half its pixels) while the view moves faster than FAST css px a frame: a Retina
   // window's scene is most of a frame's cost, and a picture sliding past at that speed does not show its last pixels. At rest or moving
   // slowly (the study's sway, the first and last of a glide) it is drawn whole as ever.
   const LOW = .7, FAST = 4, FADE = 5;
+  // Up in the study, on a dense screen, the scene is drawn at LESS of the window's width and height, one sample a pixel, and the window's own
+  // pixels are filled from the frames before (`fewer`, MIX_FS): half the pixels to work out, 60 frames a second where there were 36. Come to rest,
+  // it is drawn whole again and laid over that over some twenty frames, or gold letters and edges stayed soft for as long as one looked at them
+  const LESS = .7, RESTED = 5;
   // (the frames at the edge of that speed, between a quarter and four times it, keep the picture they draw for the next to be mixed with, and
   // the five frames after the scene changed its size are mixed with it, more and more of the new: it comes to full size, or goes down, without a step)
   let fade = 0, wasLow = false, alone = false, turn = 0, rest = 6;
@@ -465,6 +490,7 @@ export function makePost() {
     T.scene.depthTexture.dispose();
     T.fine?.depthTexture.dispose();
     T.lo?.depthTexture.dispose();
+    T.less?.depthTexture.dispose();
     T = null; places = new Map();
   }
   // the targets for a window of this many device pixels, dpr of them to a css pixel
@@ -492,6 +518,16 @@ export function makePost() {
   // the scene at a part of the window's pixels, for the frames in which the view moves fast (made when first wanted): see LOW
   const lower = (t) => t.lo || (t.lo = new THREE.WebGLRenderTarget(Math.round(t.W * LOW), Math.round(t.H * LOW), { type: THREE.UnsignedByteType,
     samples: t.scene.samples, depthTexture: new THREE.DepthTexture(Math.round(t.W * LOW), Math.round(t.H * LOW), THREE.UnsignedIntType) }));
+  // ... and at LESS of them, one sample each, with the same picture shaded and graded (made when first wanted)
+  function lesser(t) {
+    if (!t.less) {
+      const w = Math.round(t.W * LESS), h = Math.round(t.H * LESS);
+      t.less = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
+      t.lessComp = target(w, h, { type: THREE.UnsignedByteType });
+    }
+    return t.less;
+  }
+  const small = (t) => !!t.last && (t.last === t.lo || t.last === t.less);
   const pass = (gl, m, to) => { quad.material = m; gl.setRenderTarget(to); gl.render(stage, eye); };
   // how far the view went since the last frame: the most any of ten points (the middle and four about it, at two depths before the eye)
   // moved on the window, in css px
@@ -512,7 +548,7 @@ export function makePost() {
     warm(gl, W, H, dpr) {
       clearTimeout(release);
       const t = sized(W, H, dpr);
-      if (dpr >= 1.5) gl.initRenderTarget(lower(t));       // (the smaller scene too: laid, not in the middle of the first flight)
+      if (dpr >= 1.5) for (const s of [lower(t), lesser(t), t.lessComp]) gl.initRenderTarget(s);   // (the smaller scenes too: laid, not in the middle of the first flight)
       for (const m of Object.values(M)) { quad.material = m; gl.compile(stage, eye); }
       gl.setRenderTarget(null);
     },
@@ -550,13 +586,13 @@ export function makePost() {
       return Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
     },
     // whether the scene's target is still as the last draw left it (see o.region)
-    holds: (W, H) => !!T && T.W === W && T.H === H && !(T.lo && T.last === T.lo),
+    holds: (W, H) => !!T && T.W === W && T.H === H && !small(T),
     // the view just come to rest: a few frames more to lay the history by
     // (and the frames not yet drawn at full size: the last drawn small, or still being mixed with it)
     // the next frame drawn whole and alone, not mixed with the picture the flight left (a still of it is taken to be handed to the reader's page,
     // which must be the page's to the pixel)
     settle() { fade = 0; wasLow = false; kept = false; alone = true; },
-    converging: () => (still > 0 && still < rest) || (kept && stir < STILL - 1) || wasLow || fade > 0,
+    converging: () => (still > 0 && still < rest) || (T && T.last === T.less && !still) || (kept && stir < STILL - 1) || wasLow || fade > 0,
     // (for tests: how long the view has been still, how long nothing large has moved in it, what did)
     state: () => ({ still, stir, moved: stirred }),
     // whether the last frame's view was the one before it (what is drawn now, if no more has moved, is a still picture)
@@ -576,7 +612,7 @@ export function makePost() {
       last = now;
       // (o.region, css px: only that of the scene drawn again, the rest as it was left last time — the
       // caller knows nothing else has changed since, and no other scene has been drawn into it)
-      const at = o.region && !(t.lo && t.last === t.lo) ? o.region : null, px = size.x / Math.max(1, innerWidth);
+      const at = o.region && !small(t) ? o.region : null, px = size.x / Math.max(1, innerWidth);
       VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       innerWidthHeight.x = innerWidth; innerWidthHeight.y = innerHeight;
       let moved = false;
@@ -588,7 +624,9 @@ export function makePost() {
       else if (!at) { if (seen && low !== wasLow) fade = FADE; wasLow = low; }
       const mixes = (o.steady ?? o.k > .999) && !at && !alone;
       // (four samples only where the frames are not mixed: sixteen of them, each a part of a pixel off the last, are more than any four)
-      const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && !mixes && !o.astir && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
+      const sits = !moved && still >= RESTED, less = mixes && kept && !!o.low && px >= 1.5 && !sits;
+      if (less) { fade = 0; wasLow = false; }
+      const S = at ? (t.last || t.scene) : less ? lesser(t) : low ? lower(t) : still > 0 && !mixes && !o.astir && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
       t.last = S;
       if (at) {
         const x0 = Math.max(0, Math.floor(at.x * px)), y0 = Math.max(0, Math.floor(size.y - (at.y + at.h) * px));
@@ -596,20 +634,19 @@ export function makePost() {
       }
       S.scissorTest = !!at;
       gl.setRenderTarget(S);
-      // (something in the still picture changed, all of it drawn again: from here anew, so that it neither jumps to a plainer frame nor lags)
-      // (but while something moves in it: only that and what is about it, see movedIn)
-      if (mixes && !moved && still >= STILL - 1 && stir > 1) still = 0;
-      rest = mixes ? STILL - 1 : 6;
+      rest = less || (mixes && o.low && px >= 1.5) ? RESTED + 24 : mixes ? STILL - 1 : 6;
       alone = false;
-      // (nor each frame drawn elsewhere in its pixels while something large moves: what is not mixed would be seen to shake)
-      const calm = stir > 0;
-      if (mixes && calm) {
-        const [jx, jy] = OFF[turn = (turn + 1) % OFF.length], pe = cam.projectionMatrix.elements;
+      // (nor each frame drawn elsewhere in its pixels while something large moves: what is not mixed would be seen to shake; one of fewer pixels
+      // is put back where it belongs)
+      const jig = mixes && (stir > 0 || less), pe = cam.projectionMatrix.elements;
+      let jx = 0, jy = 0;
+      if (jig) {
+        [jx, jy] = OFF[turn = (turn + 1) % OFF.length];
         proj0.copy(cam.projectionMatrix);
         for (let i = 0; i < 16; i += 4) { pe[i] += pe[i + 3] * jx * 2 / S.width; pe[i + 1] += pe[i + 3] * jy * 2 / S.height; }
       }
       gl.render(scene, cam);
-      if (mixes && calm) cam.projectionMatrix.copy(proj0);
+      if (jig) cam.projectionMatrix.copy(proj0);
       S.scissorTest = false;
       // (where the crystals are, at the passes' size: o.glass, their outlines' meshes)
       let gTex = black;
@@ -709,12 +746,14 @@ export function makePost() {
       out.grade.value.set(...GRADED).multiplyScalar(o.k);
       // (moving, up in the study: mixed with the frames before; come to rest, less and less, then not)
       const eyeZ = a.eyeZ.value;
-      still = moved ? 0 : at ? still : Math.min(STILL, still + 1);
+      still = moved ? 0 : at ? still : Math.min(99, still + 1);
       const steady = mixes;
       if (steady || (!at && (edge || fade > 0))) {
         out.tBloom.value = t.back[0].texture;
-        pass(gl, M.out, t.comp);
+        const comp = less ? t.lessComp : t.comp;
+        pass(gl, M.out, comp);
         const m = M.mix.uniforms;
+        if (less) m.less.value.set(S.width, S.height, jx, jy); else m.less.value.set(0, 0, 0, 0);
         const mv = movedIn(scene, cam, VP, was.VP, (o.reach || []).map((q) => { _c.set(q.x, q.y, q.z, 1).applyMatrix4(VP); return { x: (_c.x / _c.w * .5 + .5) * innerWidth, y: (_c.y / _c.w * .5 + .5) * innerHeight, far: q.far * Math.abs(cam.projectionMatrix.elements[0]) / _c.w * .5 * innerWidth }; }));
         const large = mv.some((q) => q.large);
         if (large) { stir = 0; stirred = mv; } else { stir++; if (stir >= STILL) stirred = mv; else stirred = [...stirred.filter((q) => q.large), ...mv].slice(0, MOVERS); }
@@ -722,7 +761,7 @@ export function makePost() {
         m.moverN.value = stirred.length;
         stirred.forEach((q, i) => { m.movers.value[i].set(...q.box); m.about.value[i].set(q.far / innerWidth, q.far / innerHeight, q.large ? 1 : .5, 0); });
         m.settle.value = stir ? (stir >= STILL ? 1 : Math.max(moved ? .14 : 0, 1 / (stir + .5))) : 1;
-        m.tCur.value = t.comp.texture;
+        m.tCur.value = comp.texture;
         m.tHist.value = t.hist[side].texture;
         m.tDepth.value = S.depthTexture;
         m.tAO.value = t.ao.texture;
@@ -739,7 +778,7 @@ export function makePost() {
         m.unit.value = o.unit;
         m.texel.value.set(1 / t.W, 1 / t.H);
         m.aoTexel.value.set(1 / t.w, 1 / t.h);
-        m.alpha.value = !(kept && seen) ? 1 : steady ? (still ? 1 / (still + 1.5) : .14) : fade > 0 ? 1 - fade / (FADE + 1) : 1;
+        m.alpha.value = !(kept && seen) ? 1 : steady ? (still ? Math.max(.05, less || !sits ? 1 / (still + 4) : 1 / (still - RESTED + 1.5)) : less ? .12 : .14) : fade > 0 ? 1 - fade / (FADE + 1) : 1;
         if (!at && fade > 0) fade = moved ? fade - 1 : Math.max(0, fade - 2);      // (twice as fast once the view has stopped: the frame handed over to the reader's page is the new one whole)
         side = 1 - side;
         pass(gl, M.mix, t.hist[side]);
