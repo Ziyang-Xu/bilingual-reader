@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798048218';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798048218';
-import { forever } from './letgo.js?v=1798048218';
-import { roseFace } from './mounts.js?v=1798048218';
-import { furnish } from './furnish.js?v=1798048218';
-import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798048218';
-import { makeOutdoor, crown } from './outdoor.js?v=1798048218';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798048218';
-import { along, windowLight } from './daytime.js?v=1798048218';
-import { loadGLB } from './glb.js?v=1798048218';
-import { makeCrest } from './crest.js?v=1798048218';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798048218';
-import { makeFlame, flicker } from './flame.js?v=1798048218';
+import { ROOM_GLSL } from './room.js?v=1798051648';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798051648';
+import { forever } from './letgo.js?v=1798051648';
+import { roseFace, coveRelief } from './mounts.js?v=1798051648';
+import { furnish } from './furnish.js?v=1798051648';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798051648';
+import { makeOutdoor, crown } from './outdoor.js?v=1798051648';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798051648';
+import { along, windowLight } from './daytime.js?v=1798051648';
+import { loadGLB } from './glb.js?v=1798051648';
+import { makeCrest } from './crest.js?v=1798051648';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798051648';
+import { makeFlame, flicker } from './flame.js?v=1798051648';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798048218';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798051648';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -126,6 +126,27 @@ uniform vec3 tint, winAt, winLight, fireAt, fireLight;
 varying vec2 vUv; varying vec3 vN, vP, vF;
 ${lampGLSL}
 ${ROOM_GLSL}
+#ifdef RELIEF
+// ornament in plaster (mounts.js, coveRelief): a picture of it of one half of a period, turned over for the other; r, g its relief, b the
+// lights and darks of its photograph. How much more or less than the plain cove a point of it has, turned as it is, of the light that is
+// in the air before it, by day and by night
+uniform sampler2D relief;
+float moulded(vec3 n) {
+  float over = mod(floor(vUv.x), 2.0);
+  vec3 q = texture2D(relief, vUv).xyz; vec2 h = (q.xy * 2.0 - 1.0) * vec2(1.0 - 2.0 * over, -1.0);
+  vec3 px = dFdx(vP), py = dFdy(vP), a = cross(py, n), b = cross(n, px); vec2 ux = dFdx(vUv), uy = dFdy(vUv);
+  vec3 T = a * ux.x + b * uy.x, B = a * ux.y + b * uy.y;
+  vec3 m = normalize(normalize(T) * h.x + normalize(B) * h.y + n * sqrt(max(0.05, 1.0 - dot(h, h))));
+  float r = 1.0;
+  if (baked()) {
+    vec3 at = irrAt(offCove(irrMm(vP)), n);
+    vec4 day = texture(irrT5, at) * irrMix.x + texture(irrT1, at) * irrMix.z * envSky.g, night = texture(irrT3, at) * studyNight.x + texture(irrT4, at) * studyNight.y;
+    vec4 l = mix(day / max(day.x, 1e-5), night / max(night.x, 1e-5), min(1.0, studyNight.x));
+    r = irrEval(l, m) / max(irrEval(l, n), 0.05);
+  }
+  return mix(1.0, clamp(r, 0.4, 1.7) * (0.38 + q.z), 0.78);   // (many coats of paint on it)
+}
+#endif
 void main() {
   vec4 c = texture2D(map, vUv);
 #ifndef SOLID
@@ -140,6 +161,9 @@ void main() {
   vec3 day = winLight * face / (1.0 + d * d * 0.75);
   bool bk = baked();
   vec3 rel = bk ? irrRel(vP, n) : vec3(s);
+#ifdef RELIEF
+  float carved = moulded(n);
+#endif
   vec3 light = studyTint * rel;
   if (lampS.w > 0.5) {
     vec3 q = vec3(vP.x, -vP.y, vP.z);
@@ -159,6 +183,9 @@ void main() {
   float fd = length(fw), ff = clamp(dot(n, fw / fd) * 0.65 + 0.35, 0.0, 1.0);
   light += fireLight * ff / (1.0 + fd * fd * 3.0);
   // (held to 1.65 by its brightest channel: channel by channel, the wall about a candle turned from gold to a greenish white)
+#ifdef RELIEF
+  light *= carved;
+#endif
   c.rgb *= light * min(1.0, 1.65 / max(max(light.r, light.g), max(light.b, 1e-3))) * tint * (bk ? 1.0 : roomCornerAO(vP) * roomHigh(vP));
   vec3 v = toEye(vP);
   if (velvet > 0.5) {
@@ -390,8 +417,8 @@ export function makeChamber(kit) {
   const surf = (tex, o = {}) => {
     const opaque = o.depthWrite !== false && o.cut == null && !o.transparent;
     return own(new THREE.ShaderMaterial({
-      defines: opaque && o.solid && !o.painted ? { SOLID: 1 } : {},      // (book.js, litMat)
-      uniforms: { ...LU, ...shared, map: { value: tex }, opacity: { value: 1 }, amb: { value: o.amb ?? .4 }, velvet: { value: o.velvet ? 1 : 0 },
+      defines: { ...(opaque && o.solid && !o.painted ? { SOLID: 1 } : {}), ...(o.relief ? { RELIEF: 1 } : {}) },      // (book.js, litMat)
+      uniforms: { ...LU, ...(o.relief ? { relief: { value: o.relief } } : {}), ...shared, map: { value: tex }, opacity: { value: 1 }, amb: { value: o.amb ?? .4 }, velvet: { value: o.velvet ? 1 : 0 },
         gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .45 }, lacquer: { value: o.lacquer || 0 }, glowing: { value: o.glowing || 0 }, painted: { value: o.painted ? 1 : 0 }, winK: { value: o.winK ?? 1 }, cut: { value: o.cut ?? .004 }, tint: { value: new THREE.Vector3(...(o.tint || [1, 1, 1])) } },
       vertexShader: VS, fragmentShader: FS(lamp),
       side: o.side ?? THREE.DoubleSide, transparent: !opaque, depthWrite: o.depthWrite ?? true,
@@ -417,9 +444,10 @@ export function makeChamber(kit) {
   // going from a to b... seen from the room, a at the left), up to `top`, its end stiles' widths.
   // (o, for a run: base, its foot; z0, z1, its panels' foot and head; n, how many; drawers: [[z0, z1] ...] in each bay in
   // the panel's stead, each with its brass handles; around, false: no skirting run round the room)
-  function wainscot(runs, { around = true, skirts = [] } = {}) {
+  function wainscot(runs, { around = true, skirts = [], more = null } = {}) {
     const r = rng(1907), WOOD = [84, 53, 34];
-    const board = (key, w, h, tone, upright, seed, figured) => forever('wain|' + key, () => T(pbrCanvas(figured ? 'walnut_fine' : 'walnut', { w, h, tone, contrast: 1, rotate: upright }) || plankOf(w, h, tone, seed, upright), { repeat: true }));
+    // (figured: its dark veins half as dark, or each panel was a striped patch let into plain wood)
+    const board = (key, w, h, tone, upright, seed, figured) => forever('wain|' + key, () => T(pbrCanvas(figured ? 'walnut_fine' : 'walnut', { w, h, tone, contrast: figured ? .55 : 1, rotate: upright }) || plankOf(w, h, tone, seed, upright), { repeat: true }));
     const stileT = board('stile', 1024, 1024, WOOD, true, 31), railT = board('rail', 1024, 1024, WOOD.map((v) => v * 1.02), false, 37);
     const fieldT = board('field', 2048, 2048, [98, 62, 40], true, 41, true);
     let strip_ = null;
@@ -483,17 +511,18 @@ export function makeChamber(kit) {
     // (the skirting run round)
     if (around) put(M.skirt, moulding([[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb]], skirt, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], Zf + h], { uvL: 1000 }));
     for (const [path, pr] of skirts) put(M.skirt, moulding(path, pr, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h], { closed: true, uvL: 1000 }));
+    if (more) more({ put, M, cock });
     for (const [m, list] of bins) add(joined(list), m, -14);
     return pulls;
   }
   // several geometries of the same stuff made one (their places, pictures and normals, and the way
-  // each one's wall faces)
+  // each one's wall faces, or what gives it for a place)
   function joined(list) {
     const P = [], U = [], N = [], F = [], I = [];
     for (const [g, face = [0, 0, 0]] of list) {
       if (!g.attributes.normal) g.computeVertexNormals();
       const base = P.length / 3;
-      for (let i = 0; i < g.attributes.position.count; i++) F.push(...face);
+      for (let i = 0, p = g.attributes.position; i < p.count; i++) F.push(...(typeof face === 'function' ? face(p.getX(i), p.getY(i), p.getZ(i)) : face));
       for (const [out, name] of [[P, 'position'], [U, 'uv'], [N, 'normal']]) for (const v of g.attributes[name].array) out.push(v);
       for (const i of g.index.array) I.push(base + i);
       g.dispose();
@@ -572,16 +601,27 @@ export function makeChamber(kit) {
   const satinBrass = mat(flatTex('satinBrass', '156,124,68'), { solid: true, k: .48, lo: .42, gloss: .36, rough: .52, metal: .7, opaque: true });
   const fbead = profile([11.5, FRIEZE - 13.5], bead([11.5, FRIEZE - 13.5], [11.5, FRIEZE - 7.5], 2.8), [11.5, FRIEZE - 7.5]);
   // (it dies against the window's architrave on either side)
-  const xf = Math.sqrt((archR + 36) ** 2 - (FRIEZE - win.spring) ** 2);
+  const xf = Math.sqrt((archR + 28) ** 2 - (FRIEZE - win.spring) ** 2);
   for (const run of [[[Xl, Yb], [Xl, Yw], [archX - xf, Yw]], [[archX + xf, Yw], [Xr, Yw], [Xr, Yb]]]) {
     add(moulding(run, fmould, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), mahog, -13);
     add(moulding(run, fbead, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), satinBrass, -12);
   }
   // (the ceiling's cornice, run in plaster: a cove between two fillets, a bead at its foot)
   const plaster = surf(flatTex('plaster', '170,160,136'), { amb: .5, solid: true });
-  const cove = profile([0, Zc - 104], [7, Zc - 102], 0, bead([7, Zc - 102], [7, Zc - 90], 5), 0, [12, Zc - 88], [12, Zc - 80], 0,
-    ...[0, .2, .4, .6, .8, 1].map((t) => [12 + 62 * (1 - Math.cos(t * Math.PI / 2)), Zc - 80 + 58 * Math.sin(t * Math.PI / 2)]), 0, [82, Zc - 22], [82, Zc - 10], 0, [90, Zc - 8], [90, Zc]);
-  add(moulding([[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb]], cove, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), plaster, -13);
+  const coveArc = [0, .2, .4, .6, .8, 1].map((t) => [12 + 62 * (1 - Math.cos(t * Math.PI / 2)), Zc - 80 + 58 * Math.sin(t * Math.PI / 2)]);
+  const about_ = [[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb]], outOf = (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h], scrolls = coveRelief();
+  const coveFoot = [[0, Zc - 104], [7, Zc - 102], 0, bead([7, Zc - 102], [7, Zc - 90], 5), 0, [12, Zc - 88], [12, Zc - 80]], coveHead = [[82, Zc - 22], [82, Zc - 10], 0, [90, Zc - 8], [90, Zc]];
+  if (scrolls) {
+    // (scrolls and flowers along the cove, a whole number of their periods to each wall, so that at each corner they are cut where they are turned over)
+    for (const p of [coveFoot, [coveArc[5], ...coveHead]]) add(moulding(about_, profile(...p), outOf), plaster, -13);
+    const tex = once('coveRelief', () => { const t = T(scrolls); t.wrapS = THREE.MirroredRepeatWrapping; t.anisotropy = 8; return t; }), g = moulding(about_, profile(...coveArc), outOf), P = g.attributes.position, U = g.attributes.uv;
+    const each = P.count / 3;
+    about_.slice(1).forEach(([bx, by], s) => {
+      const [ax, ay] = about_[s], len = Math.hypot(bx - ax, by - ay), half = len / (2 * Math.round(len / 800));
+      for (let i = s * each; i < (s + 1) * each; i++) U.setXY(i, ((P.getX(i) - ax) * (bx - ax) + (P.getY(i) - ay) * (by - ay)) / len / half, 1 - U.getY(i));
+    });
+    add(g, surf(flatTex('plaster', '170,160,136'), { amb: .5, solid: true, relief: tex }), -13);
+  } else add(moulding(about_, profile(...coveFoot, 0, ...coveArc, 0, ...coveHead), outOf), plaster, -13);
   // (floor and ceiling)
   // (oak laid herringbone, 3.4 m of a scanned floor; without it, plain boards)
   const scanned = pbrTextures('parquet')?.diff, parquet = scanned || once('floorboards', () => T(plankOf(1024, 128, [92, 60, 36], 83, false), { repeat: true }));
@@ -689,7 +729,35 @@ export function makeChamber(kit) {
     // (each side a tall panel within its bead, as the shutters folded into it would show)
     const inTo = back - 46;
     wainscot([[[x0, Yw], [x0, inTo], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }],
-      [[x1, inTo], [x1, Yw], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }]], { around: false });
+      [[x1, inTo], [x1, Yw], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }]], { around: false, more: ({ put, M, cock }) => {
+      // (and the lining goes on round the arch: stiles, a rail at each foot, one long panel bent to it within its bead, two leaves of
+      // veneer matched down its middle; its edge toward the room closed, along the jambs too)
+      const D = 14, R = archR - D, ya = Yw + 24, yb = inTo - 24, ym = (ya + yb) / 2, a0 = 44 / R, N = 96, whole = [0, Math.PI], field = [a0, Math.PI - a0];
+      const on = (a, y, up) => { const [x, z] = archAt(a, archR - up); return [x, y, z]; };
+      const inward = (x, y, z) => { const dx = archX - x, dz = Math.min(0, spring - z), l = Math.hypot(dx, dz) || 1; return [dx / l, 0, dz / l]; };
+      const bent = (m, y0, y1, [p, q], up, uv, n = N) => { const g = Quads();
+        for (let i = 0; i < n; i++) { const c = [[p + (q - p) * i / n, y0], [p + (q - p) * (i + 1) / n, y0], [p + (q - p) * (i + 1) / n, y1], [p + (q - p) * i / n, y1]]; g.add(c.map(([a, y]) => on(a, y, up)), c.map(([a, y]) => uv(y, a * R))); }
+        put(m, g.geo(), inward); };
+      const long = (o) => (y, l) => [o + (y - Yw) / 1000, l / 1000], cross = (y, l) => [.4 + y / 1000, .2 + l / 1000];
+      bent(M.stile[0], Yw, ya, whole, D, long(.13)); bent(M.stile[2], yb, inTo, whole, D, long(.57));
+      for (const f of [[0, a0], [Math.PI - a0, Math.PI]]) bent(M.rail[0], ya, yb, f, D, cross, 6);
+      const leaf = (y, l) => [.31 + Math.abs(y - ym) / 1000, l / 1000], [f0, f1] = field, e = 7 / R;
+      bent(M.field[0], ya + 7, ym, [f0 + e, f1 - e], 19, leaf); bent(M.field[0], ym, yb - 7, [f0 + e, f1 - e], 19, leaf);
+      const loop = [ya, yb].flatMap((y, k) => Array.from({ length: N + 1 }, (_, i) => [y, (f0 + (f1 - f0) * (k ? N - i : i) / N) * R]));
+      put(M.bol[0], moulding(loop, cock, (y, l, o, h, m) => on((l + o * m[1]) / R, y + o * m[0], h), { closed: true, uvL: 1000 }), inward);
+      const edge = Quads(), eu = (x, l) => [x / 1000, l / 1000];
+      for (let i = 0; i < N; i++) { const [a, b] = [i / N * Math.PI, (i + 1) / N * Math.PI]; edge.add([on(a, Yw, 0), on(b, Yw, 0), on(b, Yw, D), on(a, Yw, D)], [eu(0, a * R), eu(0, b * R), eu(D, b * R), eu(D, a * R)]); }
+      edge.add([[x0, Yw, spring], [x0 + D, Yw, spring], [x0 + D, Yw, z0], [x0, Yw, z0]], [eu(0, spring), eu(D, spring), eu(D, z0), eu(0, z0)]);
+      edge.add([[x1 - D, Yw, spring], [x1, Yw, spring], [x1, Yw, z0], [x1 - D, Yw, z0]], [eu(D, spring), eu(0, spring), eu(0, z0), eu(D, z0)]);
+      put(M.stile[0], edge.geo(), [0, -1, 0]);
+      // (an impost where the arch springs, along each jamb from its edge to the frame, its section seen from the room)
+      const impost = profile([14, spring - 34], [18, spring - 32], 0, bead([18, spring - 32], [18, spring - 24], 3.5), 0, ogee([18, spring - 24], [29, spring - 8]), 0, [29, spring - 1], 0, [14, spring + 2]);
+      for (const [x, k, path] of [[x0, 1, [[x0, Yw], [x0, inTo]]], [x1, -1, [[x1, inTo], [x1, Yw]]]]) {
+        put(M.bol[2], moulding(path, impost, (_, y, o, h) => [x + k * o, y, h], { uvL: 1000 }), [k, 0, 0]);
+        const end = Quads(); impost.slice(1).forEach((q, i) => { const p = impost[i], c = [[14, q[1]], q, p, [14, p[1]]]; if (q[1] > p[1]) end.add((k > 0 ? c : [c[1], c[0], c[3], c[2]]).map(([o, h]) => [x + k * o, Yw, h]), c.map(([o, h]) => [o / 1000, h / 1000])); });
+        put(M.stile[2], end.geo(), [0, -1, 0]);
+      }
+    } });
     // (down to the floor, a French window: over a low threshold of oak one steps out on to the balcony, ISSUE-61)
     box([x0, x1], [Yw - 6, back + 40], [Zf, z0], mahog, -12);
     // Two leaves, each one sheet of plate glass in a slim walnut frame round its outer side and its half of the arch, the glass
@@ -702,6 +770,8 @@ export function makeChamber(kit) {
     const glass = own(new THREE.ShaderMaterial({ uniforms: { ...LU, unit: shared.unit, opacity: { value: 1 }, dayK: { value: 1 } },
       vertexShader: VS, fragmentShader: GLASS_FS(lamp), transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+    // (its grain along it, as the straight of it has)
+    const along = (g, w) => { const U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i) * w / 300, U.getX(i) * 600 / 900); return g; };
     const mid = (x0 + x1) / 2, inv = toW.clone().invert(), leaves = [];
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); g.matrixAutoUpdate = false; grp.add(g); into = g;
@@ -711,13 +781,21 @@ export function makeChamber(kit) {
       bar(side(0, 20), [z0, spring]); bar(half, [z0, z0 + 24]);
       add(bars.geo(), sashM, -12);
       // (what runs round the arch: a section standing toward the room from the plane y, o out from the opening's edge)
-      add(round_(pts, profile([-20, fy[0] - fy[1]], 0, [-20, 0], 0, [0, 0]), fy[0]), sashM, -12);
+      add(along(round_(pts, profile([-20, fy[0] - fy[1]], 0, [-20, 0], 0, [0, 0]), fy[0]), 48), sashM, -12);
       box(side(18, 6.5), [fy[0] - 1, fy[0] + 4], [z0 + 22, spring], glazeFillet, -12);
       add(round_(pts, profile([-24.5, -4], 0, [-24.5, 1], 0, [-18, 1]), fy[0]), glazeFillet, -12);
       box([Math.max(half[0], x0 + 18), Math.min(half[1], x1 - 18)], [fy[0] - 1, fy[0] + 4], [z0 + 22, z0 + 28.5], glazeFillet, -12);
-      // (a small lever of bronze where they meet)
-      const hx = mid - s * -26;
-      box([hx - 5, hx + 5], [fy[0] - 26, fy[0]], [z0 + 1000, z0 + 1010], glazeFillet, -12); box(s < 0 ? [hx - 80, hx + 5] : [hx - 5, hx + 80], [fy[0] - 32, fy[0] - 24], [z0 + 999, z0 + 1011], glazeFillet, -12);
+      // (where they meet, a lever of cast brass to each: a rose on the glass, a neck, the handle swelling to the hand and turned over at its end)
+      {
+        const hx = mid + s * 27, hz = z0 + 1005, gy = fy[1] - 5, turned = (prof) => new THREE.LatheGeometry(prof.map(([q, h]) => new THREE.Vector2(q, h)), 28).rotateX(Math.PI).translate(hx, gy, hz);
+        const way = new THREE.CatmullRomCurve3([[0, -20, 0], [0, -34, 0], [6, -42, 0], [22, -44, 1], [48, -44, 3.5], [74, -43, 2], [90, -41, -3], [96, -38, -9], [91, -36.5, -13]].map(([x, y, z]) => new THREE.Vector3(hx + s * x, gy + y, hz + z)), false, 'centripetal');
+        const N = 60, R = 14, tube = new THREE.TubeGeometry(way, N, 1, R), P = tube.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3();
+        const thick = (t) => 5.2 + 3 * Math.exp(-(((t - .58) / .17) ** 2)) - 1.7 * Math.exp(-(((t - .3) / .06) ** 2)) - 2.2 * clamp((t - .8) / .14, 0, 1) + 2.4 * clamp((t - .95) / .05, 0, 1);
+        for (let i = 0; i <= N; i++) { way.getPointAt(i / N, c); for (let k = 0; k <= R; k++) { const q = i * (R + 1) + k; v.fromBufferAttribute(P, q).sub(c).multiplyScalar(thick(i / N)).add(c); P.setXYZ(q, v.x, v.y, v.z); } }
+        tube.computeVertexNormals();
+        add(joined([[turned([[0, 0], [21, 0], [21, 2], [19.5, 4], [17, 4.6], [15, 3.6], [13.5, 4.2], [12, 7], [8.5, 9], [7, 14], [6.4, 24], [0, 24]])], [tube],
+          [new THREE.SphereGeometry(4.6, 16, 12).translate(hx + s * 90.5, gy - 36.5, hz - 13)]]), brass, -12);
+      }
       const gx = [Math.max(half[0], x0 + 20), Math.min(half[1], x1 - 20)], u = (x) => (x - x0) / (x1 - x0);
       add(quad([[gx[0], fy[1] - 4, z1 - 20], [gx[1], fy[1] - 4, z1 - 20], [gx[1], fy[1] - 4, z0 + 24], [gx[0], fy[1] - 4, z0 + 24]], [[u(gx[0]), 1], [u(gx[1]), 1], [u(gx[1]), 0], [u(gx[0]), 0]]), glass, -11);
       leaves.push([g, s, jx]);
@@ -736,14 +814,8 @@ export function makeChamber(kit) {
       glass.uniforms.opacity.value = 1 - Math.min(1, k * 4);
     };
     out.doors(0);
-    // (an impost where the arch springs, along each jamb from the architrave to the frame)
-    const impost = profile([0, spring - 26], [4, spring - 24], 0, bead([4, spring - 24], [4, spring - 15], 4), 0, ogee([4, spring - 15], [15, spring - 2]), 0, [15, spring + 5], 0, [0, spring + 9]);
-    add(moulding([[x0, Yw - 14], [x0, fy[0]]], impost, (x, y, o, h, m) => [x + o * Math.abs(m[0]), y, h]), mahog, -12);
-    add(moulding([[x1, fy[0]], [x1, Yw - 14]], impost, (x, y, o, h, m) => [x - o * Math.abs(m[0]), y, h]), mahog, -12);
-    // (the soffit's panel: a bead along each edge of it, as on the shutters under it)
-    for (const y of [Yw + 26, inTo - 26]) add(moulding(archPts, profile([y - 5, 0], bead([y - 5, 0], [y + 5, 0], 5)), (x, z, o, h, m) => [x + h * m[0], o, z + h * m[1]]), jambM, -12);
     // (slim refined walnut architrave with a delicate brass outer bead)
-    const arch = profile([0, 0], [0, 10], 0, bead([3, 10], [11, 10], 4.5), 0, [14, 7], ogee([14, 7], [30, 14]), 0, [34, 12], [38, 0]);
+    const arch = profile([0, 0], [0, 10], 0, hump([3, 10], [11, 10], 4), 0, [14, 7], ogee([14, 7], [30, 14]), 0, [34, 12], [38, 0]);
     add(moulding([[x0, z0], ...archPts, [x1, z0]], arch, (x, z, o, h, m) => [x + o * m[0] * -1, Yw - h, z + o * m[1] * -1]), mahog, -12);
   }
 
@@ -900,9 +972,10 @@ export function makeChamber(kit) {
       norMap: loadPbrTex(FRAME_NOR, { normal: true, onLoad: got }), norGL: true, norStr: .9, tint: [1.04, .96, .81], metal: .5, rough: .42, alphaCut: .05 }))), -7, M);
     else add(moulding(rect, goldBody.pr, wallAt, { closed: true, uvL: 300, v: goldBody.v, frame: true }), lit(frameAcanthus || frameTex, { k: .55, lo: .34, gloss: .7, rough: .4, metal: .85, relief: goldRelief }), -7, M);
     if (!carved) add(moulding(rect, slipBody.pr, wallAt, { closed: true, uvL: 200, v: slipBody.v, frame: true }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045, relief: slipRelief }), -7, M);
+    // (sunK: the low sun full on it, its painted sky was a white patch)
     const tex = bmp ? forever('painting|' + key, () => { const t = T(rebated(hasBinding() && !carved ? banded(bmp, bmp.width / pw) : bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
       : once('picture|' + kind, () => T(rebated(keep(`picture|${kind}|${pw | 0}|${ph | 0}`, () => paintingCanvas(canvas, grain, rng, kind, Math.round(pw / 1.6), Math.round(ph / 1.6))), Math.round(pw / 1.6) / pw)));
-    add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: .55, gloss: .35, rough: .3, f0: .035 }), -6, M);
+    add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: .55, gloss: .35, rough: .3, f0: .035, sunK: .3 }), -6, M);
     return h;                                                   // (its frame's height)
   }
   // (Austrian Habsburg companion portraits flanking the grand window: Emperor Karl I on the left,

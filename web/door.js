@@ -10,9 +10,8 @@ let picture = null, shape = null;
 const got = !el ? Promise.resolve(false) : (async () => {
   try {
     const r = await fetch(AT + 'door.json'); if (!r.ok) throw new Error('door.json');
-    const im = Object.assign(new Image(), { src: AT + 'door.webp' });
-    [shape] = await Promise.all([r.json(), im.decode()]);
-    picture = await createImageBitmap(im, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const im = fetch(AT + 'door.webp').then((q) => { if (!q.ok) throw new Error('door.webp'); return q.blob(); });      // (from a blob it is decoded off the main thread, from an <img> on it)
+    [shape, picture] = await Promise.all([r.json(), im.then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))]);
     return true;
   } catch (e) { console.warn('door', e.message); gone(0); return false; }
 })();

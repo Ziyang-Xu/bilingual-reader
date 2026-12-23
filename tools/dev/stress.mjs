@@ -21,11 +21,14 @@ const [DECK, DECKP] = (process.env.DECK || '1011-84a533-print:3').split(':');
 const SHELVED = process.env.SHELVED || '1907-rudyard-kipling-kim-447355-print';   // (a book of the cases, its pages on this machine)
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const W = 1511, H = 900;
+// (a browser left from a run broken off answers on the port in the new one's stead, its old pages still drawing: every case then ran in it)
+if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)) { console.error(`stress: port ${PORT} is taken (a browser left over? lsof -nP -iTCP:${PORT})`); process.exit(2); }
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/stressprof.`);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`,
   '--force-device-scale-factor=1', `--user-data-dir=${prof}`, '--no-first-run',
   '--disable-features=BackForwardCache',                  // (each case navigates away and back: the page left, its 2 GB of textures kept, swapped the machine to a halt)
   'about:blank'], { stdio: 'ignore' });
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { chrome.kill('SIGKILL'); fs.rmSync(prof, { recursive: true, force: true }); process.exit(1); });
 const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));

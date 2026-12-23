@@ -46,5 +46,6 @@ export const along = (p, night, dusk, day) => {
 // the room's own light at a phase (multiplies it), and the daylight (moonlight) the window gives it.
 // (By night what comes back off the walls is the candles', warm: the moon's blue is the window's
 // alone. Tinted blue all through, the desk and the pages came out mauve between warm walls)
-export const roomLight = (p) => along(p, [.56, .475, .375], [.83, .73, .62], [1, 1, 1]);
-export const windowLight = (p) => along(p, [.1, .15, .28], [1.05, .62, .36], [1, .98, .94]);
+export const roomLight = (p) => along(p, [.56, .475, .375], [.81, .73, .65], [1, 1, 1]);
+// (at dusk the sky over the house is still pale, and only its foot is peach: as orange as the horizon, the desk was the colour of oranges and its cloth of bricks)
+export const windowLight = (p) => along(p, [.1, .15, .28], [.93, .69, .52], [1, .98, .94]);

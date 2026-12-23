@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798048218';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798048218';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798048218';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798048218';
-import { viewReady } from './outdoor.js?v=1798048218';
-import { mountsReady } from './mounts.js?v=1798048218';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798048218';
-import { ROOM, MAP_ON } from './chamber.js?v=1798048218';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798048218';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798048218';
-import { outOf } from './cull.js?v=1798048218';
-import { letGo } from './letgo.js?v=1798048218';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798048218';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798048218';
+import { deskLamp } from './desklamp.js?v=1798051648';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798051648';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798051648';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798051648';
+import { viewReady } from './outdoor.js?v=1798051648';
+import { mountsReady } from './mounts.js?v=1798051648';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798051648';
+import { ROOM, MAP_ON } from './chamber.js?v=1798051648';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798051648';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798051648';
+import { outOf } from './cull.js?v=1798051648';
+import { letGo } from './letgo.js?v=1798051648';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798051648';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798051648';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798048218';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798048218';
-import { deskWatch } from './deskwatch.js?v=1798048218';
-import { makePost } from './post.js?v=1798048218';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798048218';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798051648';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798051648';
+import { deskWatch } from './deskwatch.js?v=1798051648';
+import { makePost } from './post.js?v=1798051648';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798051648';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1098,7 +1098,7 @@ uniform sampler2D ink;
 #endif
 uniform vec2 occ;
 uniform vec3 lqO[8], lqA[8], lqB[8]; uniform float lqN, lqSelf, trans, amb;
-uniform float gloss, rough, metal, gild, bump, glassy, lift, sheet; uniform vec3 f0;
+uniform float gloss, rough, metal, gild, bump, glassy, lift, sheet, sunK; uniform vec3 f0;
 varying vec2 vUv; varying vec3 vN; varying vec3 vN0; varying vec3 vP;
 #ifdef RELIEF
 uniform sampler2D relief; varying vec3 vAcross, vOut;
@@ -1177,7 +1177,7 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
   // (sheet: a sheet of writing paper, taken for paper as a whole, ink and all, however dim it lies)
   pale = max(pale, sheet);
   if (camK < 0.999) {
-    vec3 day = (sunLight(wp, n) + (bk ? vec3(0.0) : skyLight(wp, n) * 2.6)) * (1.0 - 0.85 * hide);
+    vec3 day = (sunLight(wp, n) * sunK + (bk ? vec3(0.0) : skyLight(wp, n) * 2.6)) * (1.0 - 0.85 * hide);
     vec3 night = bk ? irrNight(wp, n) : sconceLight(wp, n) * (1.0 - 0.6 * hide) + shelfLight(wp, n);
     vec3 directAdd = (day + deskCandleLight(wp, n) * (1.0 - 0.6 * hide) + night) * (1.0 - camK);
     c.rgb += tx.rgb * directAdd * shade_ * (relative > 0.5 ? 0.1 : mix(1.0, 0.1, pale));   // (relative: the book's own faces)
@@ -1259,7 +1259,7 @@ function litMat(tex, o = {}) {
       relative: { value: o.relative ? 1 : 0 }, plain: { value: 0 }, k: { value: o.k ?? .55 }, lo: { value: o.lo ?? .3 },
       tint: { value: new THREE.Vector3(1, 1, 1) }, bias: { value: o.bias ?? 0 },
       occ: { value: new THREE.Vector2(...(o.occ || [0, 0])) },
-      gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 },
+      gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 }, sunK: { value: o.sunK ?? 1 },
       lqSelf: { value: o.relative ? 1 : 0 }, trans: { value: o.trans || 0 }, amb: { value: o.amb || 0 }, bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) },
       relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...LU },
     defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}) },
@@ -6528,7 +6528,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798048218')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798051648')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

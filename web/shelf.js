@@ -14,22 +14,22 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798048218';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798048218';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798051648';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798051648';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798048218';
-import { deskProps } from './props.js?v=1798048218';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798048218';
-import { makeChamber, ROOM } from './chamber.js?v=1798048218';
-import { flicker } from './flame.js?v=1798048218';
-import { makeCrystals } from './crystal.js?v=1798048218';
-import { pbrCanvas } from './pbr.js?v=1798048218';
-import { letGo, forever } from './letgo.js?v=1798048218';
-import { make3DNoteStack } from './notepaper.js?v=1798048218';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798048218';
-import { noteCovers } from './binding.js?v=1798048218';
-import { makeParrot } from './parrot.js?v=1798048218';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798048218';
+import { LEATHER } from './room.js?v=1798051648';
+import { deskProps } from './props.js?v=1798051648';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798051648';
+import { makeChamber, ROOM } from './chamber.js?v=1798051648';
+import { flicker } from './flame.js?v=1798051648';
+import { makeCrystals } from './crystal.js?v=1798051648';
+import { pbrCanvas } from './pbr.js?v=1798051648';
+import { letGo, forever } from './letgo.js?v=1798051648';
+import { make3DNoteStack } from './notepaper.js?v=1798051648';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798051648';
+import { noteCovers } from './binding.js?v=1798051648';
+import { makeParrot } from './parrot.js?v=1798051648';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798051648';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -359,10 +359,11 @@ const usedOf = (seq, a, b) => {
 // each bay is from f)
 const BAND = 40;
 function evenCuts(seq, live, f) {
-  const N = seq.length, J = live.length, P = new Float64Array(N + 1), g = [0];
-  for (let i = 0; i < N; i++) P[i + 1] = P[i] + seq[i].w + seq[i].pre;
+  // (P: the running total; E: what a bay does not count of the first thing in it, the gap before it. Tried some two hundred thousand times for each
+  // way of laying the library out, of which there are many: numbers in a row, not looked up in the things themselves)
+  const N = seq.length, J = live.length, P = new Float64Array(N + 1), E = new Float64Array(N), g = [0];
+  for (let i = 0; i < N; i++) { P[i + 1] = P[i] + seq[i].w + seq[i].pre; E[i] = seq[i].kind === 'flat' ? 0 : seq[i].pre; }
   for (const b of live) g.push(g[g.length - 1] + b.items.length);
-  const used = (a, b) => P[b] - P[a] - (seq[a].kind === 'flat' ? 0 : seq[a].pre);
   let was = new Float64Array(N + 1).fill(Infinity);
   was[0] = 0;
   const back = [];
@@ -371,10 +372,10 @@ function evenCuts(seq, live, f) {
     const i0 = Math.max(j + 1, g[j + 1] - BAND), i1 = Math.min(N - (J - 1 - j), g[j + 1] + BAND), a0 = Math.max(j, g[j] - BAND);
     for (let i = i0; i <= i1; i++) {
       for (let a = i - 1; a >= a0; a--) {
-        const u = used(a, i);
+        const u = P[i] - P[a] - E[a];
         if (u > cap) break;
         if (was[a] === Infinity) continue;
-        const c = was[a] + (u / cap - f) ** 2;
+        const d = u / cap - f, c = was[a] + d * d;
         if (c < now[i]) { now[i] = c; from[i] = a; }
       }
     }
@@ -419,12 +420,32 @@ function tryPlan(folders, n, K, last, sparse, factor, intH, few, force = false) 
   const press = left < 0 ? (intH - (n - 1) * BOARD) / (intH - (n - 1) * BOARD - left) : 1;
   const extra = left < 0 ? 0 : left / n;
   const rows = base.map((h) => h * press + extra);
-  return { n, K, last, sparse, seq, ...got, flatH, flats, base, extra, rows, left: Math.max(0, left), spread: Math.max(...rows) / Math.min(...rows) };
+  return { n, K, last, sparse, factor, forced: force, seq, ...got, flatH, flats, base, extra, rows, left: Math.max(0, left), spread: Math.max(...rows) / Math.min(...rows) };
 }
 // the layout wanted: the fewest cases; of those the shelves not roomier than LOOSE over their books; of those
 // the bays fullest (when they come to GOOD or over, no matter how much over, the shelves nearest their books)
 const K0 = (n, need) => Math.max(1, Math.ceil(need / (n * ROW_CAP * FILL)));
+// (some two hundred ways tried, a third of a second: which it was is kept, and the same library's is made again by that one way alone)
+const PLAN_KEY = 'shelfPlan';
 function bestPlan(folders, intH) {
+  let key = '';
+  try {
+    let h = 0x811c9dc5; const mix = (v) => { h = Math.imul(h ^ Math.round(v * 100), 16777619) >>> 0; };
+    mix(intH);
+    for (const f of folders) { mix(f.books.length); mix(f.stacks.length); mix(f.big ? 1 : 0); mix(folders.findIndex((o) => o.cat === f.cat)); for (const b of f.books) { mix(b.m.T); mix(b.m.H); } for (const s of f.stacks) { mix(s.w); mix(s.z); } }
+    key = `${import.meta.url.split('?')[1] || ''}:${h.toString(16)}`;
+    const was = JSON.parse(localStorage.getItem(PLAN_KEY) || 'null');
+    if (was?.key === key) {
+      const set = (was.K > 1 ? RUN : SETS)[was.set], few = Math.max(2, Math.ceil(folders.reduce((a, f) => a + f.books.length, 0) * FLAT_FEW));
+      const p = set && tryPlan(folders, was.n, was.K, set, was.sparse, was.factor, intH, few);
+      if (p && typeof p === 'object') return p;
+    }
+  } catch { /* no storage: found anew */ }
+  const p = bestOf(folders, intH);
+  try { const set = (p.K > 1 ? RUN : SETS).indexOf(p.last); if (key && !p.forced && set >= 0) localStorage.setItem(PLAN_KEY, JSON.stringify({ key, n: p.n, K: p.K, set, sparse: p.sparse, factor: p.factor })); } catch { /* as above */ }
+  return p;
+}
+function bestOf(folders, intH) {
   const need = sequenceOf(folders, Infinity).reduce((a, it) => a + it.w + it.pre, 0);
   const few = Math.max(2, Math.ceil(folders.reduce((a, f) => a + f.books.length, 0) * FLAT_FEW));
   const found = [];

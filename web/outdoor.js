@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798048218';
-import { effectiveSunDate } from './solar.js?v=1798048218';
-import { skyMode } from './daytime.js?v=1798048218';
-import { forever } from './letgo.js?v=1798048218';
+import { starMap, CELL, WIDE } from './stars.js?v=1798051648';
+import { effectiveSunDate } from './solar.js?v=1798051648';
+import { skyMode } from './daytime.js?v=1798051648';
+import { forever } from './letgo.js?v=1798051648';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -852,6 +852,9 @@ void main() {
     float edgeD = textureLod(tDepth, vec2(far < 0.5 ? 0.004 : 0.996, uv.y), 0.0).r, own = uv.y < place.y ? max(0.014, 0.078 + (uv.y - place.y)) : 0.2;
     info = vec3(mix(min(edgeD, 0.3), own, smoothstep(0.0, 0.12, fract(far * 2.0))), aside.r, 0.0);
   }
+  // (the ground at the foot of the house is near by, all of it: with the photograph's last row under it, a strip of the pond lay in the haze of the
+  // town at dusk, beside where the picture ends)
+  if (ground > 0.5) { info = mix(info, vec3(max(info.r, 0.3), 0.0, 0.0), on_); aside *= 1.0 - on_; }
   info = mix(info, vec3(0.25, 0.0, 0.0), tree);
   float depth = info.r, skyK = info.g;
   float L = dot(c, vec3(0.299, 0.587, 0.114));
@@ -895,7 +898,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798048218'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798051648'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with

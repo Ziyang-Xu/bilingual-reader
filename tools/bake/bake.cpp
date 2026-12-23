@@ -223,7 +223,8 @@ static float neeLamp(const Scene& S, V x, V n, Rng& r) {
 }
 
 // (the same summed over the lamps, each by so many points along its tube as it counts there, one in each part of it: the wide soft edge of a
-// hood's shadow on the wall beside it was a coarse sand of lit and unlit texels, a dozen points at random between nine lamps)
+// hood's shadow on the wall beside it was a coarse sand of lit and unlit texels, a dozen points at random between nine lamps;
+// with sixteen of its points the upper edge of that light still ran in waves)
 static float lampsAt(const Scene& S, V x, V n, Rng& r) {
   int N = std::min((int)S.lamps.size(), 256); static thread_local float wt[256]; float sum = 0, E = 0;
   for (int i = 0; i < N; i++) {
@@ -231,7 +232,7 @@ static float lampsAt(const Scene& S, V x, V n, Rng& r) {
     wt[i] = cl > 0 && cx > 0 ? cl * cx / (d2 + 2500.f) : 0.f; sum += wt[i];
   }
   for (int i = 0; i < N; i++) if (wt[i] > 0) {
-    const Lamp& l = S.lamps[i]; const int m = std::min(16, 1 + (int)(24 * wt[i] / sum)); float e = 0;
+    const Lamp& l = S.lamps[i]; const int m = std::min(96, 1 + (int)(120 * wt[i] / sum)); float e = 0;
     for (int k = 0; k < m; k++) {
       V d = l.c + l.a * (((k + r.next()) / m - .5f) * l.len) + l.b * ((r.next() - .5f) * l.wid) - x; float d2 = dot(d, d), D = std::sqrt(d2); V wi = d / D;
       float cx = dot(n, wi), cl = -dot(l.n, wi);

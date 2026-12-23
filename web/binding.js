@@ -21,16 +21,18 @@ export const PANEL = { x0: .262, x1: .74, y0: .425, y1: .815 };     // (the clot
 
 const tints = new Map();
 // the cloth: its grain, grey, tinted to the colour (a tile per colour, kept)
+let weave = null;
 function clothPattern(x, rgb) {
   const k = rgb.join();
   let t = tints.get(k);
   if (!t) {
     const n = B.cloth.width; t = document.createElement('canvas'); t.width = t.height = n;
     const c = t.getContext('2d');
-    c.drawImage(B.cloth, 0, 0);
-    const im = c.getImageData(0, 0, n, n), d = im.data;
+    // (the cloth's own picture read back once, not for each colour of it)
+    if (weave?.of !== B.cloth) { c.drawImage(B.cloth, 0, 0); const px = c.getImageData(0, 0, n, n).data, g = new Uint8Array(n * n); for (let i = 0; i < g.length; i++) g[i] = px[i * 4]; weave = { of: B.cloth, g }; }
+    const im = c.createImageData(n, n), d = im.data;
     for (let i = 0; i < d.length; i += 4) {
-      const v = d[i] / 128;
+      const v = weave.g[i >> 2] / 128; d[i + 3] = 255;
       d[i] = Math.min(255, rgb[0] * v); d[i + 1] = Math.min(255, rgb[1] * v); d[i + 2] = Math.min(255, rgb[2] * v);
     }
     c.putImageData(im, 0, 0);
