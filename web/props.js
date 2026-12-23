@@ -4,10 +4,10 @@
 // back, z up off the desk) as the thing is made. (The letter, pens, inkwell, compass, dividers and
 // teacup of the earlier desk were taken away: only useful things lie on it now.)
 import * as THREE from './vendor/three.module.js';
-import { makeFlame } from './flame.js?v=1798025369';
-import { pbrCanvas } from './pbr.js?v=1798025369';
-import { loadGLB } from './glb.js?v=1798025369';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798025369';
+import { makeFlame } from './flame.js?v=1798030656';
+import { pbrCanvas } from './pbr.js?v=1798030656';
+import { loadGLB } from './glb.js?v=1798030656';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798030656';
 
 const V2 = (a) => a.map(([r, h]) => new THREE.Vector2(r, h));
 
@@ -15,7 +15,7 @@ const V2 = (a) => a.map(([r, h]) => new THREE.Vector2(r, h));
 export function deskProps(kit) {
   const { mat, T, canvas, grain, gold, rng, once } = kit;
   const mesh = (g, geo, m, order = 4) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; o.renderOrder = order; g.add(o); return o; };
-  const flat = (key, rgb, o) => once('flat|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); return mat(T(c), o); });
+  const flat = (key, rgb, o) => once('flat|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); return mat(T(c), { ...o, solid: true }); });
   const brassTex = () => once('propBrass', () => {
     const scanned = pbrCanvas('brass', { w: 256, h: 256, tint: [226, 184, 110], tintAlpha: .42, contrast: 1.04 });
     if (scanned) return T(scanned, { repeat: true });
@@ -25,7 +25,7 @@ export function deskProps(kit) {
     grain(x, 128, 128, 16);
     return T(c, { repeat: true });
   });
-  const brass = once('propBrassM', () => mat(brassTex(), { k: .5, lo: .35, gloss: 1, rough: .26, metal: 1 }));
+  const brass = once('propBrassM', () => mat(brassTex(), { k: .5, lo: .35, gloss: 1, rough: .26, metal: 1, solid: true }));
   const ebony = flat('ebony', '24,16,12', { k: .5, lo: .35, gloss: 1, rough: .12, f0: .05 });
   // -------------------------------------------------------------- their shadows
   // a thing's shadow on the desk: its own shape cast along the light (the room's, from a window up to

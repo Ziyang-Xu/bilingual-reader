@@ -12,7 +12,7 @@
 // along the light), not baked. The books' places in it (restLayout) and what lengths it may have are
 // here too, for shelf.js to move the books by.
 import * as THREE from './vendor/three.module.js';
-import { pbrCanvas } from './pbr.js?v=1798025369';
+import { pbrCanvas } from './pbr.js?v=1798030656';
 
 export const SLIDE = {
   DEPTH: 118,          // front to back
@@ -60,14 +60,14 @@ export function makeBookSlide(kit) {
   const walnutT = once('slideWalnut', () => T(pbrCanvas('walnut_fine', { w: 512, h: 256, tone: [96, 64, 42], contrast: .85 }) || pbrCanvas('walnut', { w: 512, h: 256, tone: [96, 64, 42], contrast: .85 }) || (() => {
     const [c, x] = canvas(256, 128, 1); x.fillStyle = 'rgb(92,62,41)'; x.fillRect(0, 0, 256, 128); grain(x, 256, 128, 6); return c;
   })(), { repeat: true }));
-  const walnut = once('slideWalnutM', () => { const m = mat(walnutT, { k: .52, lo: .34, gloss: 1, rough: .22, f0: .045, bump: .35 }); m.uniforms.tint?.value.setScalar(.6); return m; });
-  const walnutDark = once('slideWalnutDarkM', () => { const m = mat(walnutT, { k: .5, lo: .34, gloss: 1, rough: .26, f0: .045 }); m.uniforms.tint?.value.setScalar(.42); return m; });
+  const walnut = once('slideWalnutM', () => { const m = mat(walnutT, { k: .52, lo: .34, gloss: 1, rough: .22, f0: .045, bump: .35, solid: true }); m.uniforms.tint?.value.setScalar(.6); return m; });
+  const walnutDark = once('slideWalnutDarkM', () => { const m = mat(walnutT, { k: .5, lo: .34, gloss: 1, rough: .26, f0: .045, solid: true }); m.uniforms.tint?.value.setScalar(.42); return m; });
   const brassT = once('slideBrass', () => {
     const scanned = pbrCanvas('brass', { w: 256, h: 256, tint: [226, 184, 110], tintAlpha: .42, contrast: 1.04 });
     if (scanned) return T(scanned, { repeat: true });
     const [c, x] = canvas(64, 64, 1); x.fillStyle = 'rgb(176,136,70)'; x.fillRect(0, 0, 64, 64); grain(x, 64, 64, 12); return T(c, { repeat: true });
   });
-  const brass = once('slideBrassM', () => mat(brassT, { k: .5, lo: .35, gloss: 1, rough: .26, metal: 1 }));
+  const brass = once('slideBrassM', () => mat(brassT, { k: .5, lo: .35, gloss: 1, rough: .26, metal: 1, solid: true }));
 
   // the base's section (y, z): a plinth with a small cove under a rounded top edge, front and back; counter-clockwise
   function section(d, h, inset = 0) {

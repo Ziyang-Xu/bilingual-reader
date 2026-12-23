@@ -584,7 +584,9 @@ export function makePost() {
       const edge = !at && moved && dr > slow / 4 && dr < slow * 4;
       if (!o.low) { fade = 0; wasLow = false; }                 // (the desk behind the pages: drawn whole, never mixed with a picture of the flights)
       else if (!at) { if (seen && low !== wasLow) fade = FADE; wasLow = low; }
-      const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && !o.astir && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
+      const mixes = (o.steady ?? o.k > .999) && !at && !alone;
+      // (four samples only where the frames are not mixed: sixteen of them, each a part of a pixel off the last, are more than any four)
+      const S = at ? (t.last || t.scene) : low ? lower(t) : still > 0 && !mixes && !o.astir && px >= 1.5 && size.x * size.y < 9e6 ? finer(t) : t.scene;
       t.last = S;
       if (at) {
         const x0 = Math.max(0, Math.floor(at.x * px)), y0 = Math.max(0, Math.floor(size.y - (at.y + at.h) * px));
@@ -593,7 +595,6 @@ export function makePost() {
       S.scissorTest = !!at;
       gl.setRenderTarget(S);
       // (something in the still picture changed, all of it drawn again: from here anew, so that it neither jumps to a plainer frame nor lags)
-      const mixes = (o.steady ?? o.k > .999) && !at && !alone;
       // (but while something moves in it: only that and what is about it, see movedIn)
       if (mixes && !moved && still >= STILL - 1 && stir > 1) still = 0;
       rest = mixes ? STILL - 1 : 6;

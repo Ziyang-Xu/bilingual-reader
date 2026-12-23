@@ -14,22 +14,22 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798025369';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798025369';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798030656';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798030656';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798025369';
-import { deskProps } from './props.js?v=1798025369';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798025369';
-import { makeChamber, ROOM } from './chamber.js?v=1798025369';
-import { flicker } from './flame.js?v=1798025369';
-import { makeCrystals } from './crystal.js?v=1798025369';
-import { pbrCanvas } from './pbr.js?v=1798025369';
-import { letGo, forever } from './letgo.js?v=1798025369';
-import { make3DNoteStack } from './notepaper.js?v=1798025369';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798025369';
-import { noteCovers } from './binding.js?v=1798025369';
-import { makeParrot } from './parrot.js?v=1798025369';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798025369';
+import { LEATHER } from './room.js?v=1798030656';
+import { deskProps } from './props.js?v=1798030656';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798030656';
+import { makeChamber, ROOM } from './chamber.js?v=1798030656';
+import { flicker } from './flame.js?v=1798030656';
+import { makeCrystals } from './crystal.js?v=1798030656';
+import { pbrCanvas } from './pbr.js?v=1798030656';
+import { letGo, forever } from './letgo.js?v=1798030656';
+import { make3DNoteStack } from './notepaper.js?v=1798030656';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798030656';
+import { noteCovers } from './binding.js?v=1798030656';
+import { makeParrot } from './parrot.js?v=1798030656';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798030656';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -611,14 +611,14 @@ export function makeShelf(kit, es, win) {
   const woodBack = once('woodBack', () => forever('woodBack', () => T(pbrCanvas('walnut', { w: 512, h: 1024, band: [.65, .25], tone: WOOD.map((v) => v * .70), contrast: 1, rotate: true }) || plankOf(192, 768, WOOD.map((v) => v * .70 | 0), 13, true), { repeat: true })));
   const woodLip = once('woodLip', () => forever('woodLip', () => T(pbrCanvas('walnut', { w: 1024, h: 96, band: [.2, .05], tone: [96, 62, 41], contrast: 1 }) || plankOf(768, 64, [98, 68, 46], 21, false), { repeat: true })));
   const VARNISH = { gloss: 1, rough: .3, f0: .045 };     // (french polished)
-  const polished = (tex, o = {}) => mat(tex, { ...VARNISH, ...o });
+  const polished = (tex, o = {}) => mat(tex, { ...VARNISH, solid: true, ...o });
   // a moulding of the case: its own plank, darkened in its hollows
   const mouldM = (key, pr, o = {}) => once('mould|' + key, () => polished(forever('mould|' + key, () => T(hollowed(pbrCanvas('walnut', { w: 1024, h: 96, band: [.55, .06], tone: [92, 60, 40], contrast: 1 }) || plankOf(768, 96, [92, 63, 43], 27, false), pr), { repeat: true })), { k: .6, lo: .32, rough: .24, ...o }));
   // (the grain repeated every 600 mm along it, 150 across)
   const uvLong = (f, p) => p.map(([x, y, z]) => (f === 'z0' || f === 'z1' ? [x / 600, y / 150] : f[0] === 'y' ? [x / 600, z / 150] : [y / 600, z / 150]));
   const uvTall = (f, p) => p.map(([x, y, z]) => (f[0] === 'x' ? [y / 150, z / 600] : f[0] === 'y' ? [x / 150, z / 600] : [x / 150, y / 600]));
   const gilt = once('gilt', () => { const [c, x] = canvas(64, 64, 2); x.fillStyle = gold(x, 0, 0, 64, 64); x.fillRect(0, 0, 64, 64); grain(x, 64, 64, 12); return T(c, { repeat: true }); });
-  const brass = mat(gilt, { k: .42, lo: .5, gloss: 1, rough: .26, metal: 1 });
+  const brass = mat(gilt, { k: .42, lo: .5, gloss: 1, rough: .26, metal: 1, solid: true });
   const top = Ht - CROWN;                                // (where the crown begins)
   // A case's own wood and brass, W wide with the bays cols (as baysOf makes them): its sides, shelves, crown,
   // plinth, cupboard, frieze and uprights, as a group, made once for each width there is (one of it to each
@@ -648,7 +648,7 @@ export function makeShelf(kit, es, win) {
     shelves.box([-SIDE, W + SIDE], [-4, D], [0, PLINTH - BOARD], ['y0', 'x0', 'x1', 'z1'], uvLong);
     add(sides.geo(), polished(woodV, { k: .5, lo: .36, bump: .5 }));
     add(shelves.geo(), polished(wood, { k: .5, lo: .38, bump: .5 }));
-    add(back.geo(), mat(woodBack, { k: .46, lo: .44, gloss: .35, rough: .44 }));
+    add(back.geo(), mat(woodBack, { k: .46, lo: .44, gloss: .35, rough: .44, solid: true }));
     // fine gilt cornice bead along the grand crown
     add(Quads().box([-SIDE - 18, W + SIDE + 18], [-20.8, -19.6], [top + 47.6, top + 49.6], ['y0', 'z0', 'z1']).geo(), brass, 3);
     // the cupboard it stands on, down to the floor: a moulded ledge at the desk's height, doors of
@@ -691,7 +691,7 @@ export function makeShelf(kit, es, win) {
       add(doors.geo(), polished(doorT, { k: .52, bump: .4 }), -12);
       add(panels.geo(), polished(once('doorPanel', () => forever('doorPanel', () => T(pbrCanvas('walnut_fine', { w: 1024, h: 1024, band: [.02, .3], tone: [96, 61, 40], contrast: 1, rotate: true }) || plankOf(256, 1024, [96, 66, 46], 23, true), { repeat: true }))), { k: .55, rough: .3 }), -12);
     }
-    add(recess.geo(), mat(woodBack, { k: .45, gloss: .5, rough: .35 }));
+    add(recess.geo(), mat(woodBack, { k: .45, gloss: .5, rough: .35, solid: true }));
     // ---------------------------------------------------------------- the carver's and the brass founder's
     // work, only what the structure asks: dentils under the cornice, the case's number on its frieze,
     // fluted pilasters with their bases and capitals; the books themselves its ornament
@@ -1062,16 +1062,16 @@ export function makeShelf(kit, es, win) {
   // ---------------------------------------------------------------- the bound books
   // (their pictures shared, their materials each book's own: lit as it stands, on a case or the desk)
   const sideTex = (title) => once('side|' + leatherOf(title), () => T(backCover(title, 2)));
-  const sideMat = (title) => mat(sideTex(title), LEATHER);
+  const sideMat = (title) => mat(sideTex(title), { ...LEATHER, solid: true });
   const edgeT = (title) => once('edgeT|' + leatherOf(title), () => { const t = edgeTex(leatherOf(title)); textures.add(t); return t; });
-  const edgeMat = (title) => mat(edgeT(title), { k: .6, ...LEATHER });
-  const leafMat = () => mat(leafEdgeTex(), { k: .5, lo: .4 });
+  const edgeMat = (title) => mat(edgeT(title), { k: .6, ...LEATHER, solid: true });
+  const leafMat = () => mat(leafEdgeTex(), { k: .5, lo: .4, solid: true });
   const hbT = (title) => once('hbT|' + ribbonHue(title), () => {
     const [c, x] = canvas(32, 4, 1), [r0, g0, b0] = ribbonHue(title);
     for (let i = 0; i < 32; i++) { x.fillStyle = i % 4 < 2 ? `rgb(${r0},${g0},${b0})` : 'rgb(222,206,170)'; x.fillRect(i, 0, 1, 4); }
     return T(c, { repeat: true, mip: false });
   });
-  const hbMat = (title) => mat(hbT(title), { k: .6 });
+  const hbMat = (title) => mat(hbT(title), { k: .6, solid: true });
   const cardT = (title) => once('cardT|' + ribbonHue(title), () => { const t = solidTex(markSilk() ? MARK_EDGE : ribbonHue(title).map((v) => v * .45)); textures.add(t); return t; });
   const cardEdge = (title) => mat(cardT(title), { k: .6 });
   // (drawn in the reader's px for a page of its height, as the desk's book is, at the case's scale)
@@ -1153,7 +1153,7 @@ export function makeShelf(kit, es, win) {
     const g = new THREE.Group(), geo = bookGeos(m);
     if (on) inCell(geo.spine, on);
     const spineT = on ? on.page.tex : T(spineCanvas(e, m));
-    const spineM = mat(spineT, LEATHER), coverM = mat(sideTex(e.title), LEATHER);
+    const spineM = mat(spineT, { ...LEATHER, solid: true }), coverM = mat(sideTex(e.title), { ...LEATHER, solid: true });
     g.add(new THREE.Mesh(geo.spine, spineM), new THREE.Mesh(geo.sides, sideMat(e.title)), new THREE.Mesh(geo.covers, coverM),
       new THREE.Mesh(geo.edges, edgeMat(e.title)), new THREE.Mesh(geo.leaves, leafMat()), new THREE.Mesh(geo.hbs, hbMat(e.title)));
     // the bookmark standing out of its head, at the page where reading stopped (a book read)
@@ -1360,8 +1360,7 @@ export function makeShelf(kit, es, win) {
       if (!at.has(it)) at.set(it, []);
       at.get(it).push([n, count]); n += count; g_.dispose();
     }
-    const mesh = new THREE.Mesh(geo, mat(tex, LOOKS[kind]));
-    if (kind !== 'card') mesh.material.blending = THREE.NoBlending;
+    const mesh = new THREE.Mesh(geo, mat(tex, { ...LOOKS[kind], solid: kind !== 'card' }));
     mesh.renderOrder = 4; mesh.matrixAutoUpdate = false; mesh.userData = { books: true, kind };
     geo.computeBoundingSphere();
     return { mesh, at, full: geo.index.array.slice() };

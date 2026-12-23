@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1798025369';
-import { along, roomLight } from './daytime.js?v=1798025369';
+import { ROOM } from './chamber.js?v=1798030656';
+import { along, roomLight } from './daytime.js?v=1798030656';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -527,8 +527,8 @@ export function makeCrystals(kit) {
     return T(c, { repeat: true });
   });
   const brassTex = once('crystalBrass', () => { const [c, x] = canvas(128, 32, 2); x.fillStyle = gold(x, 0, 0, 128, 32); x.fillRect(0, 0, 128, 32); grain(x, 128, 32, 10); return T(c, { repeat: true }); });
-  const black = mat(ebony, { k: .5, lo: .35, gloss: 1, rough: .15, f0: .048 });
-  const brass = mat(brassTex, { k: .45, lo: .45, gloss: 1, rough: .24, metal: 1 });
+  const black = mat(ebony, { k: .5, lo: .35, gloss: 1, rough: .15, f0: .048, solid: true });
+  const brass = mat(brassTex, { k: .45, lo: .45, gloss: 1, rough: .24, metal: 1, solid: true });
   const contact = own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying vec2 vUv; void main() { float r = length(vUv - 0.5) * 2.0; float a = 0.62 * (1.0 - smoothstep(0.5, 0.72, r)) + 0.2 * (1.0 - smoothstep(0.55, 1.0, r)); if (a < 0.004) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, a); }' }));

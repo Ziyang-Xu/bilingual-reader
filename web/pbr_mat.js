@@ -3,8 +3,8 @@
 // Matches desklamp.js's authentic burnished metal contrast (0% chalky diffuse on metals, deep dark reflection
 // troughs beside crisp window/lamp specular glints) while sharing book.js's exact LU study lighting uniforms!
 import * as THREE from './vendor/three.module.js';
-import { letGo } from './letgo.js?v=1798025369';
-import { ROOM_GLSL } from './room.js?v=1798025369';
+import { letGo } from './letgo.js?v=1798030656';
+import { ROOM_GLSL } from './room.js?v=1798030656';
 
 const PBR_VS = `
 varying vec3 vN, vP;
@@ -75,8 +75,10 @@ void main() {
 #ifdef USE_ALPHA_MAP
   al *= texture2D(alphaMap, vUv, bias).r;
 #endif
+#ifndef SOLID
   if (alphaCut > 0.0 && al < alphaCut) discard;
   if (al < 0.004) discard;
+#endif
 
   vec3 base = (premul > 0.5 ? (tx.rgb / max(tx.a, 0.01)) : tx.rgb) * tint;
 #ifdef USE_VCOL
@@ -228,6 +230,7 @@ export function loadPbrTex(url, { repeat = false, normal = false, straight = fal
     return entry.tex;
   }
   const tex = new THREE.Texture(placeholderCanvas(normal));
+  tex.userData.solid = /\.jpe?g(\?|$)/.test(url);
   tex.flipY = false;
   tex.premultiplyAlpha = false;
   tex.colorSpace = THREE.NoColorSpace;
@@ -268,6 +271,8 @@ export function makePbrMat(LU, tex, opts = {}) {
   if (opts.alphaMap) defines.USE_ALPHA_MAP = 1;
   if (opts.vcol) defines.USE_VCOL = 1;
   if (opts.plume) defines.USE_PLUME = 1;
+  const solid = !!(opts.solid ?? tex?.userData.solid) && !opts.alphaMap && !opts.alphaCut && !opts.glass && !opts.plume && !opts.transparent && (opts.opacity ?? 1) >= .99;
+  if (solid) defines.SOLID = 1;
 
   const m = new THREE.ShaderMaterial({
     uniforms: {
@@ -307,7 +312,8 @@ export function makePbrMat(LU, tex, opts = {}) {
     depthWrite: opts.depthWrite ?? !opts.glass,
     depthTest: true,
     side: opts.side ?? THREE.FrontSide,
-    blending: opts.glass ? THREE.NormalBlending : THREE.CustomBlending,
+    // (nothing clear in its picture: each pixel shaded once, for the nearest thing there; see litMat, book.js)
+    blending: opts.glass ? THREE.NormalBlending : solid ? THREE.NoBlending : THREE.CustomBlending,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.OneFactor,

@@ -14,7 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { forever } from './letgo.js?v=1798025369';
+import { starMap, CELL, WIDE } from './stars.js?v=1798030656';
+import { effectiveSunDate } from './solar.js?v=1798030656';
+import { skyMode } from './daytime.js?v=1798030656';
+import { forever } from './letgo.js?v=1798030656';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -512,7 +515,7 @@ const PHOTO_FS = `
 precision highp float;
 uniform vec3 camPos, org, eye0;
 uniform float unitM, phase, time, qn, aspect;
-uniform sampler2D tPhoto, tDepth, tNoise, tLawn, tWalk, tPlan, tForm, tWoods, tSides, tSidesSky;
+uniform sampler2D tPhoto, tDepth, tNoise, tLawn, tWalk, tPlan, tForm, tWoods, tSides, tSidesSky, tStars, tMoon;
 uniform float ground, round_, high;                  // (high: metres from the eye down to the garden)
 uniform vec4 woodsAt;                                // (the woods either side: azimuth from, to, elevation from, to)
 uniform vec4 planAt;                                 // (what the plan holds of it: x, y, wide, deep, metres from under the eye)
@@ -545,7 +548,24 @@ vec3 duskLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet) {
   land = mix(land, vec3(0.66, 0.47, 0.46) * (0.5 + 1.0 * L), wet * 0.6);
   return mix(land, sky, skyK);
 }
-vec3 nightLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet) {
+// the stars where they stand at the hour (stars.js); at: along the horizon from the way the view looks, and up from it; px: a pixel's angle
+vec3 starsAt(vec2 at, float px) {
+  vec2 p = degrees(at) / ${CELL.toFixed(2)} + vec2(${(WIDE / 2).toFixed(1)}, 0.0), low = floor(p - 0.5);
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 cell = low + vec2(i & 1, i >> 1);
+    vec4 s = texelFetch(tStars, ivec2(cell), 0);
+    if (s.b == 0.0) continue;
+    vec2 d = radians((cell + s.rg - p) * ${CELL.toFixed(2)}) * vec2(cos(at.y), 1.0);
+    float flux = pow(10.0, -0.4 * ((1.0 - s.b) * 7.97 - 4.0));                  // (one: the second magnitude, the Dipper's)
+    float r = px * (0.8 + 0.36 * pow(flux, 0.33)), h = hash(cell);
+    float tw = 1.0 + (0.1 + 0.3 * exp(-at.y * 7.0)) * sin(time * (1.4 + 2.6 * h) + h * 400.0);
+    float k = min(1.6, 1.4 * pow(flux, 0.3)) * tw;
+    sum += mix(vec3(0.8, 0.88, 1.0), vec3(1.0, 0.8, 0.58), smoothstep(-0.1, 1.7, s.a * 2.55 - 0.4)) * k * (exp(-dot(d, d) / (r * r)) + 0.05 * min(flux, 3.0) * exp(-length(d) / (r * 2.2)));
+  }
+  return sum * smoothstep(0.015, 0.22, at.y);                                  // (drowned in the haze near the roofs)
+}
+vec3 nightLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet, vec2 up, float px) {
   float el = place.y - uv.y;
   vec3 sky = mix(vec3(0.15, 0.2, 0.33), vec3(0.035, 0.058, 0.135), smoothstep(0.0, 0.4, el));
   float cloud = smoothstep(-0.14, 0.02, c.r - c.b);
@@ -554,18 +574,24 @@ vec3 nightLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet) {
   vec2 m = (uv - moonAt) * vec2(aspect, 1.0);
   float md = length(m), R = 0.0125;
   float disc = 1.0 - smoothstep(R * 0.93, R * 1.04, md);
-  vec3 face = vec3(0.96, 0.95, 0.88) * (0.8 + 0.3 * smoothstep(0.35, 0.65, noise(m * 260.0 + 11.0))) * (1.0 - 0.2 * md * md / (R * R));
+  vec3 face = textureLod(tMoon, vec2(0.5) + vec2(m.x, -m.y) / (2.08 * R), log2(192.0 * px / (2.08 * R * place.w))).rgb * vec3(1.0, 0.985, 0.93);
   sky += vec3(0.19, 0.23, 0.33) * exp(-md * 19.0) * (1.0 - 0.4 * cloud);
   sky = mix(sky, face, disc * (1.0 - 0.55 * cloud));
-  vec2 cell = floor(uv * vec2(aspect, 1.0) * 420.0), q = fract(uv * vec2(aspect, 1.0) * 420.0) - 0.5;
-  float h = hash(cell);
-  if (h > 0.9935) {
-    vec2 j = vec2(hash(cell + 7.0), hash(cell + 13.0)) - 0.5;
-    float tw = 0.78 + 0.22 * sin(time * (1.1 + 2.0 * hash(cell + 3.0)) + h * 400.0);
-    sky += vec3(0.86, 0.9, 1.0) * (1.0 - smoothstep(0.05, 0.36, length(q - j * 0.5))) * (h - 0.9935) * 150.0 * tw * (1.0 - cloud) * smoothstep(0.015, 0.09, el);
+  if (ground > 0.5) {
+    if (skyK > 0.0 && up.y > 0.0) sky += starsAt(up, px) * (1.0 - cloud) * (1.0 - disc);
+    // (the town's own light on the air over it)
+    sky += vec3(0.115, 0.07, 0.03) * exp(-max(up.y, 0.0) * 7.5) * (1.0 + 0.5 * cloud);
+  } else {
+    vec2 cell = floor(uv * vec2(aspect, 1.0) * 420.0), q = fract(uv * vec2(aspect, 1.0) * 420.0) - 0.5;
+    float h = hash(cell);
+    if (h > 0.9935) {
+      vec2 j = vec2(hash(cell + 7.0), hash(cell + 13.0)) - 0.5;
+      float tw = 0.78 + 0.22 * sin(time * (1.1 + 2.0 * hash(cell + 3.0)) + h * 400.0);
+      sky += vec3(0.86, 0.9, 1.0) * (1.0 - smoothstep(0.05, 0.36, length(q - j * 0.5))) * (h - 0.9935) * 150.0 * tw * (1.0 - cloud) * smoothstep(0.015, 0.09, el);
+    }
   }
   // (the eye grown used to the dark: the moonlight enough to make out the fells, the wood, the roof)
-  vec3 land = vec3(L) * vec3(0.12, 0.18, 0.3) + c * 0.045 + vec3(0.004, 0.008, 0.018);
+  vec3 land = vec3(ground > 0.5 ? pow(L, 0.78) : L) * vec3(0.12, 0.18, 0.3) + c * 0.045 + vec3(0.004, 0.008, 0.018);
   float far = 1.0 - smoothstep(0.0, 0.06, depth);
   land = mix(land, vec3(0.056, 0.09, 0.17) * (0.7 + 0.7 * L), far * 0.55);
   // (the water takes the sky's light, and the moon's along a broken path)
@@ -668,6 +694,9 @@ void main() {
     float back = 0.62 * smoothstep(0.35, 2.4, length(ro - eye0)) * smoothstep(0.0, -0.3, ro.y - eye0.y);
     a = mix(a, set.x / set.y, back); b = mix(b, set.z / set.y, back);
   }
+  vec3 look = normalize(vec3(a, 1.0, b));
+  vec2 up = vec2(atan(a), asin(look.z));
+  float px = 0.5 * (length(dFdx(look)) + length(dFdy(look)));
   // (the ground nearer than the photograph's foot: where the line of sight meets it, metres)
   float up_ = high + ro.z - eye0.z;
   vec2 lie = ro.xy + vec2(a, 1.0) * (up_ / max(-b, 0.02)), way = vec2(a, 1.0);
@@ -699,6 +728,8 @@ void main() {
   // looked at from far round, more drew the garden out in waves)
   float shift = length(du) * qn;
   if (shift > 0.04) du *= 0.04 / shift;
+  // (past its edges all of it far off: moved by its last column's depth, whole rows of the town jumped where that column's trees began)
+  if (far >= 0.0) du *= 1.0 - smoothstep(0.0, 0.08, fract(far * 2.0));
   float q = 0.0;
   if (dot(du * du, vec2(1.0)) * qn * qn > 1e-8) {
     const int N = 28;
@@ -789,23 +820,30 @@ void main() {
   else {
     vec3 dusk = duskLook(c, L, uv, skyK, depth, wet);
     if (phase >= 0.5) col = mix(dusk, day, phase * 2.0 - 1.0);
-    else col = mix(nightLook(c, L, uv, skyK, depth, wet), dusk, phase * 2.0);
+    else col = mix(nightLook(c, L, uv, skyK, depth, wet, up, px), dusk, phase * 2.0);
     float lit = max(night_(), (1.0 - smoothstep(0.45, 0.62, phase)) * 0.45);
     if (lit > 0.0 && uv.y > water.x - 0.09 && uv.y < water.x + 0.1 && water.z > 0.0) col += lamps(uv, wet, skyK) * lit;
     col += wetNight * night_() * (1.0 - tree);
-    if (far >= 0.0) col += lit * vec3(1.0, 0.72, 0.38) * aside.g;
+    // (the town's lamps: gas-yellow, some whiter, by quarters)
+    vec3 lampC = mix(vec3(1.0, 0.68, 0.32), vec3(1.0, 0.88, 0.68), smoothstep(0.45, 0.75, noise(up * vec2(160.0, 420.0))));
+    if (far >= 0.0) col += lit * (lampC * aside.g * 1.25 + mix(vec3(L), c, 0.35) * vec3(1.1, 0.74, 0.4) * aside.b * 1.1) * (1.0 - tree);
     // (a palace under its lamps: its front floodlit from below, a warm light in some of its windows, the town's about it)
     if (litK > 0.0 && lit > 0.0 && far < 0.0 && uv.y < footAt) {
       vec2 e = abs(gx + gy) * 0.25;
       float pane = 4.0 - textureLod(tDepth, uv + e, 0.0).a - textureLod(tDepth, uv - e, 0.0).a - textureLod(tDepth, uv + e * vec2(1.0, -1.0), 0.0).a - textureLod(tDepth, uv - e * vec2(1.0, -1.0), 0.0).a;
-      pane = clamp(pane / 3.2, 0.0, 1.0);
-      col += lit * litK * pow(max(c, 0.0), vec3(1.25)) * vec3(1.24, 0.86, 0.4) * info.b * 1.1;
-      col = mix(col, vec3(1.0, 0.76, 0.42) * (0.78 + 0.3 * L), pane * lit * litK * (1.0 - tree));
+      pane = clamp(pane / 2.2, 0.0, 1.0);
+      float front = step(abs(uv.x - 0.5), 0.242) * step(place.y + 0.004, uv.y);   // (the palace's own windows, as they were)
+      col += lit * litK * mix(mix(vec3(L), c, 0.35) * vec3(1.1, 0.74, 0.4), pow(max(c, 0.0), vec3(1.25)) * vec3(1.24, 0.86, 0.4), front) * info.b * 1.1;
+      col = mix(col, mix(lampC, vec3(1.0, 0.76, 0.42), front) * (0.78 + 0.3 * L), pane * lit * litK * (1.0 - tree));
     }
   }
   float n = hash(gl_FragCoord.xy) - 0.5;
   gl_FragColor = vec4(col + n / 255.0, 1.0);
 }`;
+
+// (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
+let moon = null;
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798030656'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with
@@ -837,7 +875,7 @@ function photoPane({ texOf, camPos, org, unitM }, { eye0, yw, win }) {
       tPhoto: { value: tp }, tDepth: { value: td }, tLawn: { value: tl }, tWalk: { value: tw }, tPlan: { value: tn }, tForm: { value: tf }, tWoods: { value: tt }, woodsAt: { value: new THREE.Vector4(...(meta.woodsAt || [0, 1, 0, 1])) }, planAt: { value: new THREE.Vector4(...(meta.planAt || [0, 0, 1, 1])) }, high: { value: meta.high || 30 }, ground: { value: view.ground ? 1 : 0 }, tSides: { value: ts }, tSidesSky: { value: tk }, round_: { value: meta.round || .7 }, lights: { value: lights }, nLights: { value: Math.min(LIGHTS, meta.lights?.length || 0) },
       water: { value: new THREE.Vector3(meta.shore || 0, meta.water || 0, meta.water > meta.shore ? 1 : 0) },
       foot: { value: new THREE.Vector4(...(meta.foot || [.558, .888, .154, .055])) }, footAt: { value: meta.footAt || .945 }, litK: { value: meta.lit || 0 },
-      moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) } },
+      moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) }, tStars: { value: view.ground ? starMap(effectiveSunDate(skyMode())) : null }, tMoon: { value: moonTex() } },
     vertexShader: VS, fragmentShader: PHOTO_FS, side: THREE.DoubleSide,
   });
   return { material: m, textures: view.ground ? [tp, td, tl, tw, tn, tf, tt, ts, tk] : [tp, td] };
@@ -860,7 +898,10 @@ export function makeOutdoor(kit, quad, at) {
   mesh.frustumCulled = false; mesh.renderOrder = -11.5;
   m.transparent = true;
   return { mesh, material: m, textures, photo: !!(view && at), credit: view?.meta.credit,
-    set(phase, time) { m.uniforms.phase.value = phase; m.uniforms.time.value = time; } };
+    set(phase, time) {
+      m.uniforms.phase.value = phase; m.uniforms.time.value = time;
+      if (phase < .5 && m.uniforms.tStars?.value) starMap(effectiveSunDate(skyMode()));
+    } };
 }
 function paintedPane({ texOf, camPos, org, unitM }) {
   const P = paint();

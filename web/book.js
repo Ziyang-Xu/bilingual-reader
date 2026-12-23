@@ -20,25 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798025369';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798025369';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798025369';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798025369';
-import { viewReady } from './outdoor.js?v=1798025369';
-import { mountsReady } from './mounts.js?v=1798025369';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798025369';
-import { ROOM, MAP_ON } from './chamber.js?v=1798025369';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798025369';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798025369';
-import { letGo } from './letgo.js?v=1798025369';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798025369';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798025369';
+import { deskLamp } from './desklamp.js?v=1798030656';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798030656';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798030656';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798030656';
+import { viewReady } from './outdoor.js?v=1798030656';
+import { mountsReady } from './mounts.js?v=1798030656';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798030656';
+import { ROOM, MAP_ON } from './chamber.js?v=1798030656';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798030656';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798030656';
+import { outOf } from './cull.js?v=1798030656';
+import { letGo } from './letgo.js?v=1798030656';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798030656';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798030656';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798025369';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798025369';
-import { deskWatch } from './deskwatch.js?v=1798025369';
-import { makePost } from './post.js?v=1798025369';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798025369';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798030656';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798030656';
+import { deskWatch } from './deskwatch.js?v=1798030656';
+import { makePost } from './post.js?v=1798030656';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798030656';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1226,7 +1227,9 @@ void main() {
   gl_FragColor = sum * 0.25 * opacity;
 #else
   vec4 c = texture2D(map, vUv, bias);
+#ifndef SOLID
   if (c.a < 0.004) discard;
+#endif
 #ifdef INK
   // (what the reader has marked on the page — pencil, red ink, a noted line, the selection — laid on its paper as
   // it is on the sheet: multiplied)
@@ -1236,8 +1239,10 @@ void main() {
   gl_FragColor = surfaceAt(c, gl_FrontFacing ? vN : -vN, rough) * opacity;
 #endif
 }`;
+// (solid: its picture has nothing clear in it. Not mixed with what is behind, nothing of it left out: only then does the graphics card shade
+// each pixel once, for the nearest thing there, and not every board and spine hidden behind it too: a third of a frame of the study)
 function litMat(tex, o = {}) {
-  const opaque = !!o.opaque;
+  const opaque = !!o.opaque || !!o.solid;
   return new THREE.ShaderMaterial({
     uniforms: { map: { value: tex }, L: { value: new THREE.Vector3(0, 0, 1) }, opacity: { value: 1 },
       relative: { value: o.relative ? 1 : 0 }, plain: { value: 0 }, k: { value: o.k ?? .55 }, lo: { value: o.lo ?? .3 },
@@ -1246,7 +1251,7 @@ function litMat(tex, o = {}) {
       gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 },
       lqSelf: { value: o.relative ? 1 : 0 }, trans: { value: o.trans || 0 }, amb: { value: o.amb || 0 }, bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) },
       relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...LU },
-    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}) },
+    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}) },
     vertexShader: LIT_VS, fragmentShader: litFS(),
     transparent: !opaque, depthWrite: true, depthTest: true, side: o.side ?? THREE.FrontSide,
     ...(opaque ? { blending: THREE.NoBlending } : {
@@ -1430,6 +1435,7 @@ void main() {
 // side and thousands of draws), nor what lies flat on the velvet, nor the shadows laid on the desk itself
 // (whether any of a flat thing is in the picture: standing before the bookcases, no desk is)
 const _seen = new THREE.Matrix4();
+const _part = [0, 0, 1, 1], _all = new THREE.Matrix4();              // (_part: where on the window it is, x0 y0 x1 y1, 0..1)
 function inSight(mesh) {
   mesh.updateWorldMatrix(true, false);
   _seen.multiplyMatrices(R.cam.projectionMatrix, R.cam.matrixWorldInverse).multiply(mesh.matrixWorld);
@@ -1439,6 +1445,8 @@ function inSight(mesh) {
     p = p.flatMap((v, i) => { const n = p[(i + 1) % p.length], a = d(v), b = d(n), cut = a * b < 0 ? [v.clone().lerp(n, a / (a - b))] : []; return a >= 0 ? [v, ...cut] : cut; });
     if (!p.length) return false;
   }
+  const xs = p.map((v) => v.x / v.w * .5 + .5), ys = p.map((v) => v.y / v.w * .5 + .5);
+  _part[0] = Math.min(...xs); _part[1] = Math.min(...ys); _part[2] = Math.max(...xs); _part[3] = Math.max(...ys);
   return true;
 }
 function mirrorDesk(study, u) {
@@ -1450,7 +1458,7 @@ function mirrorDesk(study, u) {
     if (hide.includes(top)) continue;
     for (const g of top === shelf.grp ? top.children : [top]) if (!hide.includes(g)) g.traverse((o) => { if (o.userData.isShadow) hide.push(o); });
   }
-  drawMirror(R.gl, R.scene, R.cam, tableMesh.position.z, LU.camPos.value, hide);
+  drawMirror(R.gl, R.scene, R.cam, tableMesh.position.z, LU.camPos.value, hide, _part);
   mirUniforms.mirK.value = k;
 }
 let tableJob = null;
@@ -2723,9 +2731,14 @@ function frame(region = null, crop = null) {
     eyes().enlarge(R.gl, R.scene, R.cam, crop.fine, crop.out,
       [crop.x / innerWidth, 1 - (crop.y + crop.side) / innerHeight, crop.side / innerWidth, crop.side / innerHeight], pk > 0);
   } else if (pk > 0) {
+    // (what is out of sight not drawn; over the book, drawn square by its shader, nothing is taken to be)
+    if (study) R.scene.updateMatrixWorld();             // (where things are now, not where they were a frame ago)
+    const past = study && !LU.flatK.value ? outOf(R.scene, _all.multiplyMatrices(R.cam.projectionMatrix, R.cam.matrixWorldInverse)) : [];
+    for (const o of past) o.visible = false;
     eyes().render(R.gl, R.scene, R.cam, { k: pk, unit: 1 / LU.roomOrg.value.w, roomOrg: LU.roomOrg.value, outY: ROOM.wall + ROOM.deep,
       win: ROOM.win, winY: ROOM.wall, dofK: smooth(.35, 1, u) * (coming ? coming.k : 1), steady: u > .999, region, low: coming ? 2 : mounted || browsing, astir: !!cur && cam.k < 1,
       at: lookedAt(), dof: dofOn, night: along(ph, 1, .35, 0), glass: shelf?.crystals?.glass?.(), reach: shelf?.crystals?.reach?.(), pages: ['q0o', 'q0a', 'q0b', 'q1o', 'q1a', 'q1b'].map((k) => LU[k].value) });
+    for (const o of past) o.visible = true;
   } else R.gl.render(R.scene, R.cam);
   if (study) shelf.crystals.glare(R.gl, R.cam, lit ? 1 : smooth(.8, 1, u), crop?.out, crop ? innerWidth / crop.side : 1);   // (their flashes, spread by the eye)
   if (crop) { project(R.cam, view.zoom, projK(), view.eye, view.D); closer(); }
@@ -6312,7 +6325,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798025369')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798030656')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

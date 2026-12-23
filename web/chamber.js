@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798025369';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798025369';
-import { forever } from './letgo.js?v=1798025369';
-import { roseFace } from './mounts.js?v=1798025369';
-import { furnish } from './furnish.js?v=1798025369';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798025369';
-import { makeOutdoor, crown } from './outdoor.js?v=1798025369';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798025369';
-import { along, windowLight } from './daytime.js?v=1798025369';
-import { loadGLB } from './glb.js?v=1798025369';
-import { makeCrest } from './crest.js?v=1798025369';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798025369';
-import { makeFlame, flicker } from './flame.js?v=1798025369';
+import { ROOM_GLSL } from './room.js?v=1798030656';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798030656';
+import { forever } from './letgo.js?v=1798030656';
+import { roseFace } from './mounts.js?v=1798030656';
+import { furnish } from './furnish.js?v=1798030656';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798030656';
+import { makeOutdoor, crown } from './outdoor.js?v=1798030656';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798030656';
+import { along, windowLight } from './daytime.js?v=1798030656';
+import { loadGLB } from './glb.js?v=1798030656';
+import { makeCrest } from './crest.js?v=1798030656';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798030656';
+import { makeFlame, flicker } from './flame.js?v=1798030656';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798025369';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798030656';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -121,7 +121,9 @@ ${lampGLSL}
 ${ROOM_GLSL}
 void main() {
   vec4 c = texture2D(map, vUv);
+#ifndef SOLID
   if (c.a < cut || (painted > 0.5 && irrFlOn > 0.5 && baked())) discard;   // (a painted shadow, where the traced one is there)
+#endif
   vec3 own = c.rgb;
   vec3 n = normalize(gl_FrontFacing ? vN : -vN);
   vec3 key = normalize(vec3(-0.35, -0.75, 0.56));
@@ -362,6 +364,7 @@ export function makeChamber(kit) {
   const surf = (tex, o = {}) => {
     const opaque = o.depthWrite !== false && o.cut == null && !o.transparent;
     return own(new THREE.ShaderMaterial({
+      defines: opaque && o.solid && !o.painted ? { SOLID: 1 } : {},      // (book.js, litMat)
       uniforms: { ...LU, ...shared, map: { value: tex }, opacity: { value: 1 }, amb: { value: o.amb ?? .4 }, velvet: { value: o.velvet ? 1 : 0 },
         gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .45 }, lacquer: { value: o.lacquer || 0 }, glowing: { value: o.glowing || 0 }, painted: { value: o.painted ? 1 : 0 }, winK: { value: o.winK ?? 1 }, cut: { value: o.cut ?? .004 }, tint: { value: new THREE.Vector3(...(o.tint || [1, 1, 1])) } },
       vertexShader: VS, fragmentShader: FS(lamp),
@@ -373,9 +376,9 @@ export function makeChamber(kit) {
   };
   const flatTex = (key, rgb) => once('chflat|' + key, () => T(keep('flat|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); grain(x, 8, 8, 8); return c; }), { repeat: true }));
   const goldTex = once('roomGold', () => { const [c, x] = canvas(192, 64, 2); x.fillStyle = gold(x, 0, 0, 192, 64); x.fillRect(0, 0, 192, 64); const r = rng(77); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .6 ? `rgba(92,58,18,${.08 + r() * .22})` : `rgba(255,236,178,${.08 + r() * .2})`; x.beginPath(); x.ellipse(r() * 192, r() * 64, .4 + r() * 2.4, .3 + r() * .9, r() * 3, 0, 7); x.fill(); } grain(x, 192, 64, 14); return T(c, { repeat: true }); });
-  const brass = mat(goldTex, { k: .42, lo: .45, gloss: 1, rough: .28, metal: 1, opaque: true });
+  const brass = mat(goldTex, { solid: true, k: .42, lo: .45, gloss: 1, rough: .28, metal: 1, opaque: true });
   const mahogTex = forever('roomWalnut', () => T(pbrCanvas('walnut', { w: 1024, h: 256, band: [.1, .15], tone: [80, 50, 32], contrast: 1 }) || plankOf(768, 96, [82, 54, 36], 37, false), { repeat: true }));
-  const mahog = mat(mahogTex, { k: .55, lo: .3, gloss: .7, rough: .36, f0: .04, opaque: true });   // (walnut: oiled)
+  const mahog = mat(mahogTex, { solid: true, k: .55, lo: .3, gloss: .7, rough: .36, f0: .04, opaque: true });   // (walnut: oiled)
   const uvLong = (f, p) => p.map(([x, y, z]) => (f === 'z0' || f === 'z1' ? [x / 600, y / 150] : f[0] === 'y' ? [x / 600, z / 150] : [y / 600, z / 150]));
   const box = (xs, ys, zs, m, order = 0, faces) => add(Quads().box(xs, ys, zs, faces, uvLong).geo(), m, order);
 
@@ -404,9 +407,9 @@ export function makeChamber(kit) {
     const swap = (pr) => pr.map(([o, h]) => [h, o]);
     const finish = { gloss: .42, rough: .3, lacquer: 1, winK: .9 };
     const tints = [[1, 1, 1], [1.07, 1.04, 1.01], [.92, .91, .9]];
-    const wood = (key, tex) => tints.map((tint) => surf(tex, { ...finish, tint }));
+    const wood = (key, tex) => tints.map((tint) => surf(tex, { ...finish, tint, solid: true }));
     const M = { stile: wood('stile', stileT), rail: wood('rail', railT), field: wood('field', fieldT), bol: wood('bol', shaded('bol', swap(bolection), .14)),
-      bev: wood('bev', shaded('bev', swap(bevel), .1)), skirt: surf(shaded('skirt', skirt, .12), finish) };
+      bev: wood('bev', shaded('bev', swap(bevel), .1)), skirt: surf(shaded('skirt', skirt, .12), { ...finish, solid: true }) };
     const bins = new Map(), put = (m, g, face) => { if (!bins.has(m)) bins.set(m, []); bins.get(m).push([g, face]); };
     const SK = 136, LOW = 82, HEAD = 62;                   // skirting, bottom rail, top rail under the chair rail
     const pulls = [];
@@ -481,11 +484,11 @@ export function makeChamber(kit) {
   // (the Kronprinzenwerk's strapwork endpaper as a wallpaper, tools/study_assets/build_wallpaper.py; without it, a sprig)
   const printed = pbrHas('wallpaper'), PAPER = printed ? [330, 330] : [96, 128];
   const paper = forever('paper', () => T(pbrCanvas('wallpaper', { w: 1536, h: 1536, contrast: 1 }) || wallpaperCanvas(canvas, grain), { repeat: true }));
-  const paperM = surf(paper);
+  const paperM = surf(paper, { solid: true });
   const frieze = flatTex('frieze', '122,112,90');
   const RAIL = 100, FRIEZE = 1225;
   // (the deep frieze over the paper: plain stucco)
-  const friezeM = surf(frieze), uvF = (u, z) => [u / 2, -z / 2];   // (so fine that only its mean colour is seen: smooth stucco)
+  const friezeM = surf(frieze, { solid: true }), uvF = (u, z) => [u / 2, -z / 2];   // (so fine that only its mean colour is seen: smooth stucco)
   // a stretch of wall in the plane of two of X, Y, Z: its corners (mm), its u along (mm)
   const wallPiece = (a, b, z0, z1, m, uAt, order) => {
     const p = [[a[0], a[1], z1], [b[0], b[1], z1], [b[0], b[1], z0], [a[0], a[1], z0]];
@@ -539,7 +542,7 @@ export function makeChamber(kit) {
   // (the frieze's foot: an Austrian-profiled walnut cornice moulding with satin-aged antique bronze
   // bead — satin roughness prevents grazing-angle shimmer during head lean, ISSUE-07)
   const fmould = profile([0, FRIEZE - 20], [9, FRIEZE - 18], 0, bead([9, FRIEZE - 18], [9, FRIEZE - 4], 5.5), 0, ogee([9, FRIEZE - 4], [15, FRIEZE + 4]), [0, FRIEZE + 6]);
-  const satinBrass = mat(flatTex('satinBrass', '156,124,68'), { k: .48, lo: .42, gloss: .36, rough: .52, metal: .7, opaque: true });
+  const satinBrass = mat(flatTex('satinBrass', '156,124,68'), { solid: true, k: .48, lo: .42, gloss: .36, rough: .52, metal: .7, opaque: true });
   const fbead = profile([11.5, FRIEZE - 13.5], bead([11.5, FRIEZE - 13.5], [11.5, FRIEZE - 7.5], 2.8), [11.5, FRIEZE - 7.5]);
   // (it dies against the window's architrave on either side)
   const xf = Math.sqrt((archR + 36) ** 2 - (FRIEZE - win.spring) ** 2);
@@ -548,7 +551,7 @@ export function makeChamber(kit) {
     add(moulding(run, fbead, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), satinBrass, -12);
   }
   // (the ceiling's cornice, run in plaster: a cove between two fillets, a bead at its foot)
-  const plaster = surf(flatTex('plaster', '170,160,136'), { amb: .5 });
+  const plaster = surf(flatTex('plaster', '170,160,136'), { amb: .5, solid: true });
   const cove = profile([0, Zc - 104], [7, Zc - 102], 0, bead([7, Zc - 102], [7, Zc - 90], 5), 0, [12, Zc - 88], [12, Zc - 80], 0,
     ...[0, .2, .4, .6, .8, 1].map((t) => [12 + 62 * (1 - Math.cos(t * Math.PI / 2)), Zc - 80 + 58 * Math.sin(t * Math.PI / 2)]), 0, [82, Zc - 22], [82, Zc - 10], 0, [90, Zc - 8], [90, Zc]);
   add(moulding([[Xl, Yb], [Xl, Yw], [Xr, Yw], [Xr, Yb]], cove, (x, y, o, h, m) => [x + o * m[0], y + o * m[1], h]), plaster, -13);
@@ -556,13 +559,13 @@ export function makeChamber(kit) {
   // (oak laid herringbone, 3.4 m of a scanned floor; without it, plain boards)
   const scanned = pbrTextures('parquet')?.diff, parquet = scanned || once('floorboards', () => T(plankOf(1024, 128, [92, 60, 36], 83, false), { repeat: true }));
   const fl = (x0, x1, a, b, z, tex, tile, order, o) => add(quad([[x0, b, z], [x1, b, z], [x1, a, z], [x0, a, z]], [[x0 / tile[0], b / tile[1]], [x1 / tile[0], b / tile[1]], [x1 / tile[0], a / tile[1]], [x0 / tile[0], a / tile[1]]]), surf(tex, o), order);
-  fl(Xl, Xr, Yb, Yw, Zf, parquet, scanned ? [3400, 3400] : [2400, 300], -18, { gloss: .24, rough: .44 });
+  fl(Xl, Xr, Yb, Yw, Zf, parquet, scanned ? [3400, 3400] : [2400, 300], -18, { gloss: .24, rough: .44, solid: true });
   // (the Emperor's Carpet, once the Habsburgs' own, down the length of the room, its fringe a fingerbreadth of bare warp;
   // without its picture, one drawn)
   const woven = pbrHas('carpet');
   if (woven) {
     const [cx0, cx1, cy0, cy1] = [-1010, 1010, -3560, 960], t = forever('carpet', () => { const c = T(pbrCanvas('carpet', { w: 3584, h: 1600, contrast: 1 })); c.anisotropy = 16; return c; });
-    add(quad([[cx0, cy1, Zf + 5], [cx1, cy1, Zf + 5], [cx1, cy0, Zf + 5], [cx0, cy0, Zf + 5]], [[1, 0], [1, 1], [0, 1], [0, 0]]), surf(t, { amb: .4, velvet: 1, tint: [.74, .71, .7] }), -17);
+    add(quad([[cx0, cy1, Zf + 5], [cx1, cy1, Zf + 5], [cx1, cy0, Zf + 5], [cx0, cy0, Zf + 5]], [[1, 0], [1, 1], [0, 1], [0, 0]]), surf(t, { amb: .4, velvet: 1, tint: [.74, .71, .7], solid: true }), -17);
     const fringe = once('carpetFringe', () => { const [c, x] = canvas(512, 24, 2), q = rng(61); for (let i = 0; i < 300; i++) { x.strokeStyle = `rgba(${150 + q() * 40 | 0},${132 + q() * 36 | 0},${98 + q() * 30 | 0},.95)`; x.lineWidth = .9 + q() * .6; x.beginPath(); const a = i / 300 * 512; x.moveTo(a, 0); x.quadraticCurveTo(a + (q() - .5) * 3, 12, a + (q() - .5) * 5, 17 + q() * 7); x.stroke(); } return T(c, { repeat: true }); });
     const fm = surf(fringe, { cut: .4 });
     for (const [y, d] of [[cy1, 1], [cy0, -1]]) add(quad([[cx0, y, Zf + 4], [cx1, y, Zf + 4], [cx1, y + d * 46, Zf + 3], [cx0, y + d * 46, Zf + 3]], [[0, 0], [4, 0], [4, 1], [0, 1]]), fm, -17);
@@ -570,7 +573,7 @@ export function makeChamber(kit) {
     const rug = once('rug', () => T(keep('rug', () => rugCanvas(canvas, grain, rng))));
     add(quad([[-1150, 900, Zf + 4], [1000, 900, Zf + 4], [1000, -900, Zf + 4], [-1150, -900, Zf + 4]]), surf(rug), -17);
   }
-  fl(Xl, Xr, Yb, Yw, Zc, flatTex('ceil', '172,160,136'), [8, 8], -18, { tint: [.6, .6, .6] });
+  fl(Xl, Xr, Yb, Yw, Zc, flatTex('ceil', '172,160,136'), [8, 8], -18, { tint: [.6, .6, .6], solid: true });
 
   // (the ceiling's compartments: a broad border and three fields run in plaster, a rose in the middle one where the
   // chandelier hangs, furnish.js)
@@ -646,9 +649,9 @@ export function makeChamber(kit) {
     const { x0, x1, z0, z1 } = win, back = Yw + ROOM.deep;
     // (the reveal panelled in walnut, as the shutters folded into it would be)
     const jamb = forever('jamb', () => T(pbrCanvas('walnut', { w: 512, h: 1024, band: [.7, .25], tone: [84, 53, 34], contrast: 1, rotate: true }) || plankOf(128, 1024, [86, 58, 40], 57, true), { repeat: true }));
-    const jambM = surf(jamb, { amb: .45, gloss: .2, rough: .5, winK: .8 });
+    const jambM = surf(jamb, { solid: true, amb: .45, gloss: .2, rough: .5, winK: .8 });
     // (the sashes against the sky: their faces toward the room in its shade, the day behind them)
-    const sashM = surf(jamb, { amb: .55, gloss: .22, rough: .46, winK: .05, tint: [.82, .8, .78] });
+    const sashM = surf(jamb, { solid: true, amb: .55, gloss: .22, rough: .46, winK: .05, tint: [.82, .8, .78] });
     const reveal = Quads(), uvJ = [[0, 0], [1.4, 0], [1.4, 1], [0, 1]];
     const { spring } = win;
     reveal.add([[x0, Yw, spring], [x0, back, spring], [x0, back, z0], [x0, Yw, z0]], uvJ);
@@ -668,7 +671,7 @@ export function makeChamber(kit) {
     const round_ = (pts, pr, y) => moulding(pts, pr, (x, z, o, h, m) => [x - o * m[0], y - h, z - o * m[1]]);
     // (quiet chamfered satin-bronze glazing rebate, 6.5 mm wide with high roughness so it never shimmers
     // at sub-pixel width during head lean, ISSUE-07)
-    const glazeFillet = mat(flatTex('glazeBronze', '118,92,54'), { k: .45, lo: .44, gloss: .22, rough: .58, metal: .45, opaque: true });
+    const glazeFillet = mat(flatTex('glazeBronze', '118,92,54'), { solid: true, k: .45, lo: .44, gloss: .22, rough: .58, metal: .45, opaque: true });
     const glass = own(new THREE.ShaderMaterial({ uniforms: { ...LU, unit: shared.unit, opacity: { value: 1 }, dayK: { value: 1 } },
       vertexShader: VS, fragmentShader: GLASS_FS(lamp), transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
@@ -911,9 +914,9 @@ export function makeChamber(kit) {
       const scanned = pbrCanvas('brass', { w: 256, h: 256, tone: [184, 132, 70], contrast: .55 });
       return T(scanned || keep('sconceBrassFallback', () => { const [c, x] = canvas(64, 64, 1); x.fillStyle = '#c09852'; x.fillRect(0, 0, 64, 64); grain(x, 64, 64, 12); return c; }), { repeat: true });
     });
-    const sconceBrass = mat(brassMap, { k: .52, lo: .38, gloss: .88, rough: .30, metal: .92, lift: .08, opaque: true });
-    const panBrass = mat(brassMap, { k: .52, lo: .5, gloss: 1, rough: .26, metal: .92, lift: .4, opaque: true });
-    const mirrorBrass = mat(flatTex('sconceMirror2', '178,136,70'), { k: .42, lo: .46, gloss: 1.1, rough: .22, metal: .96, opaque: true });
+    const sconceBrass = mat(brassMap, { solid: true, k: .52, lo: .38, gloss: .88, rough: .30, metal: .92, lift: .08, opaque: true });
+    const panBrass = mat(brassMap, { solid: true, k: .52, lo: .5, gloss: 1, rough: .26, metal: .92, lift: .4, opaque: true });
+    const mirrorBrass = mat(flatTex('sconceMirror2', '178,136,70'), { solid: true, k: .42, lo: .46, gloss: 1.1, rough: .22, metal: .96, opaque: true });
     for (const sx of ROOM.sconces) {
       const sz = 620, sy = Yw - 10, out = 56;      // (the candle's stand out from the wall: farther, it stood
       // over the portrait beside it, seen from across the room)

@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fetch  # noqa: E402
+import view_sides  # noqa: E402
 
 PHOTO = "https://commons.wikimedia.org/wiki/Special:FilePath/Schloss%20Sch%C3%B6nbrunn%20Wien%202014.jpg"
 SKY = "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/kloofendal_48d_partly_cloudy_puresky.jpg"
@@ -203,15 +204,36 @@ def lit_of(land):
     # (a window's light spills over its glazing bars)
     glow = np.clip(blur(glow[..., None], 1.1)[..., 0] * 1.7, 0, 1) * 255
     # (the town: a light here and there, thicker toward its middle; the great church's clock and spire dimly lit)
-    ys, xs = np.nonzero((lum > .5) & (Y > 232) & (Y < 400) & ~((X > 1650) & (X < 1812) & (Y > 318) & (Y < 385)))
-    for i in r.choice(len(ys), 1100, replace=False):
-        k = 190 + 65 * r.random() ** 2
+    ys, xs = np.nonzero((lum > .5) & built(lum) & (Y > 232) & (Y < 400) & ~((X > 1650) & (X < 1812) & (Y > 318) & (Y < 385)))
+    town = np.zeros((h, w), np.float32)
+    for i in chosen(r, ys, xs, (h, w), 1700):
         y0, x0 = ys[i] // 2 * 2, xs[i] // 2 * 2          # (a pixel of the depth's picture, half the size of the view's)
-        glow[y0:y0 + 2, x0:x0 + 2] = k
+        town[y0:y0 + 2, x0:x0 + 2] = 110 + 145 * r.random() ** 2.5
+    glow = np.maximum(glow, town)
+    b = np.maximum(b, spill(town))
     museum = (X > 1650) & (X < 1812) & (Y > 322) & (Y < 385) & (lum > .6)
     b = np.maximum(b, museum * 80)
     spire = (X > 1880) & (X < 1914) & (Y > 105) & (Y < 245) & (a[..., 0] > a[..., 2])
     return np.maximum(b, spire * 95), glow
+
+
+def built(lum):
+    """where walls and roofs are: not the pale smooth haze between the furthest of them and the sky"""
+    q = lum.astype(np.float32)[..., None]
+    return np.sqrt(np.maximum(0, blur(q * q, 2.2 * K) - blur(q, 2.2 * K) ** 2))[..., 0] > .045
+
+
+def chosen(r, ys, xs, shape, n):
+    """n of these places, as many where few of them are as where they crowd (the pale haze under the skyline is no street)"""
+    m = np.zeros(shape, np.float32)
+    m[ys, xs] = 1
+    p = 1 / (blur(m[..., None], 9 * K)[..., 0][ys, xs] + .06)
+    return r.choice(len(ys), min(len(ys), n), replace=False, p=p / p.sum())
+
+
+def spill(town):
+    """what the town's lamps throw on the walls and streets about them: how strongly, 0..255"""
+    return np.clip(blur(town[..., None], 7 * K)[..., 0] * 9 + blur(town[..., None], 2.2 * K)[..., 0] * 1.6, 0, 120)
 
 
 def town_of(land):
@@ -219,10 +241,10 @@ def town_of(land):
     r = np.random.default_rng(1741)
     lum = land.mean(-1) / 255
     glow = np.zeros(lum.shape, np.float32)
-    ys, xs = np.nonzero((lum > .5) & (np.arange(lum.shape[0])[:, None] > 238 * K) & (np.arange(lum.shape[0])[:, None] < 400 * K))
-    for i in r.choice(len(ys), min(len(ys), int(900 * W / MW)), replace=False):
+    ys, xs = np.nonzero((lum > .5) & built(lum) & (np.arange(lum.shape[0])[:, None] > 238 * K) & (np.arange(lum.shape[0])[:, None] < 400 * K))
+    for i in chosen(r, ys, xs, lum.shape, int(1500 * W / MW)):
         y0, x0 = ys[i] // 2 * 2, xs[i] // 2 * 2
-        glow[y0:y0 + 2, x0:x0 + 2] = 180 + 65 * r.random() ** 2
+        glow[y0:y0 + 2, x0:x0 + 2] = 110 + 145 * r.random() ** 2.5
     return glow
 
 
@@ -348,21 +370,14 @@ ROUND = math.radians(47)                     # how much further round than the p
 
 def sides(land, pic, dst):
     """The woods and the town on past the photograph's two edges, for whoever looks round from the balcony: sides.jpg, the left side and
-    the right, each going outward from its edge on a round horizon (outdoor.js); sides_sky.png: where its sky is, the town's lamps.
-    Laid of the photograph's own two wings, each piece run into the next, never one beside its own mirror; the sky is the real one going on."""
+    the right, each going outward from its edge on a round horizon (outdoor.js); sides_sky.png: where its sky is, the town's lamps, what they light.
+    The town from another photograph, taken from the same place (view_sides.py); the sky is the real one going on."""
     edge = math.atan(.5 * SPAN)
     n = round(ROUND / (math.cos(edge) ** 2 * SPAN) * W)           # as wide as that is, in px of the picture
     wing = int(.235 * W)
     m = skyline_mask(land)[..., 0]
     full = np.zeros((LAND, W))
     full[:m.shape[0]] = m
-    # (the hills taken for sky in the pieces: they stand only at the left, and are laid there whole, below)
-    foot = int(262 * K)
-    top = land[:foot]
-    hill = blur(((top[..., 2] > top[..., 0] + 9) & (top.mean(-1) < 175)).astype(np.float32)[..., None], 2)[..., 0]
-    ridge = np.zeros((foot, W), np.float32)
-    ridge[:] = np.clip(1 - full[:foot], 0, 1) * np.clip((hill - .3) / .4, 0, 1)
-    full[:foot] = np.maximum(full[:foot], np.clip((hill - .3) / .4, 0, 1))
     left, right = (land[:, :wing], full[:, :wing]), (land[:, W - wing:], full[:, W - wing:])
     flip = lambda q: (q[0][:, ::-1], q[1][:, ::-1])
     p = np.asarray(Image.open(got(SKY, "kloofendal_48d_puresky.jpg")).convert("RGB"), np.float32)
@@ -384,17 +399,17 @@ def sides(land, pic, dst):
             a[:, at:at + w] = a[:, at:at + w] * (1 - f[None, :, None]) + c[:, :w] * f[None, :, None]
             k[:, at:at + w] = k[:, at:at + w] * (1 - f[None]) + g[:, :w] * f[None]
             at += wing - lap
+        # (the town and its hills as they are; only the trees low down, which the woods of build_view_woods.py hide, of the photograph's own wings)
+        c, g = view_sides.beyond(got(view_sides.TOWN, "delso_panorama.jpg"), land, s, n, blur)
+        low = np.clip((np.arange(len(c)) - len(c) + 80) / 80, 0, 1)[:, None].astype(np.float32)
+        a[:len(c)] = a[:len(c)] * low[..., None] + c * (1 - low[..., None])
+        k[:len(c)] = k[:len(c)] * low + g * (1 - low)
         # the sky going on: from where the picture's own leaves off
         y, x = np.mgrid[0:H, 0:n + lap].astype(np.float32)
         e = (W / 2) * 1.35 / MW
         az = s * (math.atan(e) + (x - lap) * (1.35 / MW) / (1 + e * e))
         el = np.arctan2((OVER + SKYLINE * K - y) * 1.35 / MW + .012, math.sqrt(1 + e * e))
         c = graded_sky(p, az, el, (OVER + SKYLINE * K - y) * 1.35 / MW + .012)
-        if s < 0:                                   # (their range going on past the edge as it came to it, down to the plain)
-            w = min(int(.36 * W), n)
-            g = ridge[:, :w, None]
-            f = c[OVER:OVER + foot, lap:lap + w]
-            c[OVER:OVER + foot, lap:lap + w] = f * (1 - g) + top[:, :w] * g
         t = np.ones((H, n + lap), np.float32)
         t[OVER:] = np.clip(k, 0, 1)
         whole = c * t[..., None]
@@ -402,8 +417,6 @@ def sides(land, pic, dst):
         # (run into the photograph itself over its last `lap` px)
         f = np.linspace(0, 1, lap, dtype=np.float32)
         f = (f * f * (3 - 2 * f))[None, :, None] * np.ones((H, 1, 1), np.float32)
-        f[:OVER + foot - 30] = 0                  # (sky and hills its own to the edge)
-        f[OVER + foot - 30:OVER + foot] *= np.linspace(0, 1, 30, dtype=np.float32)[:, None, None]
         edge_ = seen[:, :lap][:, ::-1] if s < 0 else seen[:, W - lap:]
         mixed = edge_ * (1 - f) + whole[:, :lap] * f
         if s < 0:
@@ -412,8 +425,6 @@ def sides(land, pic, dst):
         else:
             seen = seen.copy()
             seen[:, W - lap:] = mixed
-        if s < 0:                                   # (the range is land, not sky)
-            t[OVER:OVER + foot, lap:lap + w] *= 1 - ridge[:, :w]
         out.append(whole[:, lap:])
         sky.append(t[:, lap:])
     size = (2048, round(H * 2048 / n))
@@ -423,11 +434,13 @@ def sides(land, pic, dst):
         lamps = np.zeros((H, n), np.float32)
         r = np.random.default_rng(1850 + i)
         lum = out[i].mean(-1) / 255
-        ys, xs = np.nonzero((lum[OVER:OVER + int(400 * K)] > .5) & (t[OVER:OVER + int(400 * K)] < .05) & (np.arange(int(400 * K))[:, None] > 238 * K))
-        for j in r.choice(len(ys), min(len(ys), 260), replace=False):
-            lamps[OVER + ys[j]:OVER + ys[j] + 4, xs[j]:xs[j] + 4] = 70 + 130 * r.random() ** 3
+        ys, xs = np.nonzero((lum[OVER:OVER + int(400 * K)] > .5) & built(lum[OVER:OVER + int(400 * K)]) & (t[OVER:OVER + int(400 * K)] < .05) & (np.arange(int(400 * K))[:, None] > 150 * K))
+        for j in chosen(r, ys, xs, (int(400 * K), n), 700):
+            lamps[OVER + ys[j]:OVER + ys[j] + 4, xs[j]:xs[j] + 4] = 60 + 195 * r.random() ** 2.5
+        thrown = np.zeros((H, n), np.float32)
+        thrown[OVER:] = spill(lamps[OVER:] / 3)
         q = lambda v: np.asarray(Image.fromarray(v.astype(np.uint8)).resize((1024, size[1] // 2), Image.BOX))
-        masks.append(np.dstack([q(t * 255), np.clip(q(lamps).astype(np.float32) * 1.8, 0, 255).astype(np.uint8), np.zeros((size[1] // 2, 1024), np.uint8)]))
+        masks.append(np.dstack([q(t * 255), np.clip(q(lamps).astype(np.float32) * 1.8, 0, 255).astype(np.uint8), q(np.clip(thrown, 0, 255))]))
     Image.fromarray(np.concatenate(masks, 1)).save(os.path.join(dst, "sides_sky.png"))
     Image.fromarray(np.clip(seen, 0, 255).astype(np.uint8)).save(os.path.join(dst, "view.jpg"), quality=92, subsampling=0)
 
@@ -467,6 +480,9 @@ def main():
         rest = town_of(land)                                   # (the town goes on to either side, its lights too)
         rest[:, x0:x0 + MW] = 0
         glow[OVER:] = np.maximum(glow[OVER:], rest)
+        thrown = spill(rest)
+        thrown[:, x0:x0 + MW] = 0
+        lit[OVER:] = np.maximum(lit[OVER:], thrown)
         d[..., 2] = half(lit)
         a = 255 - half(glow) * .8                              # (never quite clear: what is clear may lose its colour on the way)
         Image.fromarray(np.dstack([d, a.astype(np.uint8)])).save(os.path.join(tmp, "d.png"))
@@ -477,9 +493,17 @@ def main():
     plan(land, dst)
     sides(raw, pic, dst)
     meta = {"credit": "Schönbrunn from the Gloriette. Photograph by Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de, via Wikimedia Commons, visitors taken out; "
-                      "sky by Greg Zaal, Poly Haven, CC0. The ground below: orthophoto, basemap.at, CC BY 4.0.",
+                      "sky by Greg Zaal, Poly Haven, CC0. The ground below: orthophoto, basemap.at, CC BY 4.0." + view_sides.CREDIT,
             "horizon": (OVER + EYE * K) / H, "center": .5, "span": SPAN, "lights": [], "shore": 0, "water": 0, "moon": [.64, .30], "lit": 1,
             "foot": [.30, .971, .30, .024], "footAt": .986, "photo": "view.jpg", "ground": "ground.jpg", "plan": "plan.jpg", "form": "form.png", "planAt": PLAN, "high": HIGH, "sides": "sides.jpg", "sidesSky": "sides_sky.png", "round": ROUND, "depth": "depth.png", "aspect": W / H, "made": int(time.time())}
+    # (the woods of build_view_woods.py, if they are there, stay: nothing here changes them)
+    for old in (os.path.join(dst, "view.json"), os.path.join(fetch.ASSETS, "view", "view.json")):
+        if os.path.exists(old) and os.path.exists(os.path.join(os.path.dirname(old), "woods.webp")):
+            was = json.load(open(old, encoding="utf-8"))
+            meta.update({k: was[k] for k in ("woods", "woodsAt") if k in was})
+            if "woods" in was and "Trees by" in was["credit"]:
+                meta["credit"] += was["credit"][was["credit"].index(" Trees by"):]
+            break
     with open(os.path.join(dst, "view.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
     if "--keep" not in sys.argv:

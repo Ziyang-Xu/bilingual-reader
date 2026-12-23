@@ -47,7 +47,7 @@ A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The lef
   - 桌上留书：最近读过的书留在桌上，可以设“不留 / 3 / 5 / 7”本，超过时放得最久的回到书架；从桌上拿和从书架上取的动作不一样。右键（或 `P`）在书架和书桌之间挪书。
   - 双指捏合可以凑近细看书脊或房间（只放大画面，不动相机），按 `0` 回到全景。
   - 换书时当前这本先合上，放到桌上那一叠或插回书架，再取新书。
-  - 素材不在仓库里（`web/assets/`）：照片、油画、扫描材质用 `python3 tools/study_assets/fetch.py all` 下载（窗景的深度在本机用 CoreML 计算，需要 macOS）。想换自己的风景照：`python3 tools/study_assets/fetch.py window 照片.jpg --horizon .5`。没装素材时窗外是画出来的花园。默认窗景：从凯旋门（Gloriette）望美泉宫，`python3 tools/study_assets/build_view_schoenbrunn.py` 生成（Schönbrunn, Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de；天空 Greg Zaal, Poly Haven, CC0；游客已抹去）。`fetch.py window` 仍是旧的 Coniston Water（Peter Trimming, CC BY-SA 2.0）。怀表机芯、烛台、相框、鹦鹉的模型（`web/assets/models/`）由 `tools/study_assets/` 里的 Blender 脚本生成，鹦鹉的做法见 [docs/hunyuan3d-workflow.md](docs/hunyuan3d-workflow.md)。
+  - 素材不在仓库里（`web/assets/`）：照片、油画、扫描材质用 `python3 tools/study_assets/fetch.py all` 下载（窗景的深度在本机用 CoreML 计算，需要 macOS）。想换自己的风景照：`python3 tools/study_assets/fetch.py window 照片.jpg --horizon .5`。没装素材时窗外是画出来的花园。默认窗景：从凯旋门（Gloriette）望美泉宫，`python3 tools/study_assets/build_view_schoenbrunn.py` 生成（Schönbrunn, Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de；天空 Greg Zaal, Poly Haven, CC0；游客已抹去）。阳台正下方的地面取自奥地利正射影像（basemap.at，CC BY 4.0）；两侧的树林随后用 `build_view_woods.py` 在 Blender 里渲染（Tree Small 02、Island Tree 01，Poly Haven，CC0），改了地面才需要重跑。照片两侧的城区来自 Diego Delso 的全景（delso.photo，CC BY-SA 4.0）。夜空的星位用耶鲁亮星表（`build_stars.py`），月面用 NASA 月球勘测轨道器影像（`build_moon.py`），均为公有领域。`fetch.py window` 仍是旧的 Coniston Water（Peter Trimming, CC BY-SA 2.0）。怀表机芯、烛台、相框、鹦鹉的模型（`web/assets/models/`）由 `tools/study_assets/` 里的 Blender 脚本生成，鹦鹉的做法见 [docs/hunyuan3d-workflow.md](docs/hunyuan3d-workflow.md)。
   - 世界地图（实验，默认关闭）：旧的一版 19 世纪铜版画风历史地图挂在左墙上，效果还不理想，打算重做；想看可以在浏览器控制台执行 `localStorage.studyMap = '1'` 后刷新。
 - **台灯**：书桌上一盏维多利亚式台灯（胡桃木垫座、车削黄铜、绿色灯罩、拉链坠子），在桌上有固定的位置。打开后房间暗下来，书页、桌面、书柜按同一盏灯计算光照（距离的平方、入射角、灯罩开口），书在桌上投下影子；拖动光点是转动灯罩。
 - **纸张**：每页的羊皮纸旧化效果（泛黄、霉斑、水渍）由页面文字生成，相邻页的污渍连贯。
@@ -155,6 +155,7 @@ web/            阅读器（index.html、app.js 排版与指句、features.js �
   mounts.js     柜门的洛可可锁片、天花的石膏花盘：同一脚本
   crest.js      肖像上方的帝国冠冕鎏金饰
   outdoor.js    窗外的景色：实景照片加深度图的视差（没有素材时画花园）
+  stars.js      阳台夜空：真实星位，按维也纳的钟点
   daytime.js    窗外的时辰（昼、暮、夜）
   geom.js       书房木作的线脚几何
   desklamp.js   台灯的模型
@@ -168,6 +169,9 @@ web/            阅读器（index.html、app.js 排版与指句、features.js �
   parchment.js  羊皮纸效果
   lamp.js       台灯的光：阅读页、场景和翻页共用一套计算
   post.js       书房画面的后期：环境光遮蔽、大窗投下的软影、景深、辉光
+  mirror.js     桌面倒影：把房间按桌面镜像后真画一遍，只画桌面所在的那一块
+  cull.js       视野外的网格不画
+  letgo.js      贴图上了显卡就放掉内存里的原图
   pbr.js        实拍扫描 PBR 材质加载与调色（Poly Haven CC0）
   solar.js      天文太阳轨迹与无格大窗矩形日光斑计算
   watch.js      仿朗格怀表：表壳、提环、表链在这里车出来，表盘、机芯（3 Hz 摆轮、翻面看机芯）
