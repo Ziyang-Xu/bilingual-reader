@@ -121,6 +121,23 @@ try {
       for (let i = 0; i < 200 && (await ev('!!window.__bkState?.().browsing')); i++) await sleep(50);
     }, wait, then: () => (what === 'other' ? ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`) : what === 'size' ? size(1180, 760) : what === 'esc' ? key('Escape', 27) : 0),
       after: () => size(W, H), expect: what === 'other' ? OTHER : SHELVED }])),
+    // (the field glass on the balcony: raised, put down on its way up, the window changed while one looks through it, another book asked for then;
+    // and the study left with it at the eyes)
+    ...Object.fromEntries([['', 2600, () => {}], ['-back-300', 300, () => key('Escape', 27)], ['-back-900', 900, () => key('Escape', 27)], ['-resize', 2600, () => size(1180, 760)], ['-leave-700', 700, () => {}], ['-other', 2600, 'other']]
+      .map(([n, wait, what]) => [`study-glass${n}`, { book: [BOOK, PAGE], go: async () => {
+        const look = async () => JSON.parse(await ev('JSON.stringify((({ view, lifted, settled }) => ({ view, lifted, settled, black: !document.querySelector(".sh-cups").hidden }))(__studyLook()))'));
+        const rest = async (v) => { for (let i = 0; i < 100; i++) { const l = await look(); if (l.settled && l.view === v) return l; await sleep(100); } throw new Error(`never at ${v}: ${JSON.stringify(await look())}`); };
+        const press = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).click(); 1`);
+        await up(); await rest('desk'); await press('.sh-places button[data-i="-2"]'); await rest('balcony');
+        await key('Enter', 13); await sleep(wait);
+        const up_ = await look(); if (wait > 2000 && !(up_.view === 'glass' && up_.lifted === 1 && up_.black)) throw new Error(`not looked through: ${JSON.stringify(up_)}`);
+        if (what === 'other') { await ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`); return; }
+        await what();
+        if (/back/.test(n)) { const l = await rest('balcony'); await sleep(200); if ((await look()).black || l.lifted) throw new Error('its black left over'); }
+        if (/resize/.test(n)) { await sleep(2500); const l = await rest('glass'); if (l.lifted !== 1 || !l.black) throw new Error(`lost with the window's size: ${JSON.stringify(l)}`); }
+        await press('.sh-back');
+        for (let i = 0; i < 200 && (await ev('!!window.__bkState?.().browsing')); i++) await sleep(50);
+      }, wait: 200, then: () => {}, after: () => size(W, H), expect: what === 'other' ? OTHER : BOOK }])),
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');

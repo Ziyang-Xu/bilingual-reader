@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798042390';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798042390';
-import { forever } from './letgo.js?v=1798042390';
-import { roseFace } from './mounts.js?v=1798042390';
-import { furnish } from './furnish.js?v=1798042390';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798042390';
-import { makeOutdoor, crown } from './outdoor.js?v=1798042390';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798042390';
-import { along, windowLight } from './daytime.js?v=1798042390';
-import { loadGLB } from './glb.js?v=1798042390';
-import { makeCrest } from './crest.js?v=1798042390';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798042390';
-import { makeFlame, flicker } from './flame.js?v=1798042390';
+import { ROOM_GLSL } from './room.js?v=1798046384';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798046384';
+import { forever } from './letgo.js?v=1798046384';
+import { roseFace } from './mounts.js?v=1798046384';
+import { furnish } from './furnish.js?v=1798046384';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798046384';
+import { makeOutdoor, crown } from './outdoor.js?v=1798046384';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798046384';
+import { along, windowLight } from './daytime.js?v=1798046384';
+import { loadGLB } from './glb.js?v=1798046384';
+import { makeCrest } from './crest.js?v=1798046384';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798046384';
+import { makeFlame, flicker } from './flame.js?v=1798046384';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798042390';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798046384';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -176,13 +176,24 @@ void main() {
 // glass of the window: the room faintly in it, the lamp's bulb mirrored in it at night
 // what stands on the balcony, in the open shade of the house (the sun is behind it, on the garden): the sky's light, more on what
 // looks up; at dusk warmer and less; by night what comes out at the window and a little of the moon's
-const openMaterial = (tex, { cut = 0, tint = [1, 1, 1], gloss = 0 } = {}) => new THREE.ShaderMaterial({
-  uniforms: { map: { value: tex }, phase: { value: 1 }, cut: { value: cut }, tint: { value: new THREE.Vector3(...tint) }, gloss: { value: gloss } }, side: THREE.DoubleSide,
+// (nor, arm: a thing of several stuffs with its relief, and how rough and how much metal each point is)
+const openMaterial = (tex, { cut = 0, tint = [1, 1, 1], gloss = 0, nor = null, arm = null } = {}) => new THREE.ShaderMaterial({
+  defines: nor ? { RELIEF: 1 } : {},
+  uniforms: { ...(nor ? { nor: { value: nor }, arm: { value: arm } } : {}), map: { value: tex }, phase: { value: 1 }, cut: { value: cut }, tint: { value: new THREE.Vector3(...tint) }, gloss: { value: gloss } }, side: THREE.DoubleSide,
   vertexShader: 'varying vec2 vU; varying vec3 vN, vE; void main() { vU = uv; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vE = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
   fragmentShader: `uniform sampler2D map; uniform float phase, cut, gloss; uniform vec3 tint; varying vec2 vU; varying vec3 vN, vE;
+    #ifdef RELIEF
+    uniform sampler2D nor, arm;
+    #endif
     void main() {
       vec4 t = texture2D(map, vU); if (t.a < cut) discard;
       vec3 n = normalize(vN), e = normalize(vE); if (dot(n, e) < 0.0) n = -n;
+      #ifdef RELIEF
+      vec3 px = dFdx(vE), py = dFdy(vE), a = cross(py, n), b = cross(n, px); vec2 ux = dFdx(vU), uy = dFdy(vU);
+      vec3 T = a * ux.x + b * uy.x, B = a * ux.y + b * uy.y; float s = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+      vec3 h = texture2D(nor, vU).xyz * 2.0 - 1.0; n = normalize(-T * s * h.x + B * s * h.y + n * h.z);
+      vec3 stuff = texture2D(arm, vU).rgb;
+      #endif
       vec3 c = pow(t.rgb, vec3(1.0)) * tint;
       float up = 0.5 + 0.5 * n.z, out_ = 0.5 + 0.5 * n.y;
       vec3 day = vec3(0.86, 0.9, 0.96) * (0.42 + 0.5 * up + 0.14 * out_);
@@ -190,6 +201,14 @@ const openMaterial = (tex, { cut = 0, tint = [1, 1, 1], gloss = 0 } = {}) => new
       vec3 night = vec3(0.1, 0.13, 0.2) * (0.5 + 0.5 * up) + vec3(0.42, 0.27, 0.14) * (0.25 + 0.75 * (1.0 - out_)) * 0.7;
       vec3 l = phase > 0.5 ? mix(dusk, day, phase * 2.0 - 1.0) : mix(night, dusk, phase * 2.0);
       float sheen = gloss * pow(1.0 - max(dot(n, e), 0.0), 3.0);
+      #ifdef RELIEF
+      // (the sky mirrored in it: bright above, the garden dark below, the edge between them the softer the rougher it is)
+      vec3 r = reflect(-e, n); float w = 0.08 + stuff.g * 0.9, sky = smoothstep(-w, w, r.z + 0.04);
+      vec3 f0 = mix(vec3(0.045), c * 1.3, stuff.b), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(n, e), 0.0), 5.0) * (1.0 - stuff.g * 0.8);
+      vec3 all_ = l / max(0.42 + 0.5 * up, 0.3);
+      gl_FragColor = vec4(c * l * stuff.r * (1.0 - stuff.b * 0.85) + F * mix(all_ * 0.14, all_ * 1.15, sky) * stuff.r, 1.0);
+      return;
+      #endif
       gl_FragColor = vec4(c * l + l * sheen * 0.5, 1.0);
     }`,
 });
@@ -1134,7 +1153,7 @@ export function makeChamber(kit) {
 
   // ---------------------------------------------------------------- a fern on the sill, in its pot
   {
-    const [px, py, pz] = [1090, Yw + ROOM.deep + 720, Zf - 20 + 543];     // (on the balcony's table)
+    const [px, py, pz] = [1090 + 95, Yw + ROOM.deep + 720 + 90, Zf - 20 + 543];     // (on the balcony's table, back from the field glass)
     into = terraceG;
     // (its pot glazed dark green, a lighter band about it)
     const clay = openAir(once('glaze', () => T(keep('glaze', () => { const [cc, x] = canvas(256, 128, 1), r = rng(63); x.fillStyle = 'rgb(38,66,56)'; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .5 ? `rgba(8,24,18,${.08 + r() * .2})` : `rgba(130,170,140,${.04 + r() * .12})`; x.beginPath(); x.ellipse(r() * 256, r() * 128, 1 + r() * 7, 1 + r() * 4, r() * 3, 0, 7); x.fill(); } x.fillStyle = 'rgba(206,176,112,.75)'; x.fillRect(0, 22, 256, 2.4); x.fillRect(0, 30, 256, 1.2); grain(x, 256, 128, 9); return cc; }), { repeat: true })), { gloss: .3 });
@@ -1186,14 +1205,16 @@ export function makeChamber(kit) {
   const things = furnish({ LU, own, toW, ROOM, ROSE,
     shade: (xa, ya, xb, yb, z = Zf + 8) => add(quad([[xa, yb, z], [xb, yb, z], [xb, ya, z], [xa, ya, z]]), surf(floorShade, { depthWrite: false, painted: 1 }), -16) });
   grp.add(things.grp);
-  things.sill(); things.terrace(terraceG, openAir);
+  things.sill(); things.terrace(terraceG, openAir); things.lens(terraceG, openAir);
   // ---------------------------------------------------------------- what moves with the hours
   const winBox = new THREE.Box3().setFromPoints([W(win.x0, Yw, win.z0), W(win.x1, Yw + 40, win.z1)]);
   const mapBox = new THREE.Box3().setFromPoints([W(Xl, ROOM.map.y0, ROOM.map.z0), W(Xl + 60, ROOM.map.y1, ROOM.map.z1)]);
   const _ray = new THREE.Ray(), _hit = new THREE.Vector3();
   return {
     grp,
-    furnish: things.load, hang: things.hang, back: Yb, behind, doors: out.doors,
+    furnish: things.load, hang: things.hang, back: Yb, behind, doors: out.doors, fieldGlass: things.fieldGlass,
+    // (the field glass on the balcony: near, one is out there with it; g: 0 on its table .. .5 at the eyes .. 1 looked through)
+    lens(near, g) { out.lens(near, g >= .5); things.fieldGlass.raise(1 - Math.pow(1 - clamp(g * 2, 0, 1), 2.4)); },
     // swap the left-wall world map texture whenever historical year / annotations update (§7.3)
     setMapTexture(tex) {
       if (mapMat && tex) { mapMat.uniforms.map.value = tex; mapMat.needsUpdate = true; }

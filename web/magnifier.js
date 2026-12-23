@@ -13,8 +13,8 @@
 // light the room lays on the window. Held a little above the page, the glass casts the shadow of its
 // rim and handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { irrUniforms } from './irradiance.js?v=1798042390';
-import { ROOM_GLSL } from './room.js?v=1798042390';
+import { irrUniforms } from './irradiance.js?v=1798046384';
+import { ROOM_GLSL } from './room.js?v=1798046384';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
 const FOCAL_MM = 110;                                 // physical brass reading-glass focal length (mm)

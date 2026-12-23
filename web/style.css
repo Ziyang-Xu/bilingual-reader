@@ -908,6 +908,11 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
   border: 1px solid var(--gold-lo, #8a6f3a); box-shadow: 0 0 0 1px #060808, 0 4px 14px rgba(0, 0, 0, .5); }
 #shelfHud .sh-desk .sh-seg, #shelfHud .sh-sky .sh-seg { border: 0; background: none; box-shadow: none; }
 @media (max-width: 880px) { .sh-sky { bottom: 46px; left: 10px; padding-left: 1px; } .sh-sky > span:first-child { display: none; } }
+/* (the field glass at one's eyes: its round field, the rest of it black) */
+.sh-cups { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(6, 5, 4, 0) calc(var(--r, 0px) * .8), rgba(6, 5, 4, .16) calc(var(--r, 0px) * .94), rgba(6, 5, 4, .42) calc(var(--r, 0px) - 6px), #060504 var(--r, 0px)); }
+.sh-cups[hidden] { display: none; }
+.sh-head, .sh-top, .sh-turn, .sh-hint { transition: opacity .3s ease; }
+#shelfHud.glass .sh-head, #shelfHud.glass .sh-top, #shelfHud.glass .sh-turn, #shelfHud.glass .sh-hint { opacity: 0; pointer-events: none; }
 body.face #shelfHud { display: none; }
 
 /* pinch zoom, the page's own (zoom.js): no scrollbars of the window from it; how far in, and back */

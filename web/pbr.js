@@ -2,7 +2,7 @@
 // Loads real photographic diffuse, normal and roughness maps for walnut, leather and brass,
 // with graceful fallback to procedural materials whenever local assets are absent.
 import * as THREE from './vendor/three.module.js';
-import { letGo } from './letgo.js?v=1798042390';
+import { letGo } from './letgo.js?v=1798046384';
 
 let loaded = null;
 // (the maps of these are used, as textures: of the others only the colours, painted on a canvas of their own)

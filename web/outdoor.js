@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798042390';
-import { effectiveSunDate } from './solar.js?v=1798042390';
-import { skyMode } from './daytime.js?v=1798042390';
-import { forever } from './letgo.js?v=1798042390';
+import { starMap, CELL, WIDE } from './stars.js?v=1798046384';
+import { effectiveSunDate } from './solar.js?v=1798046384';
+import { skyMode } from './daytime.js?v=1798046384';
+import { forever } from './letgo.js?v=1798046384';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -506,6 +506,25 @@ async function loadView() {
 export const viewReady = /[?&]face=/.test(location.search) ? Promise.resolve(null) : loadView();
 
 const LIGHTS = 24;
+// What the field glass on the balcony shows more of: the photograph as it was taken, twice and a third as fine as the window needs it,
+// kept as how much lighter or darker each point is than there (tools/study_assets/build_view_fine.py). Got as one steps out on to
+// the balcony, let go of as one goes in again (twenty megabytes on the card)
+const PLAIN = (() => { const t = new THREE.DataTexture(new Uint8Array([127]), 1, 1, THREE.RedFormat); t.needsUpdate = true; return t; })();
+let fine = null;
+function fineTex(on, to) {
+  if (!view?.meta.fine) return;
+  if (!on) { if (fine) { fine.off = true; fine.tex?.dispose(); fine = null; } to(PLAIN); return; }
+  if (fine) { if (fine.tex) to(fine.tex); else fine.to.push(to); return; }
+  const f = fine = { tex: null, to: [to] };
+  fetch(`assets/view/fine.jpg?v=${view.meta.made || 0}`).then((r) => { if (!r.ok) throw new Error('fine.jpg'); return r.blob(); }).then((b) => createImageBitmap(b, RAW)).then((img) => {
+    if (f.off) { img.close(); return; }
+    const t = f.tex = new THREE.Texture(img); t.format = THREE.RedFormat; t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.colorSpace = THREE.NoColorSpace; t.onUpdate = () => { t.onUpdate = null; img.close(); }; t.needsUpdate = true;
+    for (const g of f.to) g(t);
+    document.dispatchEvent(new Event('parrotchange'));
+  }).catch((e) => { console.warn('field glass', e); if (fine === f) fine = null; });
+}
+
 // The photograph is set up for the eye looking across the desk (eye0): its pixel at (u, v) lies in the
 // direction x/y = (u - place.x) * place.z, z/y = (place.y - v) * place.w from there, at a depth along
 // y of 1 / (qn * its nearness). From where the eye is now, each line of sight through the window is
@@ -515,7 +534,8 @@ const PHOTO_FS = `
 precision highp float;
 uniform vec3 camPos, org, eye0;
 uniform float unitM, phase, time, qn, aspect;
-uniform sampler2D tPhoto, tDepth, tNoise, tLawn, tWalk, tPlan, tForm, tWoods, tSides, tSidesSky, tStars, tMoon;
+uniform sampler2D tPhoto, tDepth, tNoise, tLawn, tWalk, tPlan, tForm, tWoods, tSides, tSidesSky, tStars, tMoon, tFine;
+uniform vec4 fineAt; uniform float fine;              // (through the field glass: what the photograph has finer, and where in it)
 uniform float ground, round_, high;                  // (high: metres from the eye down to the garden)
 uniform vec4 woodsAt;                                // (the woods either side: azimuth from, to, elevation from, to)
 uniform vec4 planAt;                                 // (what the plan holds of it: x, y, wide, deep, metres from under the eye)
@@ -730,6 +750,7 @@ void main() {
   if (shift > 0.04) du *= 0.04 / shift;
   // (past its edges all of it far off: moved by its last column's depth, whole rows of the town jumped where that column's trees began)
   if (far >= 0.0) du *= 1.0 - smoothstep(0.0, 0.08, fract(far * 2.0));
+  du *= 1.0 - fine;                                    // (held to the eye, the head still)
   float q = 0.0;
   if (dot(du * du, vec2(1.0)) * qn * qn > 1e-8) {
     const int N = 28;
@@ -751,6 +772,7 @@ void main() {
   float squeeze = 1.0 - q * off.y;
   vec2 gx = vec2(ax.x / place.z, -ax.y / place.w) * squeeze, gy = vec2(ay.x / place.z, -ay.y / place.w) * squeeze;
   vec3 c = textureGrad(tPhoto, uv, gx, gy).rgb;
+  vec2 seen = uv;
   {
     vec2 at = textureLod(tDepth, uv, 0.0).rg;
     if (at.g > 0.5) {
@@ -762,9 +784,13 @@ void main() {
       }
     } else {
       vec2 d = stir(uv, at, c);
-      if (dot(d, d) > 1e-9) c = textureGrad(tPhoto, uv + d, gx, gy).rgb;
+      if (dot(d, d) > 1e-9) { seen = uv + d; c = textureGrad(tPhoto, seen, gx, gy).rgb; }
       c *= cloudShade(uv, 1.0 - at.g, at.r);
     }
+  }
+  if (fine > 0.5 && far < 0.0) {
+    vec2 at = (seen - fineAt.xy) / (fineAt.zw - fineAt.xy), in_ = smoothstep(vec2(0.0), vec2(0.012, 0.03), at) * smoothstep(vec2(0.0), vec2(0.012, 0.03), 1.0 - at);
+    c *= mix(1.0, textureLod(tFine, at, 0.0).r * 2.008, in_.x * in_.y);
   }
   // (past its sides sky and fells go on mirrored, as none can tell; the land near by is taken from
   // the other side of the picture, crossed over at the edge: from far round, the bush at its right and
@@ -841,7 +867,12 @@ void main() {
       pane = clamp(pane / 2.2, 0.0, 1.0);
       float front = step(abs(uv.x - 0.5), 0.242) * step(place.y + 0.004, uv.y);   // (the palace's own windows, as they were)
       col += lit * litK * mix(mix(vec3(L), c, 0.35) * vec3(1.1, 0.74, 0.4), pow(max(c, 0.0), vec3(1.25)) * vec3(1.24, 0.86, 0.4), front) * info.b * 1.1;
-      col = mix(col, mix(lampC, vec3(1.0, 0.76, 0.42), front) * (0.78 + 0.3 * L), pane * lit * litK * (1.0 - tree));
+      // (what of the palace's windows glows: not their bars and the wall about them, their slats the less; the gates under the landing the other way about,
+      // the iron dark before the lit hall)
+      float gate = step(place.y + 0.0985, uv.y), glows = mix(smoothstep(0.52, 0.36, L) * (0.62 + 1.5 * L), smoothstep(0.2, 0.5, L), gate);
+      vec3 lampLit = mix(lampC * (0.78 + 0.3 * L), mix(vec3(1.06, 0.6, 0.24), vec3(1.03, 0.66, 0.3), night_()) * glows, front);
+      pane *= mix(lit, smoothstep(0.0, 0.5, lit) * mix(smoothstep(0.52, 0.36, L), 1.0, gate), front);
+      col = mix(col, lampLit, pane * litK * (1.0 - tree));
     }
   }
   float n = hash(gl_FragCoord.xy) - 0.5;
@@ -850,7 +881,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798042390'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798046384'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with
@@ -882,7 +913,8 @@ function photoPane({ texOf, camPos, org, unitM }, { eye0, yw, win }) {
       tPhoto: { value: tp }, tDepth: { value: td }, tLawn: { value: tl }, tWalk: { value: tw }, tPlan: { value: tn }, tForm: { value: tf }, tWoods: { value: tt }, woodsAt: { value: new THREE.Vector4(...(meta.woodsAt || [0, 1, 0, 1])) }, planAt: { value: new THREE.Vector4(...(meta.planAt || [0, 0, 1, 1])) }, high: { value: meta.high || 30 }, ground: { value: view.ground ? 1 : 0 }, tSides: { value: ts }, tSidesSky: { value: tk }, round_: { value: meta.round || .7 }, lights: { value: lights }, nLights: { value: Math.min(LIGHTS, meta.lights?.length || 0) },
       water: { value: new THREE.Vector3(meta.shore || 0, meta.water || 0, meta.water > meta.shore ? 1 : 0) },
       foot: { value: new THREE.Vector4(...(meta.foot || [.558, .888, .154, .055])) }, footAt: { value: meta.footAt || .945 }, litK: { value: meta.lit || 0 },
-      moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) }, tStars: { value: view.ground ? starMap(effectiveSunDate(skyMode())) : null }, tMoon: { value: moonTex() } },
+      moonAt: { value: new THREE.Vector2(...(meta.moon || [.68, .1])) }, tStars: { value: view.ground ? starMap(effectiveSunDate(skyMode())) : null }, tMoon: { value: moonTex() },
+      tFine: { value: PLAIN }, fineAt: { value: new THREE.Vector4(...(meta.fine || [0, 0, 1, 1])) }, fine: { value: 0 } },
     vertexShader: VS, fragmentShader: PHOTO_FS, side: THREE.DoubleSide,
   });
   return { material: m, textures: view.ground ? [tp, td, tl, tw, tn, tf, tt, ts, tk] : [tp, td] };
@@ -905,6 +937,8 @@ export function makeOutdoor(kit, quad, at) {
   mesh.frustumCulled = false; mesh.renderOrder = -11.5;
   m.transparent = true;
   return { mesh, material: m, textures, photo: !!(view && at), credit: view?.meta.credit,
+    // (the field glass: to hand, its picture got; and before the eye)
+    lens(near, held) { if (!m.uniforms.tFine) return; m.uniforms.fine.value = held ? 1 : 0; fineTex(near, (t) => { m.uniforms.tFine.value = t; }); },
     set(phase, time) {
       m.uniforms.phase.value = phase; m.uniforms.time.value = time;
       if (phase < .5 && m.uniforms.tStars?.value) starMap(effectiveSunDate(skyMode()));

@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798042390';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798042390';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798042390';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798042390';
-import { viewReady } from './outdoor.js?v=1798042390';
-import { mountsReady } from './mounts.js?v=1798042390';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798042390';
-import { ROOM, MAP_ON } from './chamber.js?v=1798042390';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798042390';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798042390';
-import { outOf } from './cull.js?v=1798042390';
-import { letGo } from './letgo.js?v=1798042390';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798042390';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798042390';
+import { deskLamp } from './desklamp.js?v=1798046384';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798046384';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798046384';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798046384';
+import { viewReady } from './outdoor.js?v=1798046384';
+import { mountsReady } from './mounts.js?v=1798046384';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798046384';
+import { ROOM, MAP_ON } from './chamber.js?v=1798046384';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798046384';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798046384';
+import { outOf } from './cull.js?v=1798046384';
+import { letGo } from './letgo.js?v=1798046384';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798046384';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798046384';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798042390';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798042390';
-import { deskWatch } from './deskwatch.js?v=1798042390';
-import { makePost } from './post.js?v=1798042390';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798042390';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798046384';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798046384';
+import { deskWatch } from './deskwatch.js?v=1798046384';
+import { makePost } from './post.js?v=1798046384';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798046384';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1332,7 +1332,7 @@ void main() {
 }`;
 const tableFS = () => `
 uniform sampler2D t0, t1, t2; uniform vec2 s0, s1, s2, vp; uniform float opacity;
-uniform sampler2D deskWood; uniform vec4 inset; uniform float unit; uniform vec3 keyL, mouth;
+uniform sampler2D deskWood, deskLeaf; uniform vec4 inset, topAt; uniform float unit, mm, leafMm; uniform vec3 keyL, mouth;
 varying vec2 vP;
 ${lampGLSL()}
 ${ROOM_GLSL}
@@ -1392,12 +1392,23 @@ void main() {
     gl_FragColor = vec4(velvetAt(at, dd, seen), 1.0) * opacity;
     return;
   }
-  // the walnut desk about it: the grain along each side of the moulding, mitred at its corners;
-  // beyond it the top's boards run across
+  // the walnut desk about it: the grain along each side of the moulding, mitred at its corners
   bool side = q.x > q.y, frame = dd < 38.0;
-  // (the top of two leaves laid open from the middle, at their own size: 1 m of veneer to the tile)
-  vec2 g = frame ? vec2(side ? vP.y : vP.x, max(d, 0.0) + 640.0 * unit) : vec2(abs(vP.x - vp.x * 0.5) + 60.0 * unit, vP.y + 137.0 * unit);
-  vec3 base = texture2D(deskWood, g / (1000.0 * unit)).rgb;
+  // beyond it the top as a cabinet maker of the time veneered it: leaves cut one after another from one log, laid front to back and each turned
+  // over against the last (their figure matched, as the pages of an open book); about them a band with its grain square to the edge, and a
+  // line of box let in between. All at their own size: 1 m of the sheet's length
+  vec2 rim = vec2(min(vP.x - topAt.x, topAt.z - vP.x), min(vP.y - topAt.y, topAt.w - vP.y)) / mm;
+  bool rimX = rim.x < rim.y;
+  float re = min(rim.x, rim.y), rw = max(0.2, fwidth(re));
+  float band = 1.0 - smoothstep(-0.7, 0.7, (re - 48.0) / rw);
+  vec2 g = frame ? vec2(side ? vP.y : vP.x, max(d, 0.0) + 640.0 * mm) / mm : vec2(re + 210.0, rimX ? vP.y / mm : vP.x / mm);
+  vec3 base = texture2D(deskWood, g / 1000.0).rgb;
+  if (!frame) {
+    vec3 leaf = texture2D(deskLeaf, vec2((vP.y - topAt.y) / (1000.0 * mm), abs(vP.x - vp.x * 0.5) / (leafMm * mm))).rgb;
+    base = mix(leaf, base, band);
+    base = mix(base, vec3(0.05, 0.03, 0.018), max(bandAA(47.3, 48.0, re, rw), bandAA(50.6, 51.3, re, rw)));
+    base = mix(base, vec3(0.36, 0.25, 0.13), bandAA(48.0, 50.6, re, rw));
+  }
   vec2 outw = side ? vec2(vP.x < inset.x ? -1.0 : 1.0, 0.0) : vec2(0.0, vP.y < inset.y ? 1.0 : -1.0);
   // Derivative-filtered moulding slope & brass inlay so grazing far edges stay silky-smooth (ISSUE-07)
   float ddCl = max(dd, 0.0);
@@ -2646,7 +2657,7 @@ function eyes() {
 }
 // (the head or the look goes after the pointer only at the desk and on the balcony; stood before the cases or back in the room nothing in the
 // picture does: the eye rests on its middle there, and a pointer passing over it asks for no picture)
-const follows = () => ['desk', 'balcony'].includes(shelf?.view());
+const follows = () => ['desk', 'balcony', 'glass'].includes(shelf?.view());
 function lookedAt() {
   let p = gaze && !reduce() && (follows() || look.z > 1) ? gaze : null;
   if (!p && shelf?.view() === 'desk') p = openSpot();
@@ -2755,7 +2766,7 @@ function frame(region = null, crop = null) {
     for (const o of past) o.visible = false;
     eyes().render(R.gl, R.scene, R.cam, { k: pk, unit: 1 / LU.roomOrg.value.w, roomOrg: LU.roomOrg.value, outY: ROOM.wall + ROOM.deep,
       win: ROOM.win, winY: ROOM.wall, dofK: smooth(.35, 1, u) * (coming ? coming.k : 1), steady: u > .999, region, low: coming ? 2 : mounted || browsing, astir: !!cur && cam.k < 1,
-      at: lookedAt(), dof: dofOn, night: along(ph, 1, .35, 0), glass: shelf?.crystals?.glass?.(), reach: shelf?.crystals?.reach?.(), pages: ['q0o', 'q0a', 'q0b', 'q1o', 'q1a', 'q1b'].map((k) => LU[k].value) });
+      at: lookedAt(), dof: dofOn && shelf?.view() !== 'glass', night: along(ph, 1, .35, 0), glass: shelf?.crystals?.glass?.(), reach: shelf?.crystals?.reach?.(), pages: ['q0o', 'q0a', 'q0b', 'q1o', 'q1a', 'q1b'].map((k) => LU[k].value) });
     for (const o of past) o.visible = true;
   } else R.gl.render(R.scene, R.cam);
   R.scene.matrixWorldAutoUpdate = true;
@@ -2917,7 +2928,17 @@ function ensureLamp() {
 }
 document.addEventListener('lampchange', () => { if (mounted && R) frame(); });
 // the desk's walnut, grown once
-let deskTex = null;
+let deskTex = null, leafTex = null;
+const LEAF_MM = 310;                                 // (a leaf of the top's veneer across: build_walnut.py, walnut_top)
+function deskLeaf() {
+  const scanned = pbrCanvas('walnut_top', { w: 2048, h: 640, tone: [47, 27, 17], contrast: 1.15 });
+  if (!leafTex || (scanned && !leafTex._pbr)) {
+    leafTex = texOf(scanned || woodCanvas(1024, 256, [80, 51, 34], 67, { figure: .9, rings: 18 }), { repeat: true });
+    leafTex.wrapT = THREE.MirroredRepeatWrapping;
+    letGo(leafTex); leafTex.keep = true; leafTex.anisotropy = 8; leafTex._pbr = !!scanned;
+  }
+  return leafTex;
+}
 function deskWood() {
   const scanned = pbrCanvas('walnut_fine', { w: 2048, h: 2048, tone: [47, 27, 17], contrast: .95 });
   if (!deskTex || (scanned && !deskTex._pbr)) {
@@ -2929,6 +2950,7 @@ function deskWood() {
 pbrReady.then(() => {
   if (tableMesh?.material?.uniforms?.deskWood) {
     tableMesh.material.uniforms.deskWood.value = deskWood();
+    tableMesh.material.uniforms.deskLeaf.value = deskLeaf();
     if (mounted && R) frame();
   }
 });
@@ -2939,7 +2961,7 @@ async function makeTable() {
     uniforms: { t0: { value: tiles[0].tex }, t1: { value: tiles[1].tex }, t2: { value: tiles[2].tex },
       s0: { value: tiles[0].size }, s1: { value: tiles[1].size }, s2: { value: tiles[2].size },
       vp: { value: new THREE.Vector2(innerWidth, innerHeight) }, opacity: { value: 1 },
-      deskWood: { value: deskWood() }, inset: { value: new THREE.Vector4() }, unit: { value: 1 }, keyL: { value: SHELF_LIGHT() }, ...mirUniforms, ...LU },
+      deskWood: { value: deskWood() }, deskLeaf: { value: deskLeaf() }, topAt: { value: new THREE.Vector4() }, mm: { value: 1 }, leafMm: { value: LEAF_MM }, inset: { value: new THREE.Vector4() }, unit: { value: 1 }, keyL: { value: SHELF_LIGHT() }, ...mirUniforms, ...LU },
     vertexShader: TABLE_VS, fragmentShader: tableFS(), depthWrite: false, depthTest: false,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4,
   }) : new THREE.MeshBasicMaterial({ color: 0x241216, depthWrite: false, depthTest: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
@@ -2963,6 +2985,9 @@ function fitTable() {
   const u = tableMesh.material.uniforms;
   if (!u) return;
   u.vp.value.set(Wv, Hv);
+  // (the top itself, for its veneer: the same whether the study is up or not, the wood does not change as the camera rises)
+  const S_ = worldMm(), D = ROOM.desk;
+  u.mm.value = S_; u.topAt.value.set(Wv / 2 + D.x0 * S_, Hv / 2 - D.y1 * S_, Wv / 2 + D.x1 * S_, Hv / 2 - D.y0 * S_);
   // (the velvet let into the desk: the window with room about it, more to the right where the desk's
   // books lie; the lamp on the wood to its left)
   u.inset.value.set(-.5 * Hv, -.9 * Hv, Wv + .75 * Hv, 1.3 * Hv);
@@ -5663,6 +5688,7 @@ function stopBrowsing(keep) {
   browsing = false; clearInterval(poll); clearTimeout(ambT);
   worldMap?.hide?.();
   shelf?.lean(0, 0);                                   // (sat back as the camera leaves)
+  shelf?.lens?.(true);
   gaze = null;
   window.closeCatalog?.();
   document.body.classList.remove('shelf');
@@ -5698,13 +5724,13 @@ function ambient() {
   clearTimeout(ambT);
   if (!browsing || document.hidden || reduce() || !shelf?.grp.parent) return;
   const v = shelf.view(), ph = phase(performance.now());
-  const every = v === 'hearth' ? (ph < .75 ? 55 : 220) : v === 'desk' || v === 'room' || v === 'balcony' ? (ph < .68 ? 50 : 90) : 1000;   // (candles lit: their flames)
+  const every = v === 'hearth' ? (ph < .75 ? 55 : 220) : v === 'desk' || v === 'room' || v === 'balcony' || v === 'glass' ? (ph < .68 ? 50 : 90) : 1000;   // (candles lit: their flames)
   ambT = setTimeout(() => { if (browsing && !raf && !cur) frame(); ambient(); }, every);
 }
 document.addEventListener('visibilitychange', () => { if (browsing && !document.hidden) { wake(); ambient(); } });
 // the places one looks to, left to right: the fire, the window across the desk, the cases
 // (-1: stood back, the whole room)
-const placeNow = () => ({ balcony: -2, room: -1, hearth: 0, desk: 1, notes: 1 })[shelf.view()] ?? 2 + shelf.bay();
+const placeNow = () => ({ glass: -3, balcony: -2, room: -1, hearth: 0, desk: 1, notes: 1 })[shelf.view()] ?? 2 + shelf.bay();
 // the study's eye leant over the desk to its notes (notepaper.js; s: the window's px to a mm of a
 // sheet), or back up (on false); what it sees of the desk; and where the pile of note sheets lies
 function notesView(on, s) {
@@ -5720,20 +5746,38 @@ function notesDesk() {
   const cam_ = shelf.camera(), pile = shelf.deskThings.get('notes');
   return { view: shelf.view(), y: shelf.NOTES_Y, pile: pile && { X: pile.X, Y: pile.Y, yaw: pile.yaw }, seen: (X, Y, Z) => shelf.seen(X, Y, Z, cam_) };
 }
-const placeName = (i) => (i === -2 ? '阳台' : i < 0 ? '书房全景' : i === 0 ? '世界地图' : i === 1 ? '书桌' : shelf.bays > 1 ? `书架 ${roman(i - 1)}` : '书架');
+const placeName = (i) => (i === -3 ? '望远镜' : i === -2 ? '阳台' : i < 0 ? '书房全景' : i === 0 ? '世界地图' : i === 1 ? '书桌' : shelf.bays > 1 ? `书架 ${roman(i - 1)}` : '书架');
 function turnTo(i) {
   if (!browsing || !shelf) return;
-  if (i !== -1 && i !== -2) i = Math.max(worldMap ? 0 : 1, Math.min(1 + shelf.bays, i));
+  if (shelf.view() === 'glass' && i !== -2) { if (i !== -3) lowered(() => turnTo(i)); return; }   // (put down first)
+  if (i > -1 || i < -3) i = Math.max(worldMap ? 0 : 1, Math.min(1 + shelf.bays, i));
   point(null);
   if (look.z > 1.01) easeLook();
   if (i !== 0) worldMap?.hide?.();
   let moved;
-  if (i < 2) moved = shelf.go(i === -2 ? 'balcony' : i < 0 ? 'room' : i ? 'desk' : 'hearth');
+  if (i < 2) moved = shelf.go(i === -3 ? 'glass' : i === -2 ? 'balcony' : i < 0 ? 'room' : i ? 'desk' : 'hearth');
   else { moved = shelf.slideTo(i - 2); moved = shelf.go('case') || moved; }
   if (moved) { hudWhere(); wake(); ambient(); }
 }
+// the field glass on the balcony put down, then what one was about to do
+function lowered(then) {
+  if (shelf?.view() !== 'glass' && !shelf?.lifted?.()) { then(); return; }
+  const was = shelf;
+  if (shelf.view() === 'glass') turnTo(-2);
+  const wait = () => { if (!browsing || shelf !== was && !shelf) return; if (shelf.lifted?.()) { wake(); setTimeout(wait, 40); } else then(); };
+  setTimeout(wait, 40);
+}
+// what one sees past its cups: black but for the round of its field, closing as it comes to the eyes, opening on the palace
+function cups() {
+  const el = hudEl?.querySelector('.sh-cups'); if (!el) return;
+  const g = shelf?.lifted?.() || 0, field = .47 * Math.min(innerWidth, innerHeight), all = Math.hypot(innerWidth, innerHeight) * .5 + 60;
+  const r = g < .22 ? -1 : g < .5 ? all * (1 - inout(clamp01((g - .22) / .24))) : field * inout(clamp01((g - .53) / .42)), key = r < 0 ? '' : r.toFixed(1);
+  if (el.dataset.r === key) return;
+  el.dataset.r = key; el.hidden = r < 0; el.style.setProperty('--r', `${key || 0}px`);
+  hudEl.classList.toggle('glass', g >= .22);
+}
 // (what is next that way: left of the desk the map where there is one, then a step back)
-const beside = (d) => { if (placeNow() === -2) return 1; const i = placeNow() + d; return i === 0 && !worldMap ? d < 0 ? -1 : 1 : i < -1 || i > 1 + shelf.bays ? null : i; };
+const beside = (d) => { if (placeNow() <= -2) return 1; const i = placeNow() + d; return i === 0 && !worldMap ? d < 0 ? -1 : 1 : i < -1 || i > 1 + shelf.bays ? null : i; };
 const turn = (d) => { const i = shelf ? beside(d) : null; if (i !== null) turnTo(i); };
 // the book lying open on the desk under a point of the window (its case's outline, at its pages)
 function openAt(x, y) {
@@ -5752,7 +5796,8 @@ function roomAt(x, y) {
   if (!shelf?.grp.parent) return null;
   if (openAt(x, y)) return { go: leaveShelf, tip: '回到阅读（Esc）' };
   const [a, d] = ray(x, y), v = shelf.view();
-  if (v === 'balcony') return { go: () => turnTo(1), tip: '回到书桌（Esc）' };
+  if (v === 'glass') return { go: () => turnTo(-2), tip: '放下望远镜（Esc）' };
+  if (v === 'balcony') return shelf.lensHit(a, d) ? { go: () => turnTo(-3), tip: '望远镜（点一下，拿起来看）' } : { go: () => turnTo(1), tip: '回到书桌（Esc）' };
   if (v === 'case') {
     const pl = shelf.pickPlaque?.(a, d);
     if (pl) return { go: () => { focusShelfZone(`col:${pl.bay}:${pl.col}`); }, tip: `${pl.name}（点一下走近，再点一下退回）` };
@@ -5807,7 +5852,7 @@ function tick(now) {
   raf = 0;
   if (!browsing || !shelf?.grp.parent) return;
   const moving = shelf.step(now) || phaseMoving();
-  frame(); tip();
+  cups(); frame(); tip();
   if (worldMap) {
     const wantMap = shelf.view() === 'hearth' && shelf.settled() && cam.u > 0.98;
     if (wantMap && !worldMap.isOpen()) { worldMap.show(pendingMapQuery); pendingMapQuery = null; }
@@ -5887,15 +5932,16 @@ function shelfKey(e) {
   if (k === 'Escape' && window.closeCatalog?.()) return true;
   if ((k === 'Escape' || k === '0') && look.z > 1) { easeLook(); return true; }
   if ((k === 'Escape' || k === '0') && shelf.view() === 'case' && shelf.focused()) { focusShelfZone(null); return true; }
-  if (k === 'Escape' && shelf.view() === 'balcony') { turnTo(1); return true; }
+  if (shelf.view() === 'glass') { if (/^(Escape|Enter| |s|S)$/.test(k)) { turnTo(-2); return true; } }
+  else if (shelf.view() === 'balcony') { if (k === 'Escape') { turnTo(1); return true; } if (k === 'Enter' || k === ' ') { turnTo(-3); return true; } }
   if (k === 'c' || k === 'C' || k === '/') window.openCatalog?.();
-  else if (k === 'Escape' || k === 's' || k === 'S') leaveShelf();
+  else if (k === 'Escape' || k === 's' || k === 'S') lowered(leaveShelf);
   else if (k === 'PageDown' || k === 'PageUp') turn(k === 'PageDown' ? 1 : -1);
   else if (k.startsWith('Arrow')) {
     // (along the books; past the last, or with none there, to the next place that way)
     const sideways = k === 'ArrowLeft' || k === 'ArrowRight', own = S.book && shelf.byId.get(S.book.id);
     const from = shelf.hovered || (shelf.view() === 'case' && own && !own.desk && own.bay === shelf.bay() ? own : null);
-    const it = shelf.view() === 'hearth' || shelf.view() === 'balcony' ? null : shelf.neighbour(from, k);
+    const it = ['hearth', 'balcony', 'glass'].includes(shelf.view()) ? null : shelf.neighbour(from, k);
     if (!it) { if (sideways) turn(k === 'ArrowRight' ? 1 : -1); }
     else { point(it); if (shelf.show(it)) { hudWhere(); wake(); ambient(); } }
   } else if (k === 'Enter' || k === ' ') take(shelf.hovered);
@@ -5950,7 +5996,7 @@ function hud(on) {
   if (!hudEl) {
     if (!on) return;
     hudEl = document.createElement('div'); hudEl.id = 'shelfHud';
-    hudEl.innerHTML = '<div class="sh-head"><span class="sh-title">书房</span><span class="sh-count"></span></div>'
+    hudEl.innerHTML = '<div class="sh-cups" hidden></div><div class="sh-head"><span class="sh-title">书房</span><span class="sh-count"></span></div>'
       + '<div class="sh-top"><div class="sh-desk"><span>书立</span><span class="sh-seg" role="group">'
       + window.Desk.SIZES.map((v) => `<button data-v="${v}" title="${v ? `最近读过的书在书立上最多留 ${v} 本，最早放上的先回书架` : '读完的书直接放回书架'}">${v || '不留'}</button>`).join('')
       + '</span><span class="sh-seg" role="group"><button class="sh-clear" title="书立上的书一齐放回书架">清空</button></span></div><button class="sh-reset-desk" title="把桌上摆件一键恢复右手默认摆放位置">桌面复位</button><button class="sh-cat" title="书目：按书名找书，看翻译进度（C）">书目 <kbd>C</kbd></button><button class="sh-back" title="回到书桌上翻开的书（Esc）">回到阅读 <kbd>Esc</kbd></button></div>'
@@ -5963,7 +6009,7 @@ function hud(on) {
       + '</span><span class="sh-seg" role="group"><button class="sh-dof" title="景深：看着的地方清楚，远近之处柔和（跟着指针）">景深</button></span></div>'
       + '<div class="sh-hint">点书取阅 · 右键或 <kbd>P</kbd> 在书架与书桌间挪动 · <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>Enter</kbd> · 左右滑动转身 · 双指缩放细看</div>';
     document.body.append(hudEl);
-    hudEl.querySelector('.sh-back').onclick = () => leaveShelf();
+    hudEl.querySelector('.sh-back').onclick = () => lowered(leaveShelf);
     hudEl.querySelector('.sh-reset-desk').onclick = (e) => {
       e.currentTarget.blur(); shelf?.resetDeskThings?.(); watch?.reset();
       try { localStorage.removeItem('studyStars'); } catch { /* private window */ }
@@ -6017,7 +6063,7 @@ function hudWhere() {
   const cases = n < 2 ? tab(2, '书架') : n <= 12
     ? '<span>书架</span>' + Array.from({ length: n }, (_, k) => tab(2 + k, roman(k + 1), shelf.bayName(k) || '空着')).join('')
     : `<span>书架</span><button data-d="-1" class="step">‹</button>${tab(2 + shelf.bay(), `${roman(shelf.bay() + 1)} / ${roman(n)}`)}<button data-d="1" class="step">›</button>`;
-  el.innerHTML = tab(-1, '全景', '退后几步，看整间书房') + (worldMap ? tab(0, '世界地图') : '') + tab(1, '书桌') + tab(-2, '阳台', '推开落地窗，到阳台上坐一会儿：指针往两边看四周，往下探身看花园') + cases;
+  el.innerHTML = tab(-1, '全景', '退后几步，看整间书房') + (worldMap ? tab(0, '世界地图') : '') + tab(1, '书桌') + tab(-2, '阳台', '推开落地窗，到阳台上坐一会儿：指针往两边看四周，往下探身看花园') + (at <= -2 ? tab(-3, '望远镜', '拿起桌上的双筒望远镜看美泉宫（Enter；再按一下或 Esc 放下）') : '') + cases;
   const catEl = hudEl.querySelector('.sh-cats');
   if (catEl) {
     const zones = shelf.focusZones?.() || [];
@@ -6477,7 +6523,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798042390')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798046384')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
@@ -6555,7 +6601,7 @@ window.BookAnim = { deskSeen, deskMove, deskDepth, readerView, open, close, reac
 window.__bkState = () => ({ busy: !!cur, browsing, sheets: !!sheets, u: cam.u, shelf: !!shelf?.grp.parent, stage: cur?.stage, mounted, scene: !!scene, phi: scene?.phi, pr: scene?.pr, place: scene?.place,
   pos: scene?.root.position.toArray(), nan: scene && (() => { const o = []; scene.root.traverse((m) => { const a = m.geometry?.attributes?.position?.array; if (a && a.some((v) => !Number.isFinite(v))) o.push(m.renderOrder + ':' + a.length); }); return o; })(), quat: scene?.root.quaternion.toArray(), cam: { ...cam }, Tz: scene && [scene.left.Tz, scene.right.Tz], B });
 // (for tests: the leaf turning, simulated, as it is now; the scene's renderer and a frame drawn on demand, for timing the parts of one)
-window.__bkDbg = { stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
+window.__bkDbg = { stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), cups: () => cups(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
 window.__tbLeaf = () => {
   if (!tl) return null;
   // (every leaf of the turn, a jump's six as the one: how far each is under the page it is over — the one it left or the one it comes to —, how far its rows are
@@ -6657,7 +6703,7 @@ window.__tb = { leaf: () => window.__tbLeaf(), hit: (x, y) => trueHit(x, y), g: 
 // (for tests: the study's measures, the lamp's)
 // (for tests: the head put where wanted and a frame drawn at once, to be read back in the same task)
 window.__studyPose = (x, z) => { if (!shelf?.grp.parent) return null; shelf.setHead(x, z); frame(); return R.gl.getContext(); };
-window.__studyLook = () => (shelf?.grp.parent ? { cam: (({ eye, h, c, f }) => ({ eye: eye.toArray(), h, c, f }))(shelf.camera()), view: shelf.view(), bay: shelf.bay(), bays: shelf.bays,
+window.__studyLook = () => (shelf?.grp.parent ? { cam: (({ eye, h, c, f }) => ({ eye: eye.toArray(), h, c, f }))(shelf.camera()), view: shelf.view(), lifted: shelf.lifted(), bay: shelf.bay(), bays: shelf.bays,
   settled: shelf.settled(), S: worldMm(), scale: shelf.scale, midX: shelf.midX, zt: TABLE_Z, phase: phase(),
   rig: window.Lamp ? (({ S: s, A, u, size }) => ({ S: s, A, u, size }))(window.Lamp.rig()) : null, open: openSpot(),
   watch: watch?.group()?.visible ? ((p) => scr(new THREE.Vector3(p.x, -p.y, TABLE_Z + 6 * p.s)))(watch.state().pose) : null } : null);

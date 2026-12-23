@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798042390';
-import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798042390';
+import { loadGLB } from './glb.js?v=1798046384';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798046384';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -148,5 +148,42 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     }
     to.updateMatrixWorld(true); redraw();
   }).catch((e) => console.warn('furnish', e));
-  return { grp, load, sill, tick, hang, burn, terrace };
+  // what a thing darkens of the table it lies on: its outline from above (parts: metres), soft, the more so further out
+  function contact(parts, half) {
+    const c = document.createElement('canvas'), n = c.width = c.height = 128, x = c.getContext('2d'), out_ = document.createElement('canvas'); out_.width = out_.height = n;
+    x.fillStyle = '#000'; x.beginPath();
+    for (const { geo } of parts) { const P = geo.attributes.position, ix = geo.index; for (let i = 0; i < ix.count; i += 3) {
+      const [a, b, d] = [0, 1, 2].map((k) => { const j = ix.getX(i + k); return [(P.getX(j) / half * .5 + .5) * n, (P.getZ(j) / half * .5 + .5) * n]; });
+      const [p, q] = (b[0] - a[0]) * (d[1] - a[1]) > (b[1] - a[1]) * (d[0] - a[0]) ? [b, d] : [d, b];   // (all turned one way, or they cancel out)
+      x.moveTo(...a); x.lineTo(...p); x.lineTo(...q);
+    } }
+    x.fill('nonzero');
+    const y = out_.getContext('2d');
+    for (const [R, a] of [[2.5, .05], [6, .035], [13, .02]]) { y.globalAlpha = a; for (let i = 0; i < 24; i++) { const t = i * 2.4, q = R * Math.sqrt((i + .5) / 24); y.drawImage(c, Math.cos(t) * q, Math.sin(t) * q); } }
+    const t = own(new THREE.CanvasTexture(out_)); t.colorSpace = THREE.NoColorSpace;
+    const g = own(new THREE.PlaneGeometry(2 * half * 1000, 2 * half * 1000));
+    const m = new THREE.Mesh(g, own(new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })));
+    m.matrixAutoUpdate = false; m.renderOrder = -9.9; return m;
+  }
+  // A field glass lies on that table (book.js: taken up, the palace is looked at through it). It lies with its cups to the one who
+  // sits there; k: how far it has been brought up to the eyes (1: before them, out of sight itself)
+  const fieldGlass = { box: new THREE.Box3(), parts: [], raise() {} };
+  const lens = (to, out) => loadGLB('assets/models/vintage_binocular.glb').then(({ parts }) => {
+    const at = (k, x) => loadPbrTex(`assets/models/textures/vintage_binocular_${k}.jpg`, { repeat: true, onLoad: redraw, ...x });
+    const m = out(at('diff'), { gloss: 1, nor: at('nor', { normal: true }), arm: at('arm') });
+    const lies = new THREE.Vector3(1090 - 205, ROOM.wall + ROOM.deep + 720 - 150, ROOM.floor - 20 + 543 + 27.5), eyes = new THREE.Vector3(-120, ROOM.wall + ROOM.deep + 200 + 95, ROOM.floor + 1185);
+    const q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI - 1.05)), q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI)), size = new THREE.Vector3(1000, 1000, 1000);
+    const p = new THREE.Vector3(), q = new THREE.Quaternion();
+    for (const { geo } of parts) { const o = new THREE.Mesh(geo, m); o.matrixAutoUpdate = false; o.renderOrder = -10; to.add(o); fieldGlass.parts.push(o); }
+    const dark = contact(parts, .16); dark.matrix.copy(toW).multiply(new THREE.Matrix4().compose(lies.clone().setZ(ROOM.floor - 20 + 543.6), q0, new THREE.Vector3(1, 1, 1))); to.add(dark);
+    fieldGlass.raise = (k) => {
+      dark.material.opacity = Math.max(0, 1 - k * 5); dark.visible = dark.material.opacity > 0;
+      p.lerpVectors(lies, eyes, k); p.z += Math.sin(Math.PI * k) * 40; q.slerpQuaternions(q0, q1, Math.min(1, k * 1.25));
+      for (const o of fieldGlass.parts) { o.matrix.copy(toW).multiply(new THREE.Matrix4().compose(p, q, size)).multiply(UP); o.visible = k < 1; o.matrixWorldNeedsUpdate = true; }
+    };
+    fieldGlass.raise(0); to.updateMatrixWorld(true);
+    for (const o of fieldGlass.parts) fieldGlass.box.expandByObject(o);
+    redraw();
+  }).catch((e) => console.warn('furnish', e));
+  return { grp, load, sill, tick, hang, burn, terrace, lens, fieldGlass };
 }
