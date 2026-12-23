@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798031389';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798031389';
-import { forever } from './letgo.js?v=1798031389';
-import { roseFace } from './mounts.js?v=1798031389';
-import { furnish } from './furnish.js?v=1798031389';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798031389';
-import { makeOutdoor, crown } from './outdoor.js?v=1798031389';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798031389';
-import { along, windowLight } from './daytime.js?v=1798031389';
-import { loadGLB } from './glb.js?v=1798031389';
-import { makeCrest } from './crest.js?v=1798031389';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798031389';
-import { makeFlame, flicker } from './flame.js?v=1798031389';
+import { ROOM_GLSL } from './room.js?v=1798033121';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798033121';
+import { forever } from './letgo.js?v=1798033121';
+import { roseFace } from './mounts.js?v=1798033121';
+import { furnish } from './furnish.js?v=1798033121';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798033121';
+import { makeOutdoor, crown } from './outdoor.js?v=1798033121';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798033121';
+import { along, windowLight } from './daytime.js?v=1798033121';
+import { loadGLB } from './glb.js?v=1798033121';
+import { makeCrest } from './crest.js?v=1798033121';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798033121';
+import { makeFlame, flicker } from './flame.js?v=1798033121';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798031389';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798033121';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -59,13 +59,13 @@ export const MAP_ON = (() => { try { return localStorage.getItem('studyMap') ===
 // inside it, and runs of wax down its side from the lowest points of the rim, fattening to a drop
 function waxTaper(r0, r1, h0, h1, seed) {
   const SEG = 44, rows = [];
-  const runs = [[seed + 0.3, 40, 2.0], [seed + 2.5, 22, 1.7], [seed + 4.4, 56, 1.5]];   // (angle, length, standing out)
-  const rim = (a) => h1 - 1.6 + 1.5 * Math.sin(a * 2 + seed * 3) + 0.8 * Math.sin(a * 5 + seed) - runs.reduce((s, [b]) => s + 2.2 * Math.exp(-((Math.atan2(Math.sin(a - b), Math.cos(a - b)) / 0.22) ** 2)), 0);
+  const runs = [[seed + 0.3, 40, 1.3], [seed + 2.5, 22, 1.1], [seed + 4.4, 56, 1.0]];   // (angle, length, standing out)
+  const rim = (a) => h1 - 1.0 + 0.6 * Math.sin(a * 2 + seed * 3) + 0.2 * Math.sin(a * 5 + seed) - runs.reduce((s, [b]) => s + 0.9 * Math.exp(-((Math.atan2(Math.sin(a - b), Math.cos(a - b)) / 0.22) ** 2)), 0);
   const out = (a, z, top) => runs.reduce((s, [b, len, k]) => {
     const d = Math.atan2(Math.sin(a - b), Math.cos(a - b)), down = top - z;
     if (down < -0.5 || down > len + 4) return s;
     const drop = Math.exp(-(((down - len) / 2.6) ** 2)), along = down <= len ? 0.45 + 0.55 * down / len : 0;
-    return s + k * Math.exp(-((d / (0.13 + 0.08 * drop)) ** 2)) * Math.max(along, drop * 1.35);
+    return s + k * Math.exp(-((d / (0.24 + 0.1 * drop)) ** 2)) * Math.max(along, drop * 1.35);
   }, 0);
   const ZS = 56;
   for (let j = 0; j <= ZS; j++) rows.push((a) => { const top = rim(a), z = h0 + (top - h0) * (1 - (1 - j / ZS) ** 1.5), r = r0 + (r1 - r0) * (z - h0) / (h1 - h0) + out(a, z, top); return [r, z, 1 - (z - h0) / (h1 - h0)]; });
@@ -80,6 +80,13 @@ function waxTaper(r0, r1, h0, h1, seed) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   geo.setIndex(I);
   geo.computeVertexNormals();
+  // (where the wall closes on itself the two edges are one: each had a normal of its own half, a line down the candle)
+  const n = geo.attributes.normal, v = new THREE.Vector3(), w = new THREE.Vector3();
+  for (let j = 0; j < rows.length; j++) {
+    const a = j * N, b = a + SEG;
+    v.fromBufferAttribute(n, a).add(w.fromBufferAttribute(n, b)).normalize();
+    n.setXYZ(a, v.x, v.y, v.z); n.setXYZ(b, v.x, v.y, v.z);
+  }
   return geo;
 }
 

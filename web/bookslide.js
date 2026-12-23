@@ -12,7 +12,8 @@
 // along the light), not baked. The books' places in it (restLayout) and what lengths it may have are
 // here too, for shelf.js to move the books by.
 import * as THREE from './vendor/three.module.js';
-import { pbrCanvas } from './pbr.js?v=1798031389';
+import { lampShare } from './pbr_mat.js?v=1798033121';
+import { pbrCanvas } from './pbr.js?v=1798033121';
 
 export const SLIDE = {
   DEPTH: 118,          // front to back
@@ -178,9 +179,10 @@ export function makeBookSlide(kit) {
   // and from its top (a rectangle moved along the light, or scaled about the lamp), as the signed distance to that polygon, softer toward
   // the far end of the shadow; where the base meets the desk, darker. The union of the three. In the slide's own mm.
   const shadowMat = kit.own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
-    uniforms: { box: { value: new THREE.Vector4() }, len: { value: SLIDE.MIN }, room: { value: new THREE.Vector3(-.4, -.52, .76) }, lamp: { value: new THREE.Vector3(0, 0, 900) }, lampS: kit.LU.lampS, envSky: kit.LU.envSky, roomOrg: kit.LU.roomOrg },
+    uniforms: { box: { value: new THREE.Vector4() }, len: { value: SLIDE.MIN }, room: { value: new THREE.Vector3(-.4, -.52, .76) }, lamp: { value: new THREE.Vector3(0, 0, 900) }, ...kit.LU },
     vertexShader: 'uniform vec4 box; varying vec2 vL; varying vec3 vW; void main() { vL = mix(box.xy, box.zw, position.xy + 0.5); vec4 w = modelMatrix * vec4(vL, 0.25, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform float len; uniform vec3 room, lamp; uniform vec4 lampS, roomOrg; uniform vec3 envSky; varying vec2 vL; varying vec3 vW;
+    fragmentShader: `uniform float len; uniform vec3 room, lamp; varying vec2 vL; varying vec3 vW;
+      ${lampShare()}
       const float TOP = ${TOP.toFixed(1)}, HALF = ${(DEPTH / 2).toFixed(1)}, EH = ${(DEPTH / 2 - 7).toFixed(1)}, ET = ${END.toFixed(1)}, EZ = ${(TOP + END_H).toFixed(1)}, EP = ${PIVOT.toFixed(1)};
       float sup(vec2 n, vec2 c, vec2 h) { return dot(n, c) + abs(n.x) * h.x + abs(n.y) * h.y; }
       // the polygon that is the hull of two axis-aligned rectangles (centre, half size): signed distance, from a few of its edges' normals
@@ -200,32 +202,36 @@ export function makeBookSlide(kit) {
       }
       // how much of a prism (footprint centre c, half size h, between heights z0 and z1) shades p: 0..1 (and its density, by how far along the shadow)
       vec2 prism(vec2 p, vec2 c, vec2 h, float z0, float z1, bool lampOn) {
-        vec2 c0, c1, h0 = h, h1 = h;
+        vec2 c0, c1, h0 = h, h1 = h; float k0 = 1.0, k1 = 1.0;
         if (lampOn) {
-          float zl = lamp.z, k0 = zl / (zl - min(z0, zl * 0.62)), k1 = zl / (zl - min(z1, zl * 0.62));
+          float zl = lamp.z; k0 = zl / (zl - min(z0, zl * 0.62)); k1 = zl / (zl - min(z1, zl * 0.62));
           c0 = lamp.xy + (c - lamp.xy) * k0; c1 = lamp.xy + (c - lamp.xy) * k1; h0 = h * k0; h1 = h * k1;
         } else { c0 = c - room.xy / room.z * z0; c1 = c - room.xy / room.z * z1; }
         vec2 d = c1 - c0; float dd = dot(d, d);
         float s = dd > 1e-3 ? clamp(dot(p - c0, d) / dd, 0.0, 1.0) : 0.0;        // (how far along the shadow: its end is the softer)
-        float w = mix(0.7, 0.7 + 0.055 * z1, s);
+        // (the lit mouth of the lamp's shade is some 80 mm wide: the edge is as soft as that seen past what throws it, k - 1 of it)
+        float w = lampOn ? 0.7 + 40.0 * (mix(k0, k1, s) - 1.0) : mix(0.7, 0.7 + 0.055 * z1, s);
         float f = hull(p, c0, h0, c1, h1);
         return vec2(1.0 - smoothstep(-w, w, f), 1.0 - 0.3 * s);
       }
-      void main() {
-        bool lampOn = lampS.w > 0.5 && lamp.z > 40.0;
-        vec2 p = vL;
+      // the three boards' shadow in one light, the lamp's or the room's
+      float thrown(vec2 p, bool lampOn) {
         vec2 b = prism(p, vec2(len * 0.5, 0.0), vec2(len * 0.5, HALF), 0.0, TOP, lampOn);
         vec2 l = prism(p, vec2(EP - ET * 0.5, 0.0), vec2(ET * 0.5 + 1.2, EH + 1.2), TOP, EZ, lampOn);
         vec2 r = prism(p, vec2(len - EP + ET * 0.5, 0.0), vec2(ET * 0.5 + 1.2, EH + 1.2), TOP, EZ, lampOn);
-        float a = max(b.x * b.y, max(l.x * l.y, r.x * r.y));
+        return max(b.x * b.y, max(l.x * l.y, r.x * r.y));
+      }
+      void main() {
+        vec2 p = vL;
+        // (each light's own shadow, as deep as that light's part of all there is where it falls: the lamp's near black by night close to it)
+        float k = lamp.z > 40.0 ? lampShare(vW) : 0.0, a = thrown(p, false) * 0.78 * (1.0 - k);
+        if (k > 0.004) a = 1.0 - (1.0 - a) * (1.0 - thrown(p, true) * k);
         // (where it stands on the desk: darkest at the foot of the base, soft about it)
         vec2 q = abs(p - vec2(len * 0.5, 0.0)) - vec2(len * 0.5, HALF);
         float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-        // (the lamp's shadow is of the lamp alone: by day the window lights what is in it)
-        a = max(a * (lampOn ? mix(0.84, 0.4, clamp((envSky.g - 0.15) * 1.2, 0.0, 1.0)) : 0.78), 0.62 * (1.0 - smoothstep(-1.5, 4.5, sd)));
-        // (the desk ends, ROOM.desk: the shadow was drawn on over the panelling, flat; and far from the lamp the room's light fills it)
+        a = max(a, 0.62 * (1.0 - smoothstep(-1.5, 4.5, sd)));
+        // (the desk ends, ROOM.desk: the shadow was drawn on over the panelling, flat)
         if (roomOrg.w > 0.0) { vec2 m = (vW.xy - roomOrg.xy) * roomOrg.w; a *= (1.0 - smoothstep(477.0, 480.0, m.y)) * (1.0 - smoothstep(917.0, 920.0, abs(m.x))); }
-        if (lampOn) a *= 1.0 - 0.45 * smoothstep(60.0, 420.0, length(p - vec2(clamp(p.x, 0.0, len), clamp(p.y, -HALF, HALF))));
         if (a < 0.004) discard;
         gl_FragColor = vec4(0.0, 0.0, 0.0, a);
       }`,

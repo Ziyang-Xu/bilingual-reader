@@ -4,10 +4,10 @@
 // back, z up off the desk) as the thing is made. (The letter, pens, inkwell, compass, dividers and
 // teacup of the earlier desk were taken away: only useful things lie on it now.)
 import * as THREE from './vendor/three.module.js';
-import { makeFlame } from './flame.js?v=1798031389';
-import { pbrCanvas } from './pbr.js?v=1798031389';
-import { loadGLB } from './glb.js?v=1798031389';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798031389';
+import { makeFlame } from './flame.js?v=1798033121';
+import { pbrCanvas } from './pbr.js?v=1798033121';
+import { loadGLB } from './glb.js?v=1798033121';
+import { makePbrMat, loadPbrTex, lampShare } from './pbr_mat.js?v=1798033121';
 
 const V2 = (a) => a.map(([r, h]) => new THREE.Vector2(r, h));
 
@@ -100,11 +100,17 @@ export function deskProps(kit) {
     const geo = new THREE.PlaneGeometry(w, h).translate((x0 + x1) / 2, (y0 + y1) / 2, at + .2);
     const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
     const m = kit.own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
-      uniforms: { map: { value: T(out) }, lampS: kit.LU.lampS, envSky: kit.LU.envSky },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform sampler2D map; uniform vec4 lampS; uniform vec3 envSky; varying vec2 vUv;
-        void main() { vec2 l = texture2D(map, vUv).rg; float on = step(0.5, lampS.w); float d = (1.0 - mix(l.r, mix(l.g, mix(l.r, l.g, 0.5), clamp((envSky.g - 0.15) * 1.2, 0.0, 1.0)), on)) * mix(0.78, 0.84, on);   // (by day some of it the window's, some the lamp's)
- if (d < 0.004) discard; gl_FragColor = vec4(0.0, 0.0, 0.0, d); }`,
+      uniforms: { map: { value: T(out) }, ...kit.LU },
+      vertexShader: 'varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      // (each light's own shadow, as deep as that light's part of all there is where it falls)
+      fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying vec3 vW;
+        ${lampShare()}
+        void main() {
+          vec2 l = 1.0 - texture2D(map, vUv).rg; float k = lampShare(vW);
+          float d = 1.0 - (1.0 - l.g * k) * (1.0 - l.r * 0.78 * (1.0 - k));
+          if (d < 0.004) discard;
+          gl_FragColor = vec4(0.0, 0.0, 0.0, d);
+        }`,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
     mesh(g, geo, m, at ? 5 : -6).userData.isShadow = true;   // (cast onto a thing: drawn after it)
   }

@@ -3,8 +3,8 @@
 // Matches desklamp.js's authentic burnished metal contrast (0% chalky diffuse on metals, deep dark reflection
 // troughs beside crisp window/lamp specular glints) while sharing book.js's exact LU study lighting uniforms!
 import * as THREE from './vendor/three.module.js';
-import { letGo } from './letgo.js?v=1798031389';
-import { ROOM_GLSL } from './room.js?v=1798031389';
+import { letGo } from './letgo.js?v=1798033121';
+import { ROOM_GLSL } from './room.js?v=1798033121';
 
 const PBR_VS = `
 varying vec3 vN, vP;
@@ -261,6 +261,21 @@ export function loadPbrTex(url, { repeat = false, normal = false, straight = fal
     .catch((err) => console.warn('loadPbrTex failed:', url, err));
   return tex;
 }
+
+// How much of the light on the desk at wp (world) is the lamp's, 0..1: what stands in the lamp's way takes that part of it and leaves
+// the rest (the window's by day, the candles' and the chandelier's by night): the same sum the desk itself is lit by (book.js, the table)
+export const lampShare = () => `${window.Lamp.GLSL}
+${ROOM_GLSL}
+float lampShare(vec3 wp) {
+  if (lampS.w < 0.5) return 0.0;
+  vec3 up = vec3(0.0, 0.0, 1.0), lu = vec3(0.299, 0.587, 0.114);
+  float lamp = dot((1.0 - lampK.w) * lampTint * lampAt(vec3(wp.x, -wp.y, wp.z), up), lu);
+  vec3 rest = lampRoom() * (baked() ? irrRel(wp, up) : vec3(1.0));
+  if (baked()) rest += irrNight(wp, up) * 0.6;
+  if (sunDir.w > 0.004) rest += sunLight(wp, up) * 0.55;
+  if (candlePos.w > 0.004) rest += deskCandleLight(wp, up) * 0.75;
+  return lamp / max(lamp + dot(rest, lu), 1e-3);
+}`;
 
 export function makePbrMat(LU, tex, opts = {}) {
   if (!cachedFS) cachedFS = buildPbrFS();

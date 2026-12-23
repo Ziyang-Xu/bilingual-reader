@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- in the page
 async function pageExport() {
-  const sh = window.__bkDbg.shelf(), THREE = window.__bkDbg.THREE;
+  const sh = window.__bkDbg.shelf(), THREE = window.__bkDbg.THREE, NOMAP = 8;
   if (sh?.chamber?.furnish) { await sh.chamber.furnish(); await new Promise((r) => setTimeout(r, 2500)); }   // (what stands about the room, its pictures too)
   if (!sh) throw new Error('no shelf');
   const S = sh.S, o0 = sh.mm(0, 0, 0);
@@ -223,6 +223,8 @@ async function pageExport() {
   if (flames.length !== 2) flames = ROOM.sconces.map((x) => [x, ROOM.wall - 66, 773]);
   // (and the chandelier's bulbs, each a part of a wall candle's strength)
   flames = [...flames.map((f) => [...f, 1]), ...bulbsMm(ROOM, ROSE).map((f) => [...f, BULB])];
+  // (a thing with no picture is left out; many of them: their pictures were let go of, or have not come, and the room would be baked half empty)
+  if ((skipped.nomap || 0) > NOMAP) throw new Error(`${skipped.nomap} meshes have no picture to take a colour from`);
   const key = irrKey(sh, ROOM);
 
   // --- out
@@ -250,7 +252,7 @@ ws.onmessage = (m) => {
 await new Promise((r) => { ws.onopen = r; });
 await send('Runtime.enable'); await send('Page.enable');
 // (nothing the page does is written back)
-await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url; const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase(); if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } })); return f(input, init); }; })();` });
+await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { window.__keepPictures = true; const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url; const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase(); if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } })); return f(input, init); }; })();` });
 await send('Emulation.setDeviceMetricsOverride', { width: 1512, height: 900, deviceScaleFactor: 1, mobile: false });
 const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.slice(0, 600) || r.exceptionDetails.text); return r.result?.value; };
 await send('Page.navigate', { url: `${BASE}/data/books.json` }); await sleep(400);

@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798031389';
-import { effectiveSunDate } from './solar.js?v=1798031389';
-import { skyMode } from './daytime.js?v=1798031389';
-import { forever } from './letgo.js?v=1798031389';
+import { starMap, CELL, WIDE } from './stars.js?v=1798033121';
+import { effectiveSunDate } from './solar.js?v=1798033121';
+import { skyMode } from './daytime.js?v=1798033121';
+import { forever } from './letgo.js?v=1798033121';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -537,14 +537,14 @@ vec2 skyOn(vec2 u) {
 }
 vec3 duskLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet) {
   float el = place.y - uv.y;
-  vec3 grad = mix(vec3(1.02, 0.66, 0.43), vec3(0.76, 0.53, 0.57), smoothstep(0.02, 0.17, el));
-  grad = mix(grad, vec3(0.33, 0.37, 0.56), smoothstep(0.14, 0.45, el));
+  vec3 grad = mix(vec3(1.02, 0.69, 0.44), vec3(0.78, 0.63, 0.57), smoothstep(0.02, 0.17, el));
+  grad = mix(grad, vec3(0.31, 0.4, 0.54), smoothstep(0.12, 0.45, el));
   float cloud = smoothstep(-0.14, 0.02, c.r - c.b);
-  vec3 lit = mix(vec3(0.43, 0.31, 0.43), vec3(1.04, 0.72, 0.54), smoothstep(0.42, 0.9, L));
+  vec3 lit = mix(vec3(0.41, 0.36, 0.42), vec3(1.04, 0.76, 0.56), smoothstep(0.42, 0.9, L));
   vec3 sky = mix(grad * (0.72 + 0.4 * L), lit, cloud * 0.8);
-  vec3 land = c * vec3(0.7, 0.49, 0.41) + vec3(0.018, 0.01, 0.018);
+  vec3 land = c * vec3(0.68, 0.52, 0.43) + vec3(0.016, 0.012, 0.018);
   float far = 1.0 - smoothstep(0.0, 0.06, depth);
-  land = mix(land, vec3(0.37, 0.27, 0.35) * (0.62 + 0.9 * L), far * 0.42);
+  land = mix(land, vec3(0.36, 0.3, 0.34) * (0.62 + 0.9 * L), far * 0.42);
   land = mix(land, vec3(0.66, 0.47, 0.46) * (0.5 + 1.0 * L), wet * 0.6);
   return mix(land, sky, skyK);
 }
@@ -806,7 +806,12 @@ void main() {
     c = mix(c, leaves.rgb * cloudShade(vec2(treeAt.x + (to.x > 0.0 ? 1.0 : -1.0), 0.5 + treeAt.y * 0.4), 1.0, 0.1), tree);
   }
   vec3 info = textureLod(tDepth, beside > 0.5 ? other : vec2(uv.x, ground > 0.5 ? min(uv.y, 0.985) : uv.y), 0.0).rgb;
-  if (far >= 0.0) info = vec3(smoothstep(place.y, 1.0, uv.y) * 0.3, aside.r, 0.0);
+  if (far >= 0.0) {
+    // (as far off as the photograph has the town by its edge, going over into what it has on the whole: taken as endlessly far, the haze of
+    // dusk and night lay on the sides alone, and the picture's edge showed)
+    float edgeD = textureLod(tDepth, vec2(far < 0.5 ? 0.004 : 0.996, uv.y), 0.0).r, own = uv.y < place.y ? max(0.014, 0.078 + (uv.y - place.y)) : 0.2;
+    info = vec3(mix(min(edgeD, 0.3), own, smoothstep(0.0, 0.12, fract(far * 2.0))), aside.r, 0.0);
+  }
   info = mix(info, vec3(0.25, 0.0, 0.0), tree);
   float depth = info.r, skyK = info.g;
   float L = dot(c, vec3(0.299, 0.587, 0.114));
@@ -845,7 +850,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798031389'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798033121'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with

@@ -3,6 +3,7 @@
 // For a picture nobody draws from again, and a texture whose picture does not change. If the card is lost they cannot be laid on it
 // again: the page is loaded anew then (book.js, renderer()).
 export function letGo(t) {
+  if (window.__keepPictures) return t;                   // (tools/bake/export.mjs takes each thing's colour from its picture)
   t.onUpdate = () => {                                   // (three.js: the picture has just been laid on the card)
     t.onUpdate = null;
     const im = t.image, width = im?.width, height = im?.height;

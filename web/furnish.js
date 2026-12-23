@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798031389';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1798031389';
+import { loadGLB } from './glb.js?v=1798033121';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1798033121';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -25,7 +25,7 @@ const HALO_VS = 'attribute vec2 off; varying vec2 vO; void main() { vO = off; ve
 const HALO_FS = 'uniform float k; varying vec2 vO; void main() { float r = length(vO); float a = 0.34 * exp(-r * r * 26.0) + 0.10 * exp(-r * r * 7.0); gl_FragColor = vec4(vec3(1.0, 0.70, 0.36) * a * k * (1.0 - smoothstep(0.7, 1.0, r)), 0.0); }';
 
 // (a slender stand by the window, left of it, for the horse that stood on the sill before the window went down to the floor)
-const STAND = { at: (ROOM) => [-1215, ROOM.wall - 330, ROOM.floor], k: 1.02 };
+const STAND = { at: (ROOM) => [-1180, ROOM.wall - 330, ROOM.floor], k: 1.02 };
 const UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);       // (glTF's Y up -> the room's Z up)
 
 // kit: { LU, own, W: toW (mm -> world), ROOM, ROSE, shade(x0, y0, x1, y1): a soft shadow laid on the floor }

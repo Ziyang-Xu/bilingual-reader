@@ -494,7 +494,7 @@ def main():
     sides(raw, pic, dst)
     meta = {"credit": "Schönbrunn from the Gloriette. Photograph by Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de, via Wikimedia Commons, visitors taken out; "
                       "sky by Greg Zaal, Poly Haven, CC0. The ground below: orthophoto, basemap.at, CC BY 4.0." + view_sides.CREDIT,
-            "horizon": (OVER + EYE * K) / H, "center": .5, "span": SPAN, "lights": [], "shore": 0, "water": 0, "moon": [.64, .30], "lit": 1,
+            "horizon": (OVER + EYE * K) / H, "center": .5, "span": SPAN, "lights": [], "shore": 0, "water": 0, "moon": [.64, .395], "lit": 1,
             "foot": [.30, .971, .30, .024], "footAt": .986, "photo": "view.jpg", "ground": "ground.jpg", "plan": "plan.jpg", "form": "form.png", "planAt": PLAN, "high": HIGH, "sides": "sides.jpg", "sidesSky": "sides_sky.png", "round": ROUND, "depth": "depth.png", "aspect": W / H, "made": int(time.time())}
     # (the woods of build_view_woods.py, if they are there, stay: nothing here changes them)
     for old in (os.path.join(dst, "view.json"), os.path.join(fetch.ASSETS, "view", "view.json")):
