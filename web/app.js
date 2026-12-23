@@ -1135,7 +1135,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798053447';
+    el.src = 'pagecurl.js?v=1798056371';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1671,8 +1671,13 @@ function paneOf(b, d) {
 }
 // turn: the id of the turn this is the openUnit of (turnTo): only that one takes the turn's frozen rows and its direction; a layout asked for again
 // (a resize, the drawer, Z) while a turn waits is only that, and leaves the turn to its own
+let nextLayout = null;                                // (told when the pages are laid out again)
 async function openUnit(i, sid, keepScroll, turn = 0) {
   const token = ++S.token;
+  // (laid out again before this layout is done, the drawer opened or the window's size changed while the pages load: it takes the frames of this one
+  // out of the page, and a frame taken out never says it is loaded. Waited for, it held a turn for its watchdog's 5 s, no key taken, with the leaf long down)
+  nextLayout?.();
+  const again = new Promise((res) => { nextLayout = res; });
   const scroll = keepScroll ? scroller().scrollTop : 0;
   S.ui = i; $('page').value = i;
   S.hover = S.pinned = null; S.sel = [];
@@ -1747,10 +1752,10 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
     if (turning.length) for (const e of [origRow, transRow]) e?.querySelector(':scope > .edges')?.classList.add('wait');
   }
   S.built?.();
-  await Promise.all(origJobs);
+  await Promise.race([Promise.all(origJobs), again]);
   if (token !== S.token) return;
   if (transRow) {
-    await Promise.all(transSheets.map(([st, d, p, tf]) => renderLayout(st, d, p, token, tf)));
+    await Promise.race([Promise.all(transSheets.map(([st, d, p, tf]) => renderLayout(st, d, p, token, tf))), again]);
     if (token !== S.token) return;
     fitAll();
   } else if (!deck) {

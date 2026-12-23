@@ -96,6 +96,9 @@ try {
     'drawer-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => ev('openDrawer("toc"); 1'), after: () => ev('closeDrawer?.(); 1') },
     'contents-jump-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => ev('go(S.book.id, S.units[Math.min(S.units.length - 1, S.ui + 20)][0], null); 1') },
     'jump-then-other-book': { book: [BOOK, PAGE], go: () => ev('turnTo(Math.min(S.units.length - 1, S.ui + 15)); 1'), wait: 500, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), expect: OTHER },
+    // (a book of the second case, and of the third, asked for from the reader: brought from where it stands; book.js tells if it leaps)
+    ...Object.fromEntries((process.env.FAR || '1907-rudyard-kipling-kim-447355-print').split(',').map((id, i) => [`book-of-a-far-case${i || ''}`, { book: [BOOK, PAGE],
+      go: () => ev(`openBook(${JSON.stringify(id)}, 1); 1`), wait: 500, then: () => {}, expect: id }])),
     'deck-resize-mid-turn': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 150, then: () => size(1180, 760), after: () => size(W, H) },
     'deck-resize-mid-turn-40': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 40, then: () => size(1180, 760), after: () => size(W, H) },
     'deck-resize-mid-turn-300': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 300, then: () => size(1180, 760), after: () => size(W, H) },
@@ -169,6 +172,7 @@ try {
     await sleep(800);
     const why = [];
     if (took > LIMIT) why.push(`lifecycle took ${took === Infinity ? '> 40 s' : took + ' ms'} to idle`);
+    if (con.some((l) => /for too long, put down/.test(l))) why.push('the turn never ended of itself: its watchdog put it down');
     if (s.pend || s.turning) why.push(`left over: pend ${s.pend}, rows turning ${s.turning}`);
     const want = typeof c.expect === 'function' ? c.expect() : c.expect;
     if (want && s.id !== want) why.push(`book is ${s.id}, not ${want}`);

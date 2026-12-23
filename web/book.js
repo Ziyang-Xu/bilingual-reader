@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798053447';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798053447';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798053447';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798053447';
-import { viewReady } from './outdoor.js?v=1798053447';
-import { mountsReady } from './mounts.js?v=1798053447';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798053447';
-import { ROOM, MAP_ON } from './chamber.js?v=1798053447';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798053447';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798053447';
-import { outOf } from './cull.js?v=1798053447';
-import { letGo } from './letgo.js?v=1798053447';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798053447';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798053447';
+import { deskLamp } from './desklamp.js?v=1798056371';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798056371';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798056371';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798056371';
+import { viewReady } from './outdoor.js?v=1798056371';
+import { mountsReady } from './mounts.js?v=1798056371';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798056371';
+import { ROOM, MAP_ON } from './chamber.js?v=1798056371';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798056371';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798056371';
+import { outOf } from './cull.js?v=1798056371';
+import { letGo } from './letgo.js?v=1798056371';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798056371';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798056371';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798053447';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798053447';
-import { deskWatch } from './deskwatch.js?v=1798053447';
-import { makePost } from './post.js?v=1798053447';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798053447';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798056371';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798056371';
+import { deskWatch } from './deskwatch.js?v=1798056371';
+import { makePost } from './post.js?v=1798056371';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798056371';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1142,6 +1142,14 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
   bool bk = relative < 0.5 && camK < 0.999 && baked();
   float bkK = bk ? 1.0 - camK : 0.0;
   vec3 rel = bk ? irrRel(wp, n) : vec3(1.0);
+  // (and standing up on the desk, by the window or under the lamps of the cases, too: a bottle green board there came out mint beside its own dark spine.
+  // Not in the cases)
+  float byWin = bk && gild > 0.5 ? bkK * (1.0 - smoothstep(900.0, 1250.0, irrMm(wp).x)) : 0.0;
+  if (byWin > 0.0) {
+    float m = max(rel.r, max(rel.g, rel.b)), q = max(0.0, m - 1.1);
+    rel *= mix(1.0, (m - q + 0.25 * q / (1.0 + q)) / max(m, 0.01), byWin); hide = max(hide, smoothstep(1.1, 1.7, m) * byWin);
+    byWin *= 1.0 - smoothstep(0.3, 0.7, n.z);
+  }
   float s = lit(n);
   if (relative > 0.5) s /= max(0.05, lit(normalize(vN0)));
   s = clamp(s, lo, 1.15);
@@ -1178,7 +1186,7 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
   pale = max(pale, sheet);
   if (camK < 0.999) {
     vec3 day = (sunLight(wp, n) * sunK + (bk ? vec3(0.0) : skyLight(wp, n) * 2.6)) * (1.0 - 0.85 * hide);
-    vec3 night = bk ? irrNight(wp, n) : sconceLight(wp, n) * (1.0 - 0.6 * hide) + shelfLight(wp, n);
+    vec3 night = bk ? irrNight(wp, n) * (1.0 - 0.5 * byWin) : sconceLight(wp, n) * (1.0 - 0.6 * hide) + shelfLight(wp, n);
     vec3 directAdd = (day + deskCandleLight(wp, n) * (1.0 - 0.6 * hide) + night) * (1.0 - camK);
     c.rgb += tx.rgb * directAdd * shade_ * (relative > 0.5 ? 0.1 : mix(1.0, 0.1, pale));   // (relative: the book's own faces)
   }
@@ -4582,9 +4590,9 @@ async function close(next, plan, stale) {
     if (shelves) { attachShelf(); present(bookId); }
     // (the bookmark taken up while the camera still rises, the book let fall shut as it goes in)
     stg(run, 'c-rise');
-    await tween(1800, (t) => {
-      const ms = t * 1800, e = inout(clamp01(ms / 900)); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, ms / 900);
-      if (ms >= 450) { if (run.stage === 'c-rise') stg(run, 'c-mark'); markMove(sc, 1 - clamp01((ms - 450) / 1350)); }
+    await tween(1500, (t) => {
+      const ms = t * 1500, e = inout(clamp01(ms / 900)); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, ms / 900);
+      if (ms >= 300) { if (run.stage === 'c-rise') stg(run, 'c-mark'); markMove(sc, 1 - clamp01((ms - 300) / 1200)); }
     }, run);
   } else {
     // down from the study to the book lying open on the desk
@@ -4679,7 +4687,7 @@ async function putDown(sc, plan, run, up, by = null) {
   if (back) shelf.setDesk(plan.after, { animate: true, fall: true, keep: plan.fromPile ? plan.next : null });
   if (up) {
     stg(run, 'p-up');
-    await tween(back ? 1850 : 1800, (t) => { cam.u = inout(clamp01(t / .95)); cam.p = 1 - smooth(0, .48, t); }, run);
+    await tween(back ? 1700 : 1550, (t) => { cam.u = inout(clamp01(t / .95)); cam.p = 1 - smooth(0, .48, t); }, run);
     cam.u = 1;
   } else if (plan.fromPile && !back) {
     return;                                            // (the camera stays with them: the next from among them)
@@ -4997,7 +5005,7 @@ const readied = (pics, g, p, run) => pics.then(async (got) => ({ got, sc: cur ==
 // over to the reader
 async function laid(sc, run, L) {
   setPlace(sc);
-  await wait(120, run);
+  await wait(60, run);
   stg(run, 'cover');
   await tween(1400, (t) => setPhi(sc, Math.PI * (1 - fall(t, 1400)), L), run);
   setPhi(sc, 0, L);
@@ -5007,7 +5015,7 @@ async function laid(sc, run, L) {
   // (the leaves by the gutter as they lie, the stacks' slopes there from
   // its opening: nothing pressed, nothing straightened; the reader shows them so too)
   stg(run, 'mark');
-  const MS = 2000, MARK = 1450, DOWN = 1100;
+  const MS = 1700, MARK = 1300, DOWN = 1100;
   await tween(MS, (t) => {
     const ms = t * MS; markMove(sc, clamp01(ms / MARK));
     if (ms >= MS - DOWN) {
@@ -5173,7 +5181,7 @@ function detachShelf() {
 
 // A shut book's model (build) against a book on the case (shelf.js): where in the world it is, its
 // middle, turned and sized as the case's book it stands for (drawn out of its place by out mm)
-function slotPose(sc, it, out = 0, base = it.base) {
+function slotPose(sc, it, out, base) {
   const cs = sc.cs, bulge = .17 * (sc.right.Tz + sc.left.Tz + 2 * sc.B), k = it.m.H / (cs.YS - cs.Y0);
   // (the model's x from the spine, y up toward its head, z up off the desk -> the case's book's
   // thickness, depth into the shelf, height)
@@ -5192,7 +5200,9 @@ function setPose(sc, mid, c, q, s) {
 // clear of the lamp, carried across, and slid into its place straight from in front of it (u 0: on
 // the desk, 1: in its place), turned upright and its light the case's on the way
 function flight(sc, it) {
-  const slot = slotPose(sc, it), drawn = slotPose(sc, it, it.m.D + 16);
+  // (where it stands in its own case: taken as if it were in the first, a book of the second or the third leapt a case or two along the wall
+  // as it was drawn out, and flew down from there)
+  const at = shelf.inRoom(it), slot = slotPose(sc, it, 0, at), drawn = slotPose(sc, it, it.m.D + 16, at);
   setPlace(sc);
   const c0 = slot.mid.clone().applyMatrix4(new THREE.Matrix4().compose(sc.root.position, sc.root.quaternion, sc.root.scale));
   const H = sc.H, path = new THREE.CurvePath();
@@ -5202,7 +5212,7 @@ function flight(sc, it) {
   const lens = path.getCurveLengths(), join = lens[0] / lens[1];
   const q0 = new THREE.Quaternion(), L0 = light(), L1 = shelf.light();
   return {
-    join,
+    join, mid: slot.mid,
     at(u) {
       const w = smooth(.08, .9, Math.min(1, u / join));
       setPose(sc, slot.mid, path.getPointAt(clamp01(u)), q0.clone().slerp(slot.q, w), 1 + (slot.s - 1) * w);
@@ -5281,6 +5291,9 @@ async function openFromShelf() {
   markMove(sc, 0);
   const way = flight(sc, it);
   way.at(way.join);
+  // (this model where the shelf's own is, drawn out: the one shown for the other)
+  const off = shelf.poseOf(it, shelf.worldOf(it)).c.distanceTo(sc.root.localToWorld(way.mid.clone()));
+  if (off > .1 * sc.H) console.error(`the book taken from its case leapt ${Math.round(off)} px`);
   shelf.hide(S.book.id);                              // (the same book, now this one)
   EYE.x = g.X; EYE.y = innerHeight * .6;
   cam.zoom = ZOOM; cam.k = 0; cam.u = 1; cam.p = 0;
@@ -6528,7 +6541,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798053447')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798056371')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
