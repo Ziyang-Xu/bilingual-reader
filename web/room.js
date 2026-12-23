@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1797981299';
+import { IRR_GLSL } from './irradiance.js?v=1797987108';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}
@@ -17,6 +17,7 @@ uniform vec3 camPos; uniform float camOrtho, roomOff;
 uniform vec3 studyTint, envSky;
 uniform vec4 roomOrg, sunDir, winRect, candlePos, studyNight;
 uniform vec3 sunCol; uniform float winY, irrEye, irrUp;
+uniform vec4 irrMix;   // (the room's even light: how much, how far drawn together; the window's; how much by the lamps)
 vec3 studyEnv(vec3 r, float rough) {
   vec3 c = mix(vec3(0.05, 0.03, 0.026), vec3(0.22, 0.18, 0.14), smoothstep(-0.45, 0.85, r.z));
   c = mix(c, vec3(0.06, 0.08, 0.075), smoothstep(0.45, 0.95, r.y) * (1.0 - abs(r.z)));
@@ -55,12 +56,45 @@ vec3 irrMm(vec3 wp) { return (wp - roomOrg.xyz) * roomOrg.w; }
 // (the window's reveal lies beyond the traced grid, whose last probes are the ones beside the candles: it saw them
 // through the wall. What it has of them comes back off the room)
 float niche(vec3 mm) { return 1.0 - 0.8 * smoothstep(winY + 2.0, winY + 60.0, mm.y); }
+// the light on one of the room's great flats, traced for itself (irradiance.js: pane, candles, lamps, fill), a negative x
+// where the point is on none of them. Only in the shaders of the room's own surfaces (FLATS)
+#ifdef FLATS
+uniform sampler2D irrFlat; uniform vec4 irrFl[7]; uniform float irrFlOn;
+vec4 flatAt(vec4 r, vec2 mm) { return texture(irrFlat, r.xy + mm * r.zw); }
+vec4 flatLight(vec3 mm, vec3 n) {
+  if (irrFlOn > 0.5) {
+    if (mm.y > winY + 1.0) { if (mm.z > winRect.z - 12.0 && mm.z < winRect.z + 9.0 && n.z > 0.5) return flatAt(irrFl[6], mm.xy); return vec4(-1.0); }
+    if (mm.z < -741.0 && n.z > 0.5) return flatAt(irrFl[4], mm.xy);
+    if (mm.z > 1917.0 && n.z < -0.7) return flatAt(irrFl[5], mm.xy);
+    if (mm.y > winY - 45.0 && mm.z < 96.0 && n.y < 0.2 && n.z < 0.95) return flatAt(irrFl[2], mm.xz);
+    if (mm.x < -1376.0 && mm.z < 96.0 && n.x > -0.2 && n.z < 0.95) return flatAt(irrFl[3], mm.yz);
+    if (mm.y > winY - 1.4 && n.y < -0.7) return flatAt(irrFl[0], mm.xz);
+    if (mm.x < -1418.6 && n.x > 0.7) return flatAt(irrFl[1], mm.yz);
+  }
+  return vec4(-1.0);
+}
+#endif
+// (the window board has fifty times what the desk has: the eye, or a film, bends that over, and does not burn it white)
+vec3 shoulder(vec3 c) { return c / (1.0 + 0.32 * max(c.r, max(c.g, c.b))); }
 vec3 irrRel(vec3 wp, vec3 n) {
   vec3 mm = irrMm(wp), nn = normalize(n), uvw = irrAt(mm, nn);
   float f = irrEval(texture(irrT5, uvw), nn);
-  vec3 c = vec3(1.1, 1.05, 0.98) * pow(max(f, 0.05), 0.48);   // (never none: a probe shut in behind the clock left a black smear on the plaster)
+#ifdef FLATS
+  // (the even part drawn together as ever, but the shadows in it whole: what the flat has of what the air before it has)
+  vec4 fl = flatLight(mm, nn);
+  if (fl.x >= 0.0) {
+    vec3 sky = irrSky(mm, nn);
+    float a = clamp(fl.w / max(f, 0.05), 0.0, 1.25);
+    if (mm.z > 1917.0) a = 0.55 + a;                         // (the even light comes off the ceiling itself: what it has of its own)
+    vec3 c = vec3(1.1, 1.05, 0.98) * (irrMix.x * pow(max(f, 0.05), irrMix.y) * mix(a, 1.0, 0.12));
+    c *= mix(vec3(0.62, 0.52, 0.43), vec3(1.0), niche(mm));
+    c += shoulder(envSky / max(studyTint, vec3(0.1)) * irrMix.z * fl.x * mix(vec3(1.0), sky / max(dot(sky, vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.8 * niche(mm)) * (1.0 - 0.8 * min(1.0, studyNight.x) * smoothstep(winY - 60.0, winY + 20.0, mm.y)));
+    return c * (1.0 + irrEye);
+  }
+#endif
+  vec3 c = irrMix.x * vec3(1.1, 1.05, 0.98) * pow(max(f, 0.05), irrMix.y);   // (never none: a probe shut in behind the clock left a black smear on the plaster)
   c *= mix(vec3(0.42, 0.33, 0.25), vec3(1.0), niche(mm));   // (and of the room's own light, only what the walnut opposite throws back)
-  if (envSky.r + envSky.g + envSky.b > 0.004) c += envSky / max(studyTint, vec3(0.1)) * 7.0 * irrSky(mm, nn) * (1.0 - 0.8 * min(1.0, studyNight.x) * smoothstep(winY - 60.0, winY + 20.0, mm.y));   // (a night sky hardly tints the reveal beside candles)
+  if (envSky.r + envSky.g + envSky.b > 0.004) c += shoulder(envSky / max(studyTint, vec3(0.1)) * irrMix.z * irrSky(mm, nn) * (1.0 - 0.8 * min(1.0, studyNight.x) * smoothstep(winY - 60.0, winY + 20.0, mm.y)));   // (a night sky hardly tints the reveal beside candles)
   return c * (1.0 + irrEye);                               // (standing at the cases, the eye taken to their dimness)
 }
 // the lamp's own pool over the desk, seen from the study: its light is held to 1 over the reader's page, so the
@@ -73,12 +107,16 @@ vec3 irrNight(vec3 wp, vec3 n) {
   vec3 c = vec3(0.0);
   if (studyNight.x < 0.004 && studyNight.y < 0.004) return c;
   vec3 nn = normalize(n), uvw = irrAt(irrMm(wp), nn);
+  vec2 on = vec2(-1.0);
+#ifdef FLATS
+  on = flatLight(irrMm(wp), nn).yz;
+#endif
   if (studyNight.x > 0.004) {                              // (by the flame itself the eye is not burnt: drawn together there)
-    float q = pow(irrEval(texture(irrT3, uvw), nn), 0.75);
+    float q = pow(on.x >= 0.0 ? on.x : irrEval(texture(irrT3, uvw), nn), 0.75);
     c += mix(vec3(1.3, 0.98, 0.68), vec3(1.2, 0.95, 0.72), q / (1.0 + q)) * (studyNight.x * 1.05 * q / (1.0 + 0.55 * q));
   }
-  if (studyNight.y > 0.004) c += vec3(1.0, 0.84, 0.62) * (studyNight.y * 1.9 * pow(irrEval(texture(irrT4, uvw), nn), 0.8));
-  return c * niche(irrMm(wp));
+  if (studyNight.y > 0.004) c += vec3(1.0, 0.84, 0.62) * (studyNight.y * 1.9 * pow(on.y >= 0.0 ? on.y : irrEval(texture(irrT4, uvw), nn), 0.8));
+  return c * (on.x >= 0.0 ? 1.0 : niche(irrMm(wp)));
 }
 // The sky through the window, as a surface takes light from a bright pane: strongest on what faces it
 // near by (the sill, the reveal, the desk), less on the side walls, none on the wall it is set in. Its

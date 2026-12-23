@@ -16,20 +16,20 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797981299';
-import { pbrCanvas, pbrTextures } from './pbr.js?v=1797981299';
-import { roseFace } from './mounts.js?v=1797981299';
-import { furnish } from './furnish.js?v=1797981299';
-import { GRILLE, grilleMaterial, grilleTexture } from './ironwork.js?v=1797981299';
-import { makeOutdoor, crown } from './outdoor.js?v=1797981299';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797981299';
-import { along, windowLight } from './daytime.js?v=1797981299';
-import { loadGLB } from './glb.js?v=1797981299';
-import { makeCrest } from './crest.js?v=1797981299';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797981299';
-import { makeFlame, flicker } from './flame.js?v=1797981299';
+import { ROOM_GLSL } from './room.js?v=1797987108';
+import { pbrCanvas, pbrTextures } from './pbr.js?v=1797987108';
+import { roseFace } from './mounts.js?v=1797987108';
+import { furnish } from './furnish.js?v=1797987108';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1797987108';
+import { makeOutdoor, crown } from './outdoor.js?v=1797987108';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797987108';
+import { along, windowLight } from './daytime.js?v=1797987108';
+import { loadGLB } from './glb.js?v=1797987108';
+import { makeCrest } from './crest.js?v=1797987108';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797987108';
+import { makeFlame, flicker } from './flame.js?v=1797987108';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797981299';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797987108';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -108,6 +108,8 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FS = (lampGLSL) => `
+#define FLATS
+uniform float painted;
 uniform sampler2D map; uniform float opacity, amb, velvet, gloss, rough, unit, expo, glowing, winK, cut, lacquer;
 uniform vec3 tint, winAt, winLight, fireAt, fireLight;
 varying vec2 vUv; varying vec3 vN, vP, vF;
@@ -115,7 +117,7 @@ ${lampGLSL}
 ${ROOM_GLSL}
 void main() {
   vec4 c = texture2D(map, vUv);
-  if (c.a < cut) discard;
+  if (c.a < cut || (painted > 0.5 && irrFlOn > 0.5 && baked())) discard;   // (a painted shadow, where the traced one is there)
   vec3 own = c.rgb;
   vec3 n = normalize(gl_FrontFacing ? vN : -vN);
   vec3 key = normalize(vec3(-0.35, -0.75, 0.56));
@@ -131,7 +133,7 @@ void main() {
     light = max(lampLight(q, vec3(n.x, -n.y, n.z), 1.0) + lampRoom() * (rel - 1.0), vec3(0.0));
   }
   // (what stands out of joinery: lighter where it turns to the light, darker where it turns away)
-  if (lacquer > 0.5 && dot(vF, vF) > 0.0) light *= clamp(1.0 + 0.62 * dot(n - normalize(vF), key), 0.5, 1.4);
+  if (lacquer > 0.5 && dot(vF, vF) > 0.0) light *= clamp(1.0 + (bk && irrFlOn > 0.5 ? 0.3 : 0.62) * dot(n - normalize(vF), key), 0.5, 1.4);
   // (the window's own light by day replaces some of the even fill; winK: how much of it falls here)
   if (bk) light += irrNight(vP, n) + lampFill(vP, n);
   else {
@@ -338,7 +340,7 @@ export function makeChamber(kit) {
     const opaque = o.depthWrite !== false && o.cut == null && !o.transparent;
     return own(new THREE.ShaderMaterial({
       uniforms: { ...LU, ...shared, map: { value: tex }, opacity: { value: 1 }, amb: { value: o.amb ?? .4 }, velvet: { value: o.velvet ? 1 : 0 },
-        gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .45 }, lacquer: { value: o.lacquer || 0 }, glowing: { value: o.glowing || 0 }, winK: { value: o.winK ?? 1 }, cut: { value: o.cut ?? .004 }, tint: { value: new THREE.Vector3(...(o.tint || [1, 1, 1])) } },
+        gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .45 }, lacquer: { value: o.lacquer || 0 }, glowing: { value: o.glowing || 0 }, painted: { value: o.painted ? 1 : 0 }, winK: { value: o.winK ?? 1 }, cut: { value: o.cut ?? .004 }, tint: { value: new THREE.Vector3(...(o.tint || [1, 1, 1])) } },
       vertexShader: VS, fragmentShader: FS(lamp),
       side: o.side ?? THREE.DoubleSide, transparent: !opaque, depthWrite: o.depthWrite ?? true,
       ...(opaque ? { blending: THREE.NoBlending } : {
@@ -677,6 +679,7 @@ export function makeChamber(kit) {
       const m = own(grilleMaterial(tex, l > 0)), Q = Quads(); railM.push(m);
       for (let i = 0; i < N; i++) { const a = x0 + i * W, b = a + W, y = Y + l * 2.4; Q.add([[a, y, Z + H], [b, y, Z + H], [b, y, Z], [a, y, Z]], [[0, 1], [1, 1], [1, 0], [0, 0]]); }
       add(Q.geo(), m, -11.2 + (5 - l) * .01);
+      if (!l) add(Q.geo(), own(grilleDepth(tex)), -11.1);
     }
   }
 
@@ -778,7 +781,7 @@ export function makeChamber(kit) {
     const L = new THREE.Vector3(...(facing === 'east' ? [.55, .45, .7] : [-.35 * side, -.75, .56])).normalize();
     const lit = (tex, o) => { const m = mat(tex, { opaque: true, ...o }); m.uniforms.L.value.copy(L); return m; };
     // (its shadow, cast down and away from that light)
-    add(quad([[-w * .62 + 14 * side, -1, h * .62 - 20], [w * .62 + 14 * side, -1, h * .62 - 20], [w * .62 + 14 * side, -1, -h * .62 - 20], [-w * .62 + 14 * side, -1, -h * .62 - 20]]), surf(shadowTex, { depthWrite: false }), -9, M);
+    add(quad([[-w * .62 + 14 * side, -1, h * .62 - 20], [w * .62 + 14 * side, -1, h * .62 - 20], [w * .62 + 14 * side, -1, -h * .62 - 20], [-w * .62 + 14 * side, -1, -h * .62 - 20]]), surf(shadowTex, { depthWrite: false, painted: 1 }), -9, M);
     const rect = [[-w / 2, -h / 2], [-w / 2, h / 2], [w / 2, h / 2], [w / 2, -h / 2]];
     const wallAt = (x, z, o, hh, m) => [x + o * s * m[0], -2 - hh * s, z + o * s * m[1]];
     const got = () => document.dispatchEvent(new Event('parrotchange'));
@@ -798,7 +801,7 @@ export function makeChamber(kit) {
     const cr = makeCrest(rng(41));
     const M = toW.clone().multiply(new THREE.Matrix4().makeTranslation(at[0], at[1], at[2] + fh / 2));
     const [x0, x1] = cr.x, [z0, z1] = cr.z, off = at[0] < 0 ? -12 : 12;
-    add(quad([[x0 + off, -1, z1 - 15], [x1 + off, -1, z1 - 15], [x1 + off, -1, z0 - 15], [x0 + off, -1, z0 - 15]]), surf(once('crestShadow', () => T(cr.shadow)), { depthWrite: false }), -8, M);
+    add(quad([[x0 + off, -1, z1 - 15], [x1 + off, -1, z1 - 15], [x1 + off, -1, z0 - 15], [x0 + off, -1, z0 - 15]]), surf(once('crestShadow', () => T(cr.shadow)), { depthWrite: false, painted: 1 }), -8, M);
     const m = mat(once('crestGilt', () => { const t = T(cr.map); t.anisotropy = 8; return t; }), { k: .56, lo: .34, gloss: .72, rough: .36, metal: .86 });
     m.uniforms.L.value.set(-.35, -.75, .56).normalize();
     add(cr.geo.translate(0, -27, 0), m, -6, M);
@@ -1101,7 +1104,7 @@ export function makeChamber(kit) {
   // ---------------------------------------------------------------- what stands about the room (furnish.js)
   const floorShade = once('floorShade', () => { const [c, x] = canvas(64, 64, 1), g = x.createRadialGradient(32, 32, 4, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.72)'); g.addColorStop(.55, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return T(c); });
   const things = furnish({ LU, own, toW, ROOM, ROSE,
-    shade: (xa, ya, xb, yb, z = Zf + 8) => add(quad([[xa, yb, z], [xb, yb, z], [xb, ya, z], [xa, ya, z]]), surf(floorShade, { depthWrite: false }), -16) });
+    shade: (xa, ya, xb, yb, z = Zf + 8) => add(quad([[xa, yb, z], [xb, yb, z], [xb, ya, z], [xa, ya, z]]), surf(floorShade, { depthWrite: false, painted: 1 }), -16) });
   grp.add(things.grp);
   things.sill();
   // ---------------------------------------------------------------- what moves with the hours

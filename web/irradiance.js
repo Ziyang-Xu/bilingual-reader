@@ -36,9 +36,16 @@ export const irrUniforms = {
   irrOrg: { value: new THREE.Vector4(0, 0, 0, 0) },     // (the grid's low corner, mm)
   irrInv: { value: new THREE.Vector3(1, 1, 1) },        // (1 / the grid's size, mm, each way)
   irrOn: { value: 0 },
+  // (the flats: what falls on the walls, wainscot, floor, ceiling and window board, a texel each few mm (bake.cpp, traceFlats);
+  // irrFl: where each is in the picture, u v = xy + mm along it * zw)
+  irrFlat: { value: (() => { const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); t.needsUpdate = true; return t; })() },
+  irrFl: { value: Array.from({ length: 7 }, () => new THREE.Vector4()) },
+  irrFlOn: { value: 0 },
+  irrMix: { value: new THREE.Vector4(.92, .53, 17, 1) },
   irrUp: { value: 0 },                                  // (how far up from the page to the study: the lamp's pool, room.js)
   irrEye: { value: 0 },                                 // (room.js: how far the eye has taken to the dimness of the cases)
 };
+const FLATS = ['front', 'left', 'frontDado', 'leftDado', 'floor', 'ceil', 'sill'];
 export const irrInfo = { key: null, size: null, cell: null, lights: null };
 
 export const IRR_GLSL = `
@@ -66,10 +73,10 @@ vec3 irrSky(vec3 mm, vec3 n) {
 `;
 
 // a short hash of the room as it was baked: ROOM, the number of cases, each one's place (mm) and size,
-// the shelves' heights (what is on them does not count: the books are blocks of their mean)
+// how many shelves (not their heights to the mm, which a new book may shift a little, nor what is on them)
 export function irrKey(shelf, ROOM) {
   const o = shelf.mm(0, 0, 0), S = shelf.S, r = (x) => Math.round(x * 2) / 2;
-  const caseG = shelf.grp.children[0], parts = [JSON.stringify(ROOM), shelf.bays, shelf.layout?.widths?.map(r), shelf.layout?.heights?.map(r), shelf.layout?.bays];
+  const caseG = shelf.grp.children[0], parts = [JSON.stringify(ROOM), shelf.bays, shelf.layout?.widths?.map(r), shelf.layout?.shelves, shelf.layout?.bays];
   for (let k = 0; k < shelf.bays; k++) {
     const bay = caseG.children[k], at = bay.children[0]?.children[0]?.matrix.elements ?? [], off = bay.matrix.elements;
     parts.push([(at[12] - o.x) / S + off[12] / S, (at[13] - o.y) / S + off[13] / S, (at[14] - o.z) / S + off[14] / S].map(r));
@@ -102,6 +109,17 @@ export function loadIrradiance(key, base = 'assets/bake/') {
         t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter;
         t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
         const u = irrUniforms['irrT' + i], old = u.value; u.value = t; old?.dispose?.();
+      }
+      irrUniforms.irrFlOn.value = 0;
+      if (j.flat) {
+        const fr = await fetch(base + 'flat.bin', { cache: 'no-cache' }), fb = fr.ok ? await fr.arrayBuffer() : null;
+        if (fb?.byteLength === j.flat.w * j.flat.h * 8) {
+          const t = new THREE.DataTexture(new Uint16Array(fb), j.flat.w, j.flat.h, THREE.RGBAFormat, THREE.HalfFloatType);
+          t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+          irrUniforms.irrFlat.value.dispose(); irrUniforms.irrFlat.value = t;
+          FLATS.forEach((k, i) => irrUniforms.irrFl.value[i].set(...j.flat.at[k]));
+          irrUniforms.irrFlOn.value = 1;
+        }
       }
       irrUniforms.irrOrg.value.set(j.org[0], j.org[1], j.org[2], 0);
       irrUniforms.irrInv.value.set(1 / (nx * j.cell[0]), 1 / (ny * j.cell[1]), 1 / (nz * j.cell[2]));

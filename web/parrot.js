@@ -4,9 +4,9 @@
 // add feathers and claws, which this module also shades when a model has them. Study PBR shader
 // (web/pbr_mat.js), bark from Poly Haven (CC0), a walnut plinth, brass.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797981299';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797981299';
-import { pbrTextures } from './pbr.js?v=1797981299';
+import { loadGLB } from './glb.js?v=1797987108';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797987108';
+import { pbrTextures } from './pbr.js?v=1797987108';
 
 // the cinnamon form's tints over its photographed colours
 const TINT = { body: [0.91, 0.89, 0.86], plume: [0.92, 0.90, 0.87], head: [0.85, 0.79, 0.70], tail: [0.56, 0.42, 0.40] };
@@ -79,9 +79,9 @@ export function makeParrot(kit) {
     });
   });
   // Reconstructed Hunyuan3D-2.1 real 1K photorealistic plumage + bark + glossy eye/beak PBR maps!
-  const conureDiffTex = loadPbrTex('assets/models/textures/conure_real_diff.jpg?v=1797981299', { onLoad: notify });
-  const conureNorTex = loadPbrTex('assets/models/textures/conure_real_nor.jpg?v=1797981299', { normal: true, onLoad: notify });
-  const conureArmTex = loadPbrTex('assets/models/textures/conure_real_arm.jpg?v=1797981299', { onLoad: notify });
+  const conureDiffTex = loadPbrTex('assets/models/textures/conure_real_diff.jpg?v=1797987108', { onLoad: notify });
+  const conureNorTex = loadPbrTex('assets/models/textures/conure_real_nor.jpg?v=1797987108', { normal: true, onLoad: notify });
+  const conureArmTex = loadPbrTex('assets/models/textures/conure_real_arm.jpg?v=1797987108', { onLoad: notify });
 
   const conureRealMat = makePbrMat(LU, conureDiffTex, {
     norMap: conureNorTex, norGL: true, armMap: conureArmTex,
@@ -97,7 +97,7 @@ export function makeParrot(kit) {
     x.fillStyle = '#fff'; x.fillRect(0, 0, 4, 4);
     return T(c);
   });
-  const atlas = () => tex('conure_feather.png?v=1797981299', { straight: true });
+  const atlas = () => tex('conure_feather.png?v=1797987108', { straight: true });
   const PLUMES = {
     head: { margin: [0.66, 0.58, 0.45], marginK: 0.10, bar: 0.07, silk: 0.07, sheen: 0.14 },
     breast: { margin: [0.86, 0.78, 0.62], marginK: 0.36, bar: 0.20, silk: 0.13 },
@@ -108,9 +108,9 @@ export function makeParrot(kit) {
   };
   const plumeMat = (group) => once(`conurePlume_${group}`, () => {
     const k = PLUMES[group] || PLUMES.body;
-    return makePbrMat(LU, tex('conure_plume_col.jpg?v=1797981299'), { vcol: true, plume: { atlas: atlas(), ...k }, rough: 0.55, sheen: k.sheen ?? 0.26 });
+    return makePbrMat(LU, tex('conure_plume_col.jpg?v=1797987108'), { vcol: true, plume: { atlas: atlas(), ...k }, rough: 0.55, sheen: k.sheen ?? 0.26 });
   });
-  const rectrixMat = () => once('conureRectrix', () => makePbrMat(LU, tex('conure_tail.jpg?v=1797981299'), { vcol: true, plume: { atlas: atlas(), silk: 0.16, under: 0.52 }, rough: 0.55, sheen: 0.06 }));
+  const rectrixMat = () => once('conureRectrix', () => makePbrMat(LU, tex('conure_tail.jpg?v=1797987108'), { vcol: true, plume: { atlas: atlas(), silk: 0.16, under: 0.52 }, rough: 0.55, sheen: 0.06 }));
   const clawMat = () => once('conureClaw', () => makePbrMat(LU, plain(), { vcol: true, rough: 0.2 }));
   const toned = (m, part) => { m.uniforms.tint.value.set(...TINT[part]); return m; };
   const pickMat = (name) => {

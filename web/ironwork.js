@@ -21,6 +21,12 @@ export function grilleMaterial(tex, back) {
       }`,
   });
 }
+// where it stands, for what goes by depth: moved as the eye moves by its own place, not by that of the city behind it (post.js), it is not smeared
+export const grilleDepth = (tex) => new THREE.ShaderMaterial({
+  uniforms: { map: { value: tex } }, colorWrite: false, transparent: true, depthWrite: true, side: THREE.DoubleSide,   // (among what is seen through: after the city)
+  vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D map; varying vec2 vU; void main() { if (texture2D(map, vU).a < 0.35) discard; gl_FragColor = vec4(1.0); }',
+});
 export function grilleTexture(done) {
   const t = new THREE.TextureLoader().load('assets/iron/balcony.png', done, undefined, () => {});
   t.premultiplyAlpha = true; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;

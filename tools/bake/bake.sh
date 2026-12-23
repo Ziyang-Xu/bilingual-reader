@@ -37,6 +37,7 @@ fi
 
 "$bin" "$out" "$tmp" "$@"
 # (each file whole or not at all: a page open meanwhile never reads half of one)
+mv "$tmp/flat.bin" "$out/flat.bin"
 mv "$tmp/room.bin" "$out/room.bin"
 mv "$tmp/room.json" "$out/room.json"
-ls -l "$out/room.bin" "$out/room.json"
+ls -l "$out/room.bin" "$out/flat.bin" "$out/room.json"

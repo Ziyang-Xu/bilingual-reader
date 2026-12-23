@@ -7,8 +7,9 @@
 //
 // Coordinates: mm, the case's middle at the origin, z up out of the dial, +y to 12 o'clock; it rests on z = REST.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797981299';
-import { makePbrMat } from './pbr_mat.js?v=1797981299';
+import { loadGLB } from './glb.js?v=1797987108';
+import { makePbrMat } from './pbr_mat.js?v=1797987108';
+import { watchShadows } from './watchshadow.js?v=1797987108';
 
 const K = 19.25 / 31.5;                          // (build_watch.py: the head drawn big, then brought to a wrist's size)
 const G = 1.22;                                  // (and from that to the pocket's: 47 mm across)
@@ -304,6 +305,8 @@ function handGeo(len, at, w, stem, boss, thick, tail = 0) {
   if (tail) { s.absarc(0, 0, boss, Math.PI / 2 + a, Math.PI * 1.5 - a, false); s.lineTo(-stem, -tail); s.lineTo(stem, -tail); s.absarc(0, 0, boss, -Math.PI / 2 + a, Math.PI / 2 - a, false); }
   else s.absarc(0, 0, boss, Math.PI / 2 + a, Math.PI * 2.5 - a, false);
   const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelThickness: .05, bevelSize: .05, bevelOffset: -.05, bevelSegments: 2, curveSegments: 14 });
+  // (the outline it casts its shadow by, watchshadow.js: the shape's own, no point twice)
+  g.userData.outline = s.getPoints(6).filter((p, i, a) => p.distanceTo(a[(i || a.length) - 1]) > 1e-4);
   return g;
 }
 const bandGeo = () => about([[23.45, -3], [23.6, -1.5], [23.62, 0], [23.6, 1.5], [23.45, 3]]);
@@ -425,7 +428,8 @@ export function makeWatch(kit) {
   core.scale.setScalar(G);
   head.add(core); g.add(head);
   const M = materials(kit);
-  let hour = null, minute = null, second = null, balance = null, shadow = null, chain = null;
+  let hour = null, minute = null, second = null, balance = null, shadow = null, chain = null, inner = null;
+  const meshes = {};
   const ready = loadGLB('assets/models/lange1815.glb?v=4').then(({ parts }) => {
     for (const { name, geo } of parts) {
       if (WRIST.test(name)) continue;
@@ -433,6 +437,7 @@ export function makeWatch(kit) {
       mesh.renderOrder = name.startsWith('crystal') ? 6 : 4;
       if (name === 'mov_balance_wheel') { mesh.position.set(8.6 * K, 8.6 * K, -3.35 * K); balance = mesh; }
       core.add(mesh);
+      meshes[name] = mesh;
     }
     const hand = (geo, y, z) => { const m = new THREE.Mesh(geo, M.blued); m.position.set(0, y, z); m.renderOrder = 5; core.add(m); return m; };
     hour = hand(handGeo(9, 5.9, 1.25, .3, 1.05, .12), 0, 2.9);
@@ -444,6 +449,7 @@ export function makeWatch(kit) {
       mesh.renderOrder = 4;
       if (name === 'chain') { mesh.frustumCulled = false; chain = hung(geo); g.add(mesh); } else head.add(mesh);
     }
+    inner = watchShadows(core, meshes, [hour, minute, second]);
     shadow = shadowMesh(kit, made);
     g.add(shadow.mesh);
     bent = lit = '';
@@ -467,6 +473,7 @@ export function makeWatch(kit) {
       bent = key; lit = '';
       chain?.(p < 1 ? high : 0);
     }
+    inner?.update(head.rotation.y, toLight, kit.LU.lampS.value.w >= 0.5);
     const l = toLight.map((v) => v.toFixed(3)).join();
     if (shadow && (to || p < 1)) shadow.need();
     if (shadow && l !== lit) { lit = l; shadow.bend({ roll: face * Math.PI, off: high }, toLight); }

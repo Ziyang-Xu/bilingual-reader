@@ -86,8 +86,9 @@ void main() {
   float iD = 1000.0 / max(d, 60.0);
   vec3 W = (invView * vec4(P, 1.0)).xyz;
   vec3 r = (W - roomOrg.xyz) * roomOrg.w;
-  // (the view, and the balcony before it)
-  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+  // (the view; and the balcony before it, near enough to go by its own place as the eye moves)
+  if (r.y > outY + 180.0) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
   if (texture2D(tGlass, vUv).r > 0.5) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
   float R = radius * unit;
   float ruv = R * p11 / max(pw3 * P.z + pw4, 1e-4) * 0.5;
@@ -228,18 +229,35 @@ void main() {
   for (int i = 0; i < 4; i++) c += texture2D(tSrc, vUv + (vec2(float(i & 1), float(i >> 1)) * 2.0 - 1.0) * texel).rgb;
   gl_FragColor = vec4(c / 8.0 + texture2D(tAdd, vUv).rgb * keep, 1.0);
 }`;
+// What a photograph does to a room and a drawing of one does not: the shades fall together toward the dark and lose their
+// colour there, the lights roll off, the corners a little darker, a trace of grain (which also hides the steps of 8 bits on
+// a plain wall). grade: how much of the curve, of the colour lost in the dark, of the corners, of the grain; 0 over the page
+const GRADE = `
+uniform vec4 grade;
+vec3 graded(vec3 c, float a, vec2 uv) {
+  if (grade.x <= 0.0 || a < 0.99) return c;
+  vec3 x = clamp(c, 0.0, 1.0);
+  c = mix(c, x * x * (3.0 - 2.0 * x), grade.x);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 1.0 - grade.y * (1.0 - smoothstep(0.0, 0.42, l)));
+  vec2 q = uv - 0.5;
+  c *= 1.0 - grade.z * smoothstep(0.12, 0.62, dot(q, q));
+  float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 1.0;
+  return max(c + g * grade.w * (0.35 + 0.65 * sqrt(clamp(l, 0.0, 1.0))), vec3(0.0));
+}`;
 const OUT_FS = `
 uniform sampler2D tScene, tAO, tDof, tBloom;
 uniform float glare;
 varying vec2 vUv;
 ${SHADE}
+${GRADE}
 void main() {
   vec4 s = texture2D(tScene, vUv);
   vec3 c = shaded(s.rgb, texture2D(tAO, vUv), texture2D(tGlass, vUv).r);
   vec4 d = texture2D(tDof, vUv);
   c = mix(c, d.rgb, d.a);
   c += texture2D(tBloom, vUv).rgb * glare * max(vec3(0.0), s.a - c);
-  gl_FragColor = vec4(c, s.a);
+  gl_FragColor = vec4(graded(c, s.a, vUv), s.a);
 }`;
 
 // a frame mixed with the one before, taken where each point of it then was (the camera having moved):
@@ -249,7 +267,8 @@ uniform sampler2D tCur, tHist, tDepth, tAO, tAOPrev;
 uniform mat4 invVP, prevVP, prevView;
 uniform vec3 eye;
 uniform vec2 texel, aoTexel;
-uniform float alpha, prevEyeZ, unit;
+uniform float alpha, prevEyeZ, unit, loose, outY;
+uniform vec4 roomOrg;
 varying vec2 vUv;
 // (the history by Catmull-Rom: plain bilinear, carried frame after frame, would soften everything)
 vec3 sharp(vec2 uv) {
@@ -263,11 +282,14 @@ vec3 sharp(vec2 uv) {
 }
 void main() {
   vec4 c = texture2D(tCur, vUv);
-  vec4 w = invVP * vec4(vUv * 2.0 - 1.0, texture2D(tDepth, vUv).r * 2.0 - 1.0, 1.0);
+  // (at an edge, by what is nearer: a rail against the sky goes with the rail, its soft edge with it)
+  float dz = 1.0;
+  for (int i = 0; i < 5; i++) dz = min(dz, texture2D(tDepth, vUv + (i == 4 ? vec2(0.0) : vec2(float(i & 1) * 2.0 - 1.0, float(i >> 1) * 2.0 - 1.0)) * texel).r);
+  vec4 w = invVP * vec4(vUv * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0);
   w /= w.w;
   // (what is seen out of the window, marked so by the shade's pass, is as far off as can be: where it
   // then was goes by the way one looks, not by where the pane is)
-  bool outdoors = texture2D(tAO, vUv).g == 0.0;
+  bool outdoors = (w.y - roomOrg.y) * roomOrg.w > outY + 180.0;
   vec4 p = outdoors ? prevVP * vec4(normalize(w.xyz - eye), 0.0) : prevVP * w;
   vec2 uv = p.xy / p.w * 0.5 + 0.5;
   // how near it then was (dioptres), against what then stood there and round about
@@ -277,17 +299,22 @@ void main() {
     float g = texture2D(tAOPrev, uv + o * aoTexel).g;
     lo = min(lo, g); hi = max(hi, g);
   }
+  // (a rail thinner than the shade's pixels is missed by them from one frame to the next: past the window all is let pass)
+  bool past = (w.y - roomOrg.y) * roomOrg.w > outY - 9.0;
   float a = alpha, slack = 0.03 * then + 0.015;
-  // (out of the window only where all about it was out of the window: else each frame of a turn left
-  // the window frame's edge in the sky, and the glances stood there as a row of thin dark lines)
-  bool hidden = outdoors ? hi > 0.0 : then < lo - slack || then > hi + slack || texture2D(tAOPrev, uv).g == 0.0;
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || hidden) a = 1.0;
+  bool hidden = outdoors ? lo > then * 1.6 + 0.2 : !past && (then < lo - slack || then > hi + slack);
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) a = 1.0;
+  // (what was hidden then: its colour held to what is about it now, but still mixed: taken bare, each frame's hair's breadth
+  // of a shift showed along every outline, a book's top against the window most)
+  else if (hidden) a = max(a, 0.3);
   vec3 mn = c.rgb, mx = c.rgb;
-  for (int i = 0; i < 4; i++) {
-    vec3 s = texture2D(tCur, vUv + vec2(i < 2 ? float(i) * 2.0 - 1.0 : 0.0, i < 2 ? 0.0 : float(i - 2) * 2.0 - 1.0) * texel).rgb;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 s = texture2D(tCur, vUv + vec2(float(x), float(y)) * texel).rgb;
     mn = min(mn, s); mx = max(mx, s);
   }
-  vec3 h = clamp(sharp(uv), mn - 0.09, mx + 0.09);
+  float slk = hidden ? 0.0 : 0.05 + loose;
+  // (loose: at rest, the same picture again and again, each a hair off the last: more of what they had)
+  vec3 h = clamp(sharp(uv), mn - slk, mx + slk);
   gl_FragColor = vec4(mix(h, c.rgb, a), c.a);
 }`;
 const COPY_FS = 'uniform sampler2D tSrc; varying vec2 vUv; void main() { gl_FragColor = texture2D(tSrc, vUv); }';
@@ -300,14 +327,16 @@ uniform float glare;
 uniform vec4 part;
 varying vec2 vUv;
 ${SHADE}
+${GRADE}
 void main() {
   vec4 s = texture2D(tScene, vUv);
   vec2 w = part.xy + vUv * part.zw;
   vec3 c = shaded(s.rgb, texture2D(tAO, w), texture2D(tGlass, w).r);
   c += texture2D(tBloom, w).rgb * glare * max(vec3(0.0), s.a - c);
-  gl_FragColor = vec4(c, s.a);
+  gl_FragColor = vec4(graded(c, s.a, w), s.a);
 }`;
 
+export const GRADED = [.36, .28, .18, .012];
 export function makePost() {
   const geo = new THREE.PlaneGeometry(2, 2), eye = new THREE.Camera(), stage = new THREE.Scene();
   const quad = new THREE.Mesh(geo);
@@ -324,11 +353,11 @@ export function makePost() {
     dof: mat(DOF_FS, { tColor: u(null), tAO: u(null), tFocus: u(null), texel: u(new THREE.Vector2()), K: u(0), maxR: u(0), iNear: u(0) }),
     bright: mat(BRIGHT_FS, { tSrc: u(null), texel: u(new THREE.Vector2()), from: u(.8) }),
     spread: mat(SPREAD_FS, { tSrc: u(null), tAdd: u(null), texel: u(new THREE.Vector2()), keep: u(1) }),
-    out: mat(OUT_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tDof: u(null), tBloom: u(null), glare: u(0), winK: u(0) }),
+    out: mat(OUT_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tDof: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()) }),
     mix: mat(MIX_FS, { tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
-      prevView: u(new THREE.Matrix4()), texel: u(new THREE.Vector2()), aoTexel: u(new THREE.Vector2()), alpha: u(1), prevEyeZ: u(0), unit: u(1) }),
+      prevView: u(new THREE.Matrix4()), texel: u(new THREE.Vector2()), aoTexel: u(new THREE.Vector2()), loose: u(0), outY: u(0), roomOrg: u(new THREE.Vector4()), alpha: u(1), prevEyeZ: u(0), unit: u(1) }),
     copy: mat(COPY_FS, { tSrc: u(null) }),
-    part: mat(PART_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tBloom: u(null), glare: u(0), winK: u(0), part: u(new THREE.Vector4()) }),
+    part: mat(PART_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()), part: u(new THREE.Vector4()) }),
   };
   const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   const clearWas = new THREE.Color();
@@ -341,14 +370,19 @@ export function makePost() {
   const was = { VP: new THREE.Matrix4(), view: new THREE.Matrix4(), eyeZ: 0 }, VP = new THREE.Matrix4();
   let still = 0, kept = false, seen = false, side = 0;
   const innerWidthHeight = { x: 1, y: 1 };
-  const STILL = 6;                                  // frames after the view stops until nothing is mixed
+  const STILL = 16;                                 // frames after the view stops until nothing is mixed: the mean of so many, each a part of a pixel off the last
   // The scene at LOW of the window's width and height (half its pixels) while the view moves faster than FAST css px a frame: a Retina
   // window's scene is most of a frame's cost, and a picture sliding past at that speed does not show its last pixels. At rest or moving
   // slowly (the study's sway, the first and last of a glide) it is drawn whole as ever.
   const LOW = .7, FAST = 4, FADE = 5;
   // (the frames at the edge of that speed, between a quarter and four times it, keep the picture they draw for the next to be mixed with, and
   // the five frames after the scene changed its size are mixed with it, more and more of the new: it comes to full size, or goes down, without a step)
-  let fade = 0, wasLow = false;
+  let fade = 0, wasLow = false, alone = false, turn = 0, rest = 6;
+  // where in the pixel each frame is drawn (Halton, 2 and 3): over a few frames each edge is seen at many places in its pixels, and what is
+  // finer than a pixel (a rail, a gilt fillet, a line of tooling) no longer comes and goes as the view moves
+  const halton = (i, b) => { let f = 1, q = 0; while (i > 0) { f /= b; q += f * (i % b); i = Math.floor(i / b); } return q; };
+  const OFF = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5]);
+  const proj0 = new THREE.Matrix4();
 
   function drop() {
     if (!T) return;
@@ -420,6 +454,7 @@ export function makePost() {
       m.tGlass.value = t ? M.out.uniforms.tGlass.value : black;
       m.tBloom.value = t ? t.back[0].texture : black;
       m.glare.value = t ? M.out.uniforms.glare.value : 0;
+      if (t) m.grade.value.copy(M.out.uniforms.grade.value); else m.grade.value.set(0, 0, 0, 0);
       m.winK.value = t ? M.out.uniforms.winK.value : 0;
       m.part.value.set(...part);
       pass(gl, M.part, to);
@@ -445,8 +480,8 @@ export function makePost() {
     // (and the frames not yet drawn at full size: the last drawn small, or still being mixed with it)
     // the next frame drawn whole and alone, not mixed with the picture the flight left (a still of it is taken to be handed to the reader's page,
     // which must be the page's to the pixel)
-    settle() { fade = 0; wasLow = false; kept = false; },
-    converging: () => (still > 0 && still < STILL) || wasLow || fade > 0,
+    settle() { fade = 0; wasLow = false; kept = false; alone = true; },
+    converging: () => (still > 0 && still < rest) || wasLow || fade > 0,
     // whether the last frame's view was the one before it (what is drawn now, if no more has moved, is a still picture)
     rested: () => still > 0,
     // draws `scene` as seen by `cam` to the window. o: k, how far the effects are in (0..1); dofK the
@@ -481,7 +516,18 @@ export function makePost() {
       }
       S.scissorTest = !!at;
       gl.setRenderTarget(S);
+      // (something in the still picture changed, all of it drawn again: from here anew, so that it neither jumps to a plainer frame nor lags)
+      const mixes = (o.steady ?? o.k > .999) && !at && !alone;
+      if (mixes && !moved && still >= STILL - 1) still = 0;
+      rest = mixes ? STILL - 1 : 6;
+      alone = false;
+      if (mixes) {
+        const [jx, jy] = OFF[turn = (turn + 1) % OFF.length], pe = cam.projectionMatrix.elements;
+        proj0.copy(cam.projectionMatrix);
+        for (let i = 0; i < 16; i += 4) { pe[i] += pe[i + 3] * jx * 2 / S.width; pe[i + 1] += pe[i + 3] * jy * 2 / S.height; }
+      }
       gl.render(scene, cam);
+      if (mixes) cam.projectionMatrix.copy(proj0);
       S.scissorTest = false;
       // (where the crystals are, at the passes' size: o.glass, their outlines' meshes)
       let gTex = black;
@@ -578,10 +624,11 @@ export function makePost() {
       out.tDof.value = dof;
       out.tBloom.value = t.back[0].texture;
       out.glare.value = (.1 + .1 * o.night) * o.k;
+      out.grade.value.set(...GRADED).multiplyScalar(o.k);
       // (moving, up in the study: mixed with the frames before; come to rest, less and less, then not)
       const eyeZ = a.eyeZ.value;
-      still = moved ? 0 : Math.min(STILL, still + 1);
-      const steady = (o.steady ?? o.k > .999) && still < STILL;
+      still = moved ? 0 : at ? still : Math.min(STILL, still + 1);
+      const steady = mixes;
       if (steady || (!at && (edge || fade > 0))) {
         out.tBloom.value = t.back[0].texture;
         pass(gl, M.out, t.comp);
@@ -598,16 +645,24 @@ export function makePost() {
         m.prevVP.value.copy(was.VP);
         m.prevView.value.copy(was.view);
         m.prevEyeZ.value = was.eyeZ;
+        m.loose.value = steady && still > 2 && !o.astir ? .08 : 0;
+        m.outY.value = o.outY; m.roomOrg.value.copy(o.roomOrg);
         m.unit.value = o.unit;
         m.texel.value.set(1 / t.W, 1 / t.H);
         m.aoTexel.value.set(1 / t.w, 1 / t.h);
-        m.alpha.value = !(kept && seen) ? 1 : steady ? Math.min(1, .2 + still * .16) : fade > 0 ? 1 - fade / (FADE + 1) : 1;
+        m.alpha.value = !(kept && seen) ? 1 : steady ? (still ? 1 / (still + 1.5) : .14) : fade > 0 ? 1 - fade / (FADE + 1) : 1;
         if (!at && fade > 0) fade = moved ? fade - 1 : Math.max(0, fade - 2);      // (twice as fast once the view has stopped: the frame handed over to the reader's page is the new one whole)
         side = 1 - side;
         pass(gl, M.mix, t.hist[side]);
         M.copy.uniforms.tSrc.value = t.hist[side].texture;
         pass(gl, M.copy, null);
         kept = true;
+      } else if (at && kept && still >= STILL - 1) {
+        // (at rest, a part drawn again — a watch's hand moved: laid into the mean of the frames, which the rest stays)
+        pass(gl, M.out, t.comp);
+        const to = t.hist[side]; to.scissor.copy(S.scissor); to.scissorTest = true;
+        M.copy.uniforms.tSrc.value = t.comp.texture; pass(gl, M.copy, to); to.scissorTest = false;
+        M.copy.uniforms.tSrc.value = to.texture; pass(gl, M.copy, null);
       } else {
         pass(gl, M.out, null);
         kept = false;

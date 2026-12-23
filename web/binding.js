@@ -10,6 +10,11 @@ const load = (src) => new Promise((res) => { const i = new Image(); i.onload = (
 export const bindingReady = Promise.all(['frame.png', 'cloth.png'].map((f) => load(`assets/binding/${f}`)))
   .then(([frame, cloth]) => { Object.assign(B, { frame, cloth, ok: !!(frame && cloth) }); return B.ok; });
 export const hasBinding = () => B.ok;
+// the bookmark's pictures (tools/study_assets/build_bookmark.py): a silk one woven in Coventry in 1870, and its tassel
+const M = { ribbon: null, tassel: null };
+export const markReady = Promise.all(['mark.jpg', 'tassel.png'].map((f) => load(`assets/binding/${f}`)))
+  .then(([ribbon, tassel]) => { if (ribbon && tassel) Object.assign(M, { ribbon, tassel }); return !!M.ribbon; });
+export const markSilk = () => (M.ribbon ? M : null);
 
 // the places on the board, fractions of it (those of the scan's blocking)
 export const PANEL = { x0: .262, x1: .74, y0: .425, y1: .815 };     // (the cloth left bare in the middle)

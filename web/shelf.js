@@ -14,21 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1797981299';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797981299';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797987108';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797987108';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797981299';
-import { deskProps } from './props.js?v=1797981299';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797981299';
-import { makeChamber, ROOM } from './chamber.js?v=1797981299';
-import { flicker } from './flame.js?v=1797981299';
-import { makeCrystals } from './crystal.js?v=1797981299';
-import { pbrCanvas } from './pbr.js?v=1797981299';
-import { make3DNoteStack } from './notepaper.js?v=1797981299';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797981299';
-import { noteCovers } from './binding.js?v=1797981299';
-import { makeParrot } from './parrot.js?v=1797981299';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797981299';
+import { LEATHER } from './room.js?v=1797987108';
+import { deskProps } from './props.js?v=1797987108';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797987108';
+import { makeChamber, ROOM } from './chamber.js?v=1797987108';
+import { flicker } from './flame.js?v=1797987108';
+import { makeCrystals } from './crystal.js?v=1797987108';
+import { pbrCanvas } from './pbr.js?v=1797987108';
+import { make3DNoteStack } from './notepaper.js?v=1797987108';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797987108';
+import { noteCovers } from './binding.js?v=1797987108';
+import { makeParrot } from './parrot.js?v=1797987108';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797987108';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -41,6 +41,7 @@ const CATGAP = 20, SETGAP = 5, FOLDERGAP = 1.2, STACKGAP = 14, NEXTGAP = 2, NARR
 const STACK = 10;                                               // loose sheets: bundles to a stack
 const BANDH = .85;                                              // how far a raised band stands up, mm
 const PED = 14;                                                 // clearance above the grand cornice
+const CORNER = 74;                                              // the room's corner beyond the last case: its crown's return, and a finger
 const BAYGAP = 10;                                              // slim architectural joint between full-wall bays
 const PEEK = 44;                                                // how much of the next case shows at a side, css px
 const CASE_X = 1320, CASE_LEFT = 1270;                          // the cases' front (X, leaves front wall room for Empress Zita); their left end (Y)
@@ -210,9 +211,10 @@ export const caseRoom = (Wv, Hv) => ({ top: 66, band: clamp(Hv * .11, 78, 128) }
 // come, tied in stacks of up to ten, which may be of several folders), and it fills the bays in
 // reading order: left to right along a shelf, the shelves from the top down, case after case. Nothing
 // stands there that is not yours.
-//   How many. The cases are all alike (one set of shelves, made once and repeated) but the last, which
-// may be narrower, of one bay or two (a side, the middle, two sides, a side and the middle) as the
-// library asks, so that what is left over does not stand in the half-empty bays of one more whole case.
+//   How many. The cases are all alike, one set of shelves made once and repeated, and all of one width: as wide as
+// the library asks of so many cases (in steps of 60 mm, so that a few books more leave the room as it is), three bays to a
+// case or, narrower, two. (The last was once narrower alone: a single bay in the corner, its view that of the case before.)
+// A library for less than a case may have one of fewer bays.
 // n shelves to a case, 3 to 7; each shelf's height is the tallest thing that stands on it, in any case,
 // and the clearance over it, and what is left of the wall's height is shared out evenly among the shelves,
 // so that a case is filled from the crown to the plinth. The fewest cases that hold the library win, and
@@ -245,7 +247,14 @@ const baysOf = (ws) => {
   return { cols, W: x - UPRIGHT, cap: cols.reduce((a, c) => a + c.cap, 0) };
 };
 const FULL = baysOf([SIDE_W, MIDDLE_W, SIDE_W]);
-// (those a last case may have, the least first)
+// (cases of a run, all of one width, the least first)
+const RUN = [];
+for (let w = 1140; w < WALL_W; w += 60) {
+  const m = Math.round((w - 2 * UPRIGHT) * MIDDLE_W / (WALL_W - 2 * UPRIGHT)), a = (w - 2 * UPRIGHT - m) / 2;
+  RUN.push(w < 1500 ? baysOf([(w - UPRIGHT) / 2, (w - UPRIGHT) / 2]) : baysOf([a, m, a]));
+}
+RUN.push(FULL);
+// (those a case alone may have, the least first)
 const SETS = [baysOf([SIDE_W]), baysOf([MIDDLE_W]), baysOf([SIDE_W, SIDE_W]), baysOf([SIDE_W, MIDDLE_W]), FULL];
 const ROW_CAP = FULL.cap;
 // which bay (of cols) a point x along a case is in
@@ -309,12 +318,11 @@ function sequenceOf(folders, flatH) {
   }
   return seq;
 }
-// The sequence over K cases of n shelves, the last case with the bays `last` (the others have the wall's
-// three): the bays (in reading order), each with what it takes, or null if it does not go. sparse: the library
+// The sequence over K cases of n shelves, each with the bays `last`: the bays (in reading order), each with what it takes, or null if it does not go. sparse: the library
 // is less than most of a case, and the bays are filled one after the other, to SPARSE, as many as it takes
 function share(seq, n, K, sparse, last) {
   const bays = [];
-  for (let k = 0; k < K; k++) for (let r = 0; r < n; r++) for (const [c, col] of (k === K - 1 ? last : FULL).cols.entries()) bays.push({ k, r, c, x0: col.x0, cap: col.cap, items: [], used: 0 });
+  for (let k = 0; k < K; k++) for (let r = 0; r < n; r++) for (const [c, col] of last.cols.entries()) bays.push({ k, r, c, x0: col.x0, cap: col.cap, items: [], used: 0 });
   const live = bays, cum = [];
   let all = 0;
   for (const b of live) cum.push(all += b.cap);
@@ -421,11 +429,11 @@ function bestPlan(folders, intH) {
   const found = [];
   let most = Infinity;                                  // (the fewest cases found so far: no more than that is worth trying)
   for (let n = SHELVES[0]; n <= SHELVES[1]; n++) {
-    // (K cases, the last with the bays of one of the sets, the least first: those with room enough only)
+    // (K cases with the bays of one of the sets, the least first: those with room enough only)
     for (let K = K0(n, need); K <= Math.min(K0(n, need) + 2, most); K++) {
       let wantRoom = false, ok = false;                 // (wantRoom: not for want of height, so one more case might do)
-      for (const set of SETS) {
-        const room = n * ((K - 1) * ROW_CAP + set.cap);
+      for (const set of K > 1 ? RUN : SETS) {
+        const room = n * K * set.cap;
         if (room * FILL < need) continue;
         // (a library for less than most of the least case is not spread thin over it: the bays are filled one by one)
         const sparse = K === 1 && set === SETS[0] && need < .6 * room;
@@ -458,7 +466,7 @@ function bestPlan(folders, intH) {
 // again), a plate at the head of each bay column
 function casesOf(plan) {
   const cases = Array.from({ length: plan.K }, (_, k) => {
-    const set = k === plan.K - 1 ? plan.last : FULL;
+    const set = plan.last;
     return { rows: plan.rows.map(blankRow), Wsh: set.W, cols: set.cols, sections: [] };
   });
   // (the tall ones, lying flat, at the end of the bay)
@@ -543,9 +551,8 @@ function wideGaps(cases) {
 function fitWindow(es, Wv, Hv) {
   const t0 = performance.now();
   const { top, band } = caseRoom(Wv, Hv), room = Hv - top - band;
-  const s = Math.min(1.05, (Wv * .94) / (WALL_W + 2 * SIDE), room / (WALL_HT + 180));
   const plan = bestPlan(foldersOf(es), WALL_HT - CROWN - PLINTH);
-  const cases = casesOf(plan), depth = depthOf(cases.flatMap((c) => c.rows));
+  const cases = casesOf(plan), s = Math.min(1.05, (Wv * .94) / (cases[0].Wsh + 2 * SIDE), room / (WALL_HT + 180)), depth = depthOf(cases.flatMap((c) => c.rows));
   // (what was decided, to be looked at: the shelves' heights, how full the bays are)
   const fills = plan.live.map((b) => b.span / b.cap);
   const layout = { cases: plan.K, bays: cases.map((c) => c.cols.length), widths: cases.map((c) => c.Wsh), shelves: plan.n, heights: plan.rows, need: plan.base.map((h) => h - CLEAR),
@@ -560,11 +567,11 @@ export const roman = (n) => [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10,
 // ------------------------------------------------------------------ the shelf
 export function makeShelf(kit, es, win) {
   const { litMat, texOf, canvas, grain, gold, leatherOf, ribbonHue, hash, rng, spineArt, cover, backCover, pageH,
-    edgeTex, solidTex, leafEdgeTex, markPath, markTex, BANDS, BANDW, S, tableZ, desk, LU, wake } = kit;
+    edgeTex, solidTex, leafEdgeTex, markPath, markTex, markSilk, MARK_EDGE, BANDS, BANDW, S, tableZ, desk, LU, wake } = kit;
   const positions = printedAt(es, kit.positions);
   const { Wv, Hv } = win;
   const { cases, s: scale, layout } = fitWindow(es, Wv, Hv);
-  const L = cases[0], multi = cases.length > 1;          // (L: any of them: all alike but their books, and the last's width)
+  const L = cases[0], multi = cases.length > 1;          // (L: any of them: all alike but their books)
   const W = L.Wsh, D = L.depth, Ht = L.Ht;
   const Ls = CASE_LIGHT(), Ld = SHELF_LIGHT();
   const textures = new Set(), materials = new Set();
@@ -957,7 +964,7 @@ export function makeShelf(kit, es, win) {
 
   // Austrian brass cornice gallery picture-lights mounted atop each bookcase bay for warm night illumination (ISSUE-09)
   // (Rolling ladder removed per user feedback ISSUE-10: replaced by direct category zoom-focus camera buttons!)
-  const runX1 = (cases.length - 1) * pitchMm + cases[cases.length - 1].Wsh + SIDE;     // (the run's far end: the last case may be the narrower)
+  const runX1 = (cases.length - 1) * pitchMm + cases[cases.length - 1].Wsh + SIDE;     // (the run's far end)
   const shelfLampGlows = [];
   {
     const lampZ = Ht - 34;
@@ -1041,7 +1048,7 @@ export function makeShelf(kit, es, win) {
   }
   // ---------------------------------------------------------------- the room about them (chamber.js)
   const chamber = makeChamber({ mat: dmat, T, own: (m) => { materials.add(m); return m; }, canvas, grain, gold, rng, once, LU, S, tableZ, Wv, Hv, eye0: deskEye(Wv, Hv),
-    right: CASE_X + D + 3, back: Math.min(-2600, yLeft - runX1 - 300) });
+    right: CASE_X + D + 3, back: Math.min(-2600, yLeft - runX1 - CORNER) });
   grp.add(chamber.grp);
   // (the room's still pieces one mesh a kind; what stands on the desk apart from what does not, tools/bake/export.mjs
   // telling them by where each mesh lies)
@@ -1064,7 +1071,7 @@ export function makeShelf(kit, es, win) {
     return T(c, { repeat: true, mip: false });
   });
   const hbMat = (title) => mat(hbT(title), { k: .6 });
-  const cardT = (title) => once('cardT|' + ribbonHue(title), () => { const t = solidTex(ribbonHue(title).map((v) => v * .45)); textures.add(t); return t; });
+  const cardT = (title) => once('cardT|' + ribbonHue(title), () => { const t = solidTex(markSilk() ? MARK_EDGE : ribbonHue(title).map((v) => v * .45)); textures.add(t); return t; });
   const cardEdge = (title) => mat(cardT(title), { k: .6 });
   // (drawn in the reader's px for a page of its height, as the desk's book is, at the case's scale)
   const readerPx = (m) => pageH / m.h;                 // a mm of it, in the reader's px
@@ -1077,7 +1084,7 @@ export function makeShelf(kit, es, win) {
   // a book's bookmark: a card standing out of its head, at page pos (its face across the book, its width back into it)
   function bookCard(e, m, pos) {
     const { B, bulge, h, SQ, w } = m;
-    const bw = h * .1, bl = h * .46, th = .8;
+    const silk = markSilk(), bw = h * .1, bl = silk ? bw * silk.ribbon.height / silk.ribbon.width : h * .46, th = .9;
     const shape = new THREE.Shape();
     markPath({ moveTo: (px, py) => shape.moveTo(px - bw / 2, bl / 2 - py), lineTo: (px, py) => shape.lineTo(px - bw / 2, bl / 2 - py),
       quadraticCurveTo: (c, d, px, py) => shape.quadraticCurveTo(c - bw / 2, bl / 2 - d, px - bw / 2, bl / 2 - py) }, bw, bl);
@@ -1461,16 +1468,16 @@ export function makeShelf(kit, es, win) {
   // The cases stand; the camera moved along before them, one at a time before you (shown: where it is
   // now, in cases; goal: the one asked for)
   let goal = clamp(byId.get(kit.focus)?.bay ?? 0, 0, cases.length - 1), shown = goal, vel = 0, dead = false;
-  const inSight = multi ? (Wv / 2 + (W / 2 + SIDE) * scale) / (pitchMm * scale) + .1 : 1;
   // 'desk': across the desk to the window; 'case': at a case of the run; 'hearth': across to the fire.
   // vt: how far the turn from where one looked before has gone
   let view = 'desk', vfrom = null, vt = 1, hung = 0;
   const settled = () => shown === goal && vt >= 1;
   function inView(k) {
     if (!multi || view === 'room') return true;
-    if (vt < 1) return k <= Math.max(shown, goal) + inSight;      // (turning: those the look passes)
-    // (the last case stands to the right of the picture, framing: one more is seen to its left)
-    return view === 'case' ? Math.abs(k - shown) < inSight || (k < shown && shown > cases.length - 1.5 && shown - k < inSight + 1) : k < inSight;
+    // (by where the lens is over the run; a hand's breadth more, for what the crown and the lamps stand out)
+    const reach = Wv / 2 / scale + W / 2 + SIDE + 160, off = k * pitchMm + W / 2;
+    if (vt < 1) return off <= Math.max(alongRun(shown)[0], alongRun(goal)[0], W / 2) + reach;      // (turning: those the look passes)
+    return Math.abs(off - (view === 'case' ? alongRun(shown)[0] : W / 2)) < reach;
   }
   function placeBays() { bays.forEach((g, k) => { g.visible = inView(k); }); }
   // the books of the cases about one made (and the desk's); what was made now, to be put on the card
@@ -1878,8 +1885,8 @@ export function makeShelf(kit, es, win) {
       return { eye: mm(0, NOTES_Y - back, back), h: 0, c: [Wv / 2, Hv * .56 - f], f };
     }
     if (v === 'case') {
-      const [x, z, sc] = framing(Math.round(k));
-      return { eye: mm(CASE_X - F / sc, yLeft - k * pitchMm - x, z), h: Math.PI / 2, c: [Wv / 2, caseCy], f: F };
+      const [x, z, sc] = alongRun(clamp(k, 0, cases.length - 1));
+      return { eye: mm(CASE_X - F / sc, yLeft - x, z), h: Math.PI / 2, c: [Wv / 2, caseCy], f: F };
     }
     // (stood back against the far wall: the whole of the room, the desk before its window)
     if (v === 'room') return { eye: mm(330, chamber.back + 210, 960), h: -.03, c: [Wv / 2, Hv * .47], f: Math.min(F, Hv * .82) };
@@ -2084,9 +2091,8 @@ export function makeShelf(kit, es, win) {
   let focus = null;                                       // null (the whole wall) or a zone's id
   function framing(k) {
     const Wk = cases[k]?.Wsh ?? W, room = Hv - TOP - BAND, half0 = Wv / 2 / scale;
-    // (the last case kept to the right of the picture with a strip of wall beyond it: a narrow one in the middle left the
-    // blank wall behind the reader filling a third of the window)
-    const wall = [k > 0 && k === cases.length - 1 ? Math.min(Wk / 2, Wk + SIDE + 230 - half0) : Wk / 2, (PLINTH + Ht) / 2, scale];
+    // (the last case kept to the right of the picture, the room's corner at its edge)
+    const wall = [k > 0 && k === cases.length - 1 ? Math.min(Wk / 2, Wk + SIDE + CORNER + 60 - half0) : Wk / 2, (PLINTH + Ht) / 2, scale];
     const found = focus && cases[k] ? zoneOf(focus) : null, zone = found?.bay === k ? found : null;
     if (!zone) return wall;
     const box = zone.box;
@@ -2096,6 +2102,15 @@ export function makeShelf(kit, es, win) {
     // (kept within the case, so that the wall beside it is not looked at instead)
     const half = Wv / 2 / s, cx = half * 2 >= Wk + 2 * SIDE ? Wk / 2 : clamp((box[0] + box[1]) / 2, half - SIDE - 60, Wk + SIDE + 60 - half);
     return [cx, (box[2] + box[3]) / 2, s];
+  }
+  // where the lens is over the run at k, which may be on its way between two cases: [along it from the first case's left end, up, px a mm]
+  // (each case's own place, and between them drawn from one to the other: taken from the nearer alone, the look
+  // leapt a case's width as it passed the half way, and the room's end wall came at one and went back)
+  function alongRun(k) {
+    const a = Math.floor(k), b = Math.min(cases.length - 1, a + 1), t = k - a, A = framing(a);
+    if (t < 1e-6 || a === b) return [a * pitchMm + A[0], A[1], A[2]];
+    const B = framing(b), m = (x, y) => x + (y - x) * t;
+    return [m(a * pitchMm + A[0], b * pitchMm + B[0]), m(A[1], B[1]), Math.exp(m(Math.log(A[2]), Math.log(B[2])))];
   }
   // looked at closer or further off: the camera taken there (id: a zone's; 'wall' or null: all of it)
   function focusOn(id) {

@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797981299';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797981299';
+import { loadGLB } from './glb.js?v=1797987108';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797987108';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -46,7 +46,8 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       const o = new THREE.Mesh(geo, mats[Math.min(i, mats.length - 1)]);
       o.name = n; o.matrixAutoUpdate = false; o.matrix.copy(M); o.matrixWorldNeedsUpdate = true;
       if (o.material.uniforms?.isGlass?.value) o.renderOrder = 5; else o.renderOrder = -12;
-      grp.add(o); return o;
+      grp.add(o); if (z < ROOM.floor + 750 && z >= ROOM.floor) { standing.push(o); o.visible = lightK > .01; }
+      return o;
     });
   }
   function tick(now = new Date()) {
@@ -61,12 +62,14 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       o.matrixWorldNeedsUpdate = true;
     }
   }
+  // (what stands along the wall across from the cases is where one stands to look at them: gone with the chandelier)
+  const standing = [];
   // (k: how much of the chandelier is seen. It hangs between the middle case and one who stands before it: when the
   // look goes there it is let go on the way, and comes back as one steps back)
   function hang(k) {
     lightK = k;
     for (const m of lit) { m.material.uniforms.k.value = burnK * k; m.visible = burnK * k > .01; }
-    for (const o of light || []) { o.visible = k > .01; const u = o.material.uniforms.opacity; o.userData.full ??= u.value; u.value = o.userData.full * k; }
+    for (const o of [...(light || []), ...standing]) { o.visible = k > .01; const m = o.material, u = m.uniforms.opacity; m.userData.full ??= u.value; u.value = m.userData.full * k; }
   }
   // (the bulbs alight, k: from dusk; their light on the room is the bake's, with the wall candles')
   function burn(k) { if (Math.abs(k - burnK) > .004) { burnK = k; hang(lightK); } }
@@ -109,9 +112,10 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
         await piece('marble_bust_01', [L + 232, -1920, F + 690], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
         shade(L + 6, -2500, L + 520, -1340);
       })(),
-      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); hang(lightK); })(),
+      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); })(),
     ];
-    for (const r of await Promise.allSettled(set)) if (r.status === 'rejected') console.warn('furnish', r.reason);
+    const all = await Promise.allSettled(set); hang(lightK);
+    for (const r of all) if (r.status === 'rejected') console.warn('furnish', r.reason);
     grp.updateMatrixWorld(true); redraw();
   })());
   // (on the sill, across from the fern: a white porcelain horse in the levade, the Augarten manufactory's subject from

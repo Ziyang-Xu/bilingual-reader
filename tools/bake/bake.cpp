@@ -539,6 +539,97 @@ static int testForm(int) {   // the pane alone: probe R0, R1 and a surface's for
 
 static uint16_t toHalf(float v) { v = std::max(-65000.f, std::min(65000.f, v)); _Float16 h = (_Float16)v; uint16_t u; memcpy(&u, &h, 2); return u; }
 
+// ---------------------------------------------------------------- the flats
+// The probes are a hand apart: they know nothing of the shadow under a picture's frame, a candle's behind its bracket, the
+// dark along a moulding. The room's great flats (the walls, the wainscot, floor and carpet, ceiling, window board) have the
+// light that falls on them traced for itself, a texel each few mm, into one picture (flat.bin: four halves a texel, the
+// irradiance/pi of the window's pane, the candles, the lamps, the fill), looked up by where a point is (irradiance.js).
+struct Flat { const char* name; V o, u, v, n; float w, h, mm, deep; int W, H, X, Y; };   // o: its corner, u v: along it, n: into the room; deep: how far out of it its face may stand
+static std::vector<Flat> flatsOf(const Scene& S, int& AW, int& AH) {
+  const float *b = S.bounds, x0 = b[0], y0 = b[1], z0 = b[2], x1 = b[3], y1 = b[4], z1 = b[5], dado = 100;
+  std::vector<Flat> F = {
+    {"front", {x0, y1, dado}, {1, 0, 0}, {0, 0, 1}, {0, -1, 0}, x1 - x0, z1 - dado, 4.5f, 1.2f},
+    {"left", {x0, y0, dado}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}, y1 - y0, z1 - dado, 6, 1.2f},
+    {"frontDado", {x0, y1, z0}, {1, 0, 0}, {0, 0, 1}, {0, -1, 0}, x1 - x0, dado - z0, 4, 46},
+    {"leftDado", {x0, y0, z0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}, y1 - y0, dado - z0, 5, 46},
+    {"floor", {x0, y0, z0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, x1 - x0, y1 - y0, 7, 7},
+    {"ceil", {x0, y0, z1}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1}, x1 - x0, y1 - y0, 8, 1.2f},
+    {"sill", {S.win.x0 - 60, y1 - 60, S.win.z0 - 12}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, S.win.x1 - S.win.x0 + 120, S.win.y - y1 + 70, 3.5f, 20},
+  };
+  AW = 1100; int x = 1, y = 1, row = 0;
+  std::vector<int> ord(F.size()); for (size_t i = 0; i < F.size(); i++) { ord[i] = (int)i; F[i].W = (int)std::ceil(F[i].w / F[i].mm); F[i].H = (int)std::ceil(F[i].h / F[i].mm); AW = std::max(AW, F[i].W + 2); }
+  std::sort(ord.begin(), ord.end(), [&](int a, int c) { return F[a].H > F[c].H; });
+  for (int i : ord) { if (x + F[i].W + 1 > AW) { x = 1; y += row + 2; row = 0; } F[i].X = x; F[i].Y = y; x += F[i].W + 2; row = std::max(row, F[i].H); }
+  AH = y + row + 1; return F;
+}
+static void traceFlats(const Scene& S, const Cache& C, const std::string& out, std::ostream& js, uint64_t seed, int threads) {
+  int AW, AH; std::vector<Flat> F = flatsOf(S, AW, AH);
+  std::vector<float> A((size_t)AW * AH * 4, 0.f); std::vector<uint8_t> ok((size_t)AW * AH, 0);
+  auto side = [&](const Flat& f, float a, float b, V& p, V& n, Rng&) {   // the face at (a, b) mm of the flat, false where there is none (or something lies on it)
+    V q = f.o + f.u * a + f.v * b; Hit h; float top = f.deep + 1;
+    if (!closest(S, q + f.n * top, f.n * -1.f, top + 1.5f, h)) return false;
+    faceForward(S, h.tri, f.n * -1.f, n); p = q + f.n * (top - h.t);
+    if (dot(n, f.n) < 0.12f) return false;
+    return !occluded(S, p + n * 0.2f, n, 1.5f);
+  };
+  for (const Flat& f : F) {
+    std::atomic<int> nx{0}; std::vector<std::thread> th;
+    for (int t = 0; t < threads; t++) th.emplace_back([&]() { for (int j; (j = nx++) < f.H;) for (int i = 0; i < f.W; i++) {
+      size_t id = (size_t)(f.Y + j) * AW + f.X + i; Rng r(mix64(seed * 77 + id), mix64(id ^ 0x5151) | 1);
+      float s[4] = {0, 0, 0, 0}; int got = 0; const int Q = 4;
+      for (int q = 0; q < Q; q++) {                       // (four points of the texel: the edge of a shadow smooth)
+        V p, n; if (!side(f, (i + ((q & 1) + r.next()) * .5f) * f.w / f.W, (j + ((q >> 1) + r.next()) * .5f) * f.h / f.H, p, n, r)) continue;
+        got++;
+        const Rect& w = S.win; const float area = (w.x1 - w.x0) * (w.z1 - w.z0); const int g = 5; float a = 0;
+        for (int k = 0; k < g * g; k++) {
+          V d = V{w.x0 + (w.x1 - w.x0) * (k % g + r.next()) / g, w.y, w.z0 + (w.z1 - w.z0) * (k / g + r.next()) / g} - p; float d2 = dot(d, d), D = std::sqrt(d2); V wi = d / D; float cx = dot(n, wi);
+          if (cx <= 0 || wi.y <= 0 || occluded(S, p + n * EPS, wi, D * .9999f - EPS)) continue;
+          a += cx * wi.y / d2;
+        }
+        s[0] += a * area / (g * g) / PI;
+        float c = 0; const int NS = 14; for (int k = 0; k < NS; k++) c += std::min(neeSconce(S, p, n, r), SC_CAP * 4);
+        s[1] += c / NS / PI;
+        float l = 0; const int NL = 12; for (int k = 0; k < NL; k++) l += neeLamp(S, p, n, r);
+        s[2] += l / NL / PI;
+        const int M = 72; V tt, bb; frame(n, tt, bb); float ph0 = r.next();
+        for (int k = 0; k < M; k++) {
+          float u1 = (k + r.next()) / M, ph = 2 * PI * (k * 0.6180339887f + ph0), rr = std::sqrt(u1); V d = norm(tt * (rr * std::cos(ph)) + bb * (rr * std::sin(ph)) + n * std::sqrt(std::max(0.f, 1 - u1)));
+          Hit h; if (!closest(S, p + n * EPS, d, 1e30f, h)) continue;
+          V x = p + n * EPS + d * h.t, m; faceForward(S, h.tri, d, m); float al = lum(S.alb[S.mesh[h.tri]]);
+          if (S.fill[h.tri]) s[3] += 1.f / M;
+          int c2 = C.find(x, m); if (c2 < 0) continue; const float* E = &C.E[(size_t)c2 * NG];
+          s[0] += al * (E[0] * .2126f + E[1] * .7152f + E[2] * .0722f) / PI / M; s[1] += al * std::min(E[3], SC_CAP) / PI / M; s[2] += al * std::min(E[4], LAMP_CAP) / PI / M; s[3] += al * E[5] / PI / M;
+        }
+      }
+      if (got < 2) continue;
+      ok[id] = 1; for (int k = 0; k < 4; k++) A[id * 4 + k] = s[k] / got;
+    } });
+    for (auto& t : th) t.join();
+  }
+  // the grain out (a trous, each light by itself, less across a shadow's edge), then what is covered filled from beside it
+  for (const Flat& f : F) {
+    std::vector<float> B;
+    for (int pass = 0; pass < 4; pass++) { B = A; int st = 1 << pass; const float tol = (pass == 0 ? .2f : pass == 1 ? .1f : pass == 2 ? .055f : .035f);
+      std::atomic<int> nx{0}; std::vector<std::thread> th;
+      for (int t = 0; t < threads; t++) th.emplace_back([&]() { for (int j; (j = nx++) < f.H;) for (int i = 0; i < f.W; i++) {
+        size_t id = (size_t)(f.Y + j) * AW + f.X + i; if (!ok[id]) continue;
+        for (int k = 0; k < 4; k++) { float v = B[id * 4 + k], sd = tol * std::max(v, 1e-4f), sum = 0, ws = 0;
+          for (int dj = -2; dj <= 2; dj++) for (int di = -2; di <= 2; di++) { int I = i + di * st, J = j + dj * st; if (I < 0 || J < 0 || I >= f.W || J >= f.H) continue; size_t q = (size_t)(f.Y + J) * AW + f.X + I; if (!ok[q]) continue;
+            static const float K[3] = {.375f, .25f, .0625f}; float d = (B[q * 4 + k] - v) / sd, w = K[std::abs(di)] * K[std::abs(dj)] * std::exp(-.5f * d * d); sum += w * B[q * 4 + k]; ws += w; }
+          A[id * 4 + k] = sum / ws; } } });
+      for (auto& t : th) t.join(); }
+    for (int it = 0; it < 12; it++) { std::vector<uint8_t> was = ok; for (int j = -1; j <= f.H; j++) for (int i = -1; i <= f.W; i++) { size_t id = (size_t)(f.Y + j) * AW + f.X + i; if (was[id]) continue; float v[4] = {0, 0, 0, 0}; int c = 0;
+      for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) { int I = i + di, J = j + dj; if (I < -1 || J < -1 || I > f.W || J > f.H) continue; size_t q = (size_t)(f.Y + J) * AW + f.X + I; if (!was[q]) continue; c++; for (int k = 0; k < 4; k++) v[k] += A[q * 4 + k]; }
+      if (c) { ok[id] = 1; for (int k = 0; k < 4; k++) A[id * 4 + k] = v[k] / c; } } }
+  }
+  std::vector<uint16_t> half(A.size()); for (size_t i = 0; i < A.size(); i++) half[i] = toHalf(A[i]);
+  { std::ofstream bf(out + "/flat.bin", std::ios::binary); bf.write((const char*)half.data(), half.size() * 2); }
+  // (each: the picture's u, v = x + mm-along * k)
+  js << "  \"flat\": {\"w\": " << AW << ", \"h\": " << AH << ", \"at\": {"; bool first = true;
+  for (const Flat& f : F) { float a0 = dot(f.o, f.u), b0 = dot(f.o, f.v), ku = f.W / f.w / AW, kv = f.H / f.h / AH; js << (first ? "" : ", ") << "\"" << f.name << "\": [" << (float)f.X / AW - a0 * ku << ", " << (float)f.Y / AH - b0 * kv << ", " << ku << ", " << kv << "]"; first = false; }
+  js << "}},\n";
+}
+
 int main(int argc, char** argv) {
   std::string scene, out, probes; Params P; float photonK = 1; int threads = (int)std::thread::hardware_concurrency(); float cellT = 60; int axisMax = 64; std::string test;
   for (int i = 1; i < argc; i++) {
@@ -692,7 +783,11 @@ int main(int argc, char** argv) {
   double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   {
     std::ofstream jf(out + "/room.json");
-    jf << "{\n  \"key\": \"" << S.key << "\",\n  \"cases\": " << S.cases << ",\n  \"n\": [" << n[0] << ", " << n[1] << ", " << n[2] << "],\n"
+    jf.precision(9);
+    jf << "{\n  \"key\": \"" << S.key << "\",\n";
+    traceFlats(S, C, out, jf, P.seed, threads);
+    fprintf(stderr, "flats: %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() - secs);
+    jf << "  \"cases\": " << S.cases << ",\n  \"n\": [" << n[0] << ", " << n[1] << ", " << n[2] << "],\n"
        << "  \"org\": [" << lo[0] << ", " << lo[1] << ", " << lo[2] << "],\n  \"cell\": [" << cell[0] << ", " << cell[1] << ", " << cell[2] << "],\n"
        << "  \"bounds\": [" << S.bounds[0] << ", " << S.bounds[1] << ", " << S.bounds[2] << ", " << S.bounds[3] << ", " << S.bounds[4] << ", " << S.bounds[5] << "],\n"
        << "  \"textures\": [\"sky.r\", \"sky.g\", \"sky.b\", \"sconces\", \"lamps\", \"fill\"],\n  \"scales\": [1, 1, 1, 1, 1, 1],\n"

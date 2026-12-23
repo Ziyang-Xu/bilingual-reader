@@ -20,24 +20,24 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797981299';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797981299';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797981299';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797981299';
-import { viewReady } from './outdoor.js?v=1797981299';
-import { mountsReady } from './mounts.js?v=1797981299';
-import { galleryReady } from './chamber.js?v=1797981299';
-import { ROOM, MAP_ON } from './chamber.js?v=1797981299';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797981299';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797981299';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797981299';
-import { bindingReady, hasBinding, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797981299';
-await Promise.race([bindingReady, new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797981299';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797981299';
-import { deskWatch } from './deskwatch.js?v=1797981299';
-import { makePost } from './post.js?v=1797981299';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797981299';
+import { deskLamp } from './desklamp.js?v=1797987108';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797987108';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797987108';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797987108';
+import { viewReady } from './outdoor.js?v=1797987108';
+import { mountsReady } from './mounts.js?v=1797987108';
+import { galleryReady } from './chamber.js?v=1797987108';
+import { ROOM, MAP_ON } from './chamber.js?v=1797987108';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797987108';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797987108';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797987108';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797987108';
+await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797987108';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797987108';
+import { deskWatch } from './deskwatch.js?v=1797987108';
+import { makePost } from './post.js?v=1797987108';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797987108';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -853,7 +853,9 @@ function paperOf() {
 }
 // the headbands' silk (and the bookmark's leather): a colour the book's own
 const ribbonHue = (title) => [[150, 26, 38], [28, 70, 52], [40, 52, 110], [170, 120, 40]][hash(title + 'rib') % 4];
-// The bookmark: a stiff Victorian card, leather over board, a pointed arch at its head and a
+// The bookmark: a silk ribbon woven in colours, as Thomas Stevens's of Coventry were (binding.js: a real one's picture), mounted
+// on a card, pointed at its foot, a gold tassel on the point. Without its picture (this machine only) a plainer one:
+// a stiff Victorian card, leather over board, a pointed arch at its head and a
 // notch cut in its foot, tooled in gold. Lying in the book it stands out of the head of the leaves;
 // taken out as the book is opened and laid on the table beside it (where the reader shows it too).
 // x from the spine, y down the page (as the scene's)
@@ -862,7 +864,9 @@ const ribbonHue = (title) => [[150, 26, 38], [28, 70, 52], [40, 52, 110], [170, 
 // the book. And it stays on the side it was laid on: markSides, as the book was opened)
 const markSides = new Map();
 function markOf(g, cs, title) {
-  const bw = g.H * .1, bl = g.H * .46, th = Math.max(.8, g.H / 900), sh = g.H * .012;
+  const silk = markSilk(), bw = g.H * .1, bl = silk ? bw * silk.ribbon.height / silk.ribbon.width : g.H * .46;
+  const th = silk ? Math.max(1.6, g.H / 330) : Math.max(.8, g.H / 900), sh = g.H * .012;
+  const tl = silk ? bw * silk.tassel.height / silk.tassel.width : 0;      // (its tassel, from just within the point on)
   const stick = bl * .12;
   const inBook = { x: g.W * .64, y: -stick + bl / 2, a: 0 };
   // beside the book, where the window has room: right of it, else left, else above it. (Never on the
@@ -880,17 +884,32 @@ function markOf(g, cs, title) {
   const aside = side === 'r' ? { x: cs.XO + pad + bw / 2, y: g.H * .42, a: -.05 }
     : side === 'l' ? { x: -cs.XO - pad - bw / 2, y: g.H * .42, a: .05 }
     : { x: g.W * .45, y: cs.Y0 - pad - bw / 2, a: Math.PI / 2 - .04 };
-  return { bw, bl, th, inBook, aside, sh, side };
+  return { bw, bl, th, tl, pv: sh + tl, inBook, aside, sh, side };
 }
 // its outline (y down from its head, x from its left edge)
+const MARK_UP = .0174;                                 // (the tassel's picture begins so much of its width above the point)
 function markPath(p, bw, bl) {
+  if (markSilk()) { const y = bl * .892; p.moveTo(0, 0); p.lineTo(bw, 0); p.lineTo(bw, y); p.lineTo(bw * .5, bl); p.lineTo(0, y); p.lineTo(0, 0); return; }
   const a = bw * .62, n = bw * .42;
   p.moveTo(0, bl); p.lineTo(0, a);
   p.quadraticCurveTo(0, a * .3, bw / 2, 0); p.quadraticCurveTo(bw, a * .3, bw, a);
   p.lineTo(bw, bl); p.lineTo(bw / 2, bl - n); p.lineTo(0, bl);
 }
 function markTex(bw, bl, title) {
-  const s = Math.min(3, (devicePixelRatio || 1) * 1.5), [c, x] = canvas(bw, bl, s);
+  const silk = markSilk();
+  const s = Math.min(silk ? 4 : 3, (devicePixelRatio || 1) * 1.5), [c, x] = canvas(bw, bl, s);
+  if (silk) {
+    x.save(); x.beginPath(); markPath(x, bw, bl); x.closePath(); x.clip();
+    x.imageSmoothingQuality = 'high'; x.drawImage(silk.ribbon, 0, 0, bw, bl);
+    // (the card's edge under it, turned over a little: light on the side of the light, dark on the other)
+    const e = Math.max(.7, bw * .018);
+    for (const [dx, dy, col] of [[e, e, 'rgba(255,250,232,.5)'], [-e, -e, 'rgba(40,24,10,.5)']]) {
+      x.save(); x.beginPath(); x.rect(-bw, -bw, bw * 3, bl + 2 * bw); x.translate(dx, dy); markPath(x, bw, bl); x.closePath(); x.translate(-dx, -dy);
+      x.shadowColor = col; x.shadowBlur = e * s; x.fillStyle = col; x.fill('evenodd'); x.restore();
+    }
+    x.restore();
+    return c;
+  }
   x.save(); x.beginPath(); markPath(x, bw, bl); x.closePath(); x.clip();
   leather(x, bw, bl, ribbonHue(title).map((v) => v * .7), rng(hash(title + 'mark')));
   grain(x, bw, bl, 16);
@@ -928,11 +947,21 @@ function markTex(bw, bl, title) {
   x.restore();
   return c;
 }
-// its shadow lying on the table (pad sh round it)
-function markShadow(bw, bl, sh) {
-  const s = Math.min(2, devicePixelRatio || 1), [c, x] = canvas(bw + 2 * sh, bl + 2 * sh, s);
+const MARK_EDGE = [176, 146, 92];                      // (the card's own edge, gilt long ago)
+function markTassel(bw, tl) {
+  const s = Math.min(4, (devicePixelRatio || 1) * 1.5), [c, x] = canvas(bw, tl, s);
+  x.imageSmoothingQuality = 'high'; x.drawImage(markSilk().tassel, 0, 0, bw, tl);
+  return c;
+}
+// its shadow lying on the table (pad sh round it, and as much over its head as the tassel is long below its point: its middle the card's)
+function markShadow(bw, bl, sh, pv = sh) {
+  const s = Math.min(2, devicePixelRatio || 1), [c, x] = canvas(bw + 2 * sh, bl + 2 * pv, s), silk = markSilk();
+  if (silk) {
+    x.save(); x.filter = `brightness(0) blur(${(sh * .16 * s).toFixed(2)}px) opacity(.62)`;
+    x.drawImage(silk.tassel, sh + sh * .1, pv + bl - bw * MARK_UP + sh * .16, bw, pv - sh); x.restore();
+  }
   x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = sh * .4 * s; x.shadowOffsetX = 10000 * s; x.shadowOffsetY = sh * .12 * s;
-  x.translate(sh - 10000, sh); x.beginPath(); markPath(x, bw, bl); x.closePath(); x.fillStyle = '#000'; x.fill();
+  x.translate(sh - 10000, pv); x.beginPath(); markPath(x, bw, bl); x.closePath(); x.fillStyle = '#000'; x.fill();
   return c;
 }
 // The book's shadow on the table in the room's light (the lamp's is worked out in the table's and
@@ -2083,24 +2112,35 @@ const light = () => new THREE.Vector3(-.35, .45, 1).normalize();
 // (a, clockwise as seen from above), tipped about its length (tip); its shadow under it on what is
 // beneath (the page or the table), further off and fainter the higher it is.
 function bookmark(g, book, cs, zt, rv) {
-  const m = markOf(g, cs, book.title), { bw, bl, th, sh } = m;
+  const m = markOf(g, cs, book.title), { bw, bl, th, sh, tl, pv } = m, silk = markSilk();
   markSides.set(book.title, m.side);
   const tex = texOf(once(`m|${book.title}|${bw.toFixed(1)}|${bl.toFixed(1)}`, () => markTex(bw, bl, book.title)));
+  if (silk) tex.anisotropy = 8;
   const shape = new THREE.Shape();
   markPath({ moveTo: (x, y) => shape.moveTo(x - bw / 2, bl / 2 - y), lineTo: (x, y) => shape.lineTo(x - bw / 2, bl / 2 - y),
     quadraticCurveTo: (a, b, x, y) => shape.quadraticCurveTo(a - bw / 2, bl / 2 - b, x - bw / 2, bl / 2 - y) }, bw, bl);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: th, bevelEnabled: false, curveSegments: 10 });
+  const bv = th * .3;                                          // (its edges rounded over, within its outline)
+  const geo = new THREE.ExtrudeGeometry(shape, silk ? { depth: th - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelOffset: -bv, bevelSegments: 3, curveSegments: 10 } : { depth: th, bevelEnabled: false, curveSegments: 10 });
+  if (silk) geo.translate(0, 0, bv);
   { const p = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + bw / 2) / bw, (bl / 2 - p.getY(i)) / bl);
     uv.needsUpdate = true; }
-  const edge = solidTex(ribbonHue(book.title).map((v) => v * .45));
+  const edge = solidTex(silk ? MARK_EDGE : ribbonHue(book.title).map((v) => v * .45));
   const card = new THREE.Mesh(geo, [litMat(tex, { k: .6, lo: .3, side: THREE.DoubleSide }), litMat(edge, { k: .6, lo: .3, opaque: true })]);
+  // (the tassel: its picture laid up in sheets, one over another, as deep as its threads lie: from above it is the picture, from aside it has a thickness)
+  if (silk) {
+    const n = 6, P = [], U = [], I = [], y0 = -bl / 2 + bw * MARK_UP, y1 = y0 - tl;
+    for (let i = 0; i < n; i++) { const z = th * (.12 + 1.25 * i / (n - 1)), b = P.length / 3; P.push(-bw / 2, y0, z, bw / 2, y0, z, bw / 2, y1, z, -bw / 2, y1, z); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(b, b + 2, b + 1, b, b + 3, b + 2); }
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); tg.setIndex(I); tg.computeVertexNormals();
+    const tm = litMat(texOf(once(`mt|${bw.toFixed(1)}`, () => markTassel(bw, tl))), { k: .6, lo: .3 }); tm.depthWrite = false;
+    const ta = new THREE.Mesh(tg, tm); ta.frustumCulled = false; ta.renderOrder = 21; card.add(ta); card.userData.more = tm;
+  }
   card.frustumCulled = false; card.renderOrder = 20;
-  const sc_ = markShadow(bw, bl, sh), stex = texOf(sc_, { mip: false });
+  const sc_ = markShadow(bw, bl, sh, pv), stex = texOf(sc_, { mip: false });
   stex.flipY = true;                                                // (a plane's v runs up: its head at the top, as the card's)
   const smat = new THREE.MeshBasicMaterial({ map: stex, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(bw + 2 * sh, bl + 2 * sh), smat);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(bw + 2 * sh, bl + 2 * pv), smat);
   shadow.frustumCulled = false; shadow.renderOrder = 12;
   const grp = new THREE.Group(); grp.add(shadow, card);
   const Lw = new THREE.Vector3(0, 0, 1);
@@ -2122,7 +2162,7 @@ function bookmark(g, book, cs, zt, rv) {
     const k = 1 + h / 90; shadow.scale.set(k, k, 1);
   }
   const at = (where) => ({ ...m[where], z: where === 'inBook' ? .4 : zt + .02 });
-  return { grp, card, shadow, shadowPic: sc_, m, pose, at, setLight: (L) => { Lw.copy(L); for (const mt of card.material) mt.uniforms.L.value.copy(L); },
+  return { grp, card, shadow, shadowPic: sc_, m, pose, at, setLight: (L) => { Lw.copy(L); for (const mt of [...card.material, card.userData.more]) mt?.uniforms.L.value.copy(L); },
     setUnder: (f) => { under = f; } };
 }
 // the hand taking it out of the book and laying it beside it (u 0..1; back: 1..0): drawn up off the
@@ -4836,7 +4876,7 @@ async function ensureShelfNow(slide, deskList) {
   if (shelf && shelfMade === key) { shelf.positions(positions); if (deskList) shelf.setDesk(deskList); return shelf; }
   if (!renderer()) return null;
   const next = makeShelf({ litMat, texOf, canvas, grain, gold, leatherOf, ribbonHue, hash, rng, spineArt, cover, backCover, pageH: pageH(),
-    edgeTex, solidTex, leafEdgeTex, markPath, markTex, BANDS, BANDW, S: worldMm(), tableZ: TABLE_Z, positions, desk: window.Desk, LU,
+    edgeTex, solidTex, leafEdgeTex, markPath, markTex, markSilk, MARK_EDGE, BANDS, BANDW, S: worldMm(), tableZ: TABLE_Z, positions, desk: window.Desk, LU,
     focus: S.book?.id, prime: primeSome, wake: wakeDesk }, es, { Wv: innerWidth, Hv: innerHeight });
   if (worldMap) {
     worldMap.bindWall((mapCv) => {
@@ -5975,13 +6015,14 @@ let markMemo = null;
 function markLook() {
   const g = spread();
   if (!g || !S.book) return null;
-  const title = S.book.title, cs = caseOf(g), m = markOf(g, cs, title), { bw, bl, sh } = m;
+  const title = S.book.title, cs = caseOf(g), m = markOf(g, cs, title), { bw, bl, sh, tl, pv } = m;
   const key = [bw, bl, title, m.aside.x.toFixed(2), m.aside.y.toFixed(2), m.aside.a].join('|');
   if (markMemo?.key === key) return markMemo;
-  const dpr = devicePixelRatio || 1, [c, x] = canvas(bw + 2 * sh, bl + 2 * sh, dpr);
-  x.drawImage(markShadow(bw, bl, sh), 0, 0, bw + 2 * sh, bl + 2 * sh);
-  x.drawImage(once(`m|${title}|${bw.toFixed(1)}|${bl.toFixed(1)}`, () => markTex(bw, bl, title)), sh, sh, bw, bl);
-  markMemo = { key, c, x: m.aside.x, y: m.aside.y, w: bw + 2 * sh, h: bl + 2 * sh, a: m.aside.a };
+  const dpr = devicePixelRatio || 1, [c, x] = canvas(bw + 2 * sh, bl + 2 * pv, dpr);
+  x.drawImage(markShadow(bw, bl, sh, pv), 0, 0, bw + 2 * sh, bl + 2 * pv);
+  x.drawImage(once(`m|${title}|${bw.toFixed(1)}|${bl.toFixed(1)}`, () => markTex(bw, bl, title)), sh, pv, bw, bl);
+  if (tl) x.drawImage(once(`mt|${bw.toFixed(1)}`, () => markTassel(bw, tl)), sh, pv + bl - bw * MARK_UP, bw, tl);
+  markMemo = { key, c, x: m.aside.x, y: m.aside.y, w: bw + 2 * sh, h: bl + 2 * pv, a: m.aside.a };
   return markMemo;
 }
 // ------------------------------------------------------------------ for tests (tools/bookcheck)
@@ -6114,7 +6155,7 @@ function probe() {
   // points over and round the card, each inside the card or not, against how dark the shadow's
   // picture is where it lands on the shadow, as the texture lays it there
   if (mu === 1 || mu === 0) {
-    const k = sc.mark, { bw, bl, sh } = k.m, pic = k.shadowPic, tx = k.shadow.material.map;
+    const k = sc.mark, { bw, bl, sh, tl, pv } = k.m, pic = k.shadowPic, tx = k.shadow.material.map;
     const px = pic.getContext('2d').getImageData(0, 0, pic.width, pic.height).data;
     const path = new Path2D(); markPath(path, bw, bl); path.closePath();
     const ctx = document.createElement('canvas').getContext('2d');
@@ -6123,9 +6164,10 @@ function probe() {
     let bad = 0, n = 0;
     for (let i = -2; i <= 14; i++) for (let j = -2; j <= 26; j++) {
       const x = bw * i / 12, y = bl * j / 24;
+      if (tl && y > bl * .98) continue;                                         // (the tassel's own shade)
       const inside = ctx.isPointInPath(path, x, y);
       const w = new THREE.Vector3(x - bw / 2, bl / 2 - y, 0).applyMatrix4(card.matrixWorld).applyMatrix4(inv);
-      const u = w.x / (bw + 2 * sh) + .5, v = w.y / (bl + 2 * sh) + .5;          // (the plane's uv: v up)
+      const u = w.x / (bw + 2 * sh) + .5, v = w.y / (bl + 2 * pv) + .5;          // (the plane's uv: v up)
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
       const row = tx.flipY ? 1 - v : v;                                         // (the picture's rows, from its top)
       const a = px[(Math.min(pic.height - 1, Math.floor(row * pic.height)) * pic.width + Math.min(pic.width - 1, Math.floor(u * pic.width))) * 4 + 3] / 255;
@@ -6257,7 +6299,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797981299')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797987108')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
