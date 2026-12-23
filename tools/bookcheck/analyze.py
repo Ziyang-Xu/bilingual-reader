@@ -38,6 +38,17 @@ def skipped(t): return any(ts_ - .15 <= t <= ts_ + .6 for ts_ in skips)
 def frame_at(t):
     i = bisect.bisect_left(ts, t)
     return min(max(i, 0), len(ts) - 1)
+# (a busy machine: the recorder stops for a tenth of a second and more while the page draws on and the book moves. A frame beside such a gap is unlike its
+# neighbours because of what was not recorded. Only where the probe has the page drawing at its pace there, and something moving: a page that itself
+# stood still, or hung, has nothing lost between, and its one odd frame is a flash as ever)
+def dropped(i):
+    for a, b in ((i - 1, i), (i, i + 1)):
+        if a < 0 or b >= len(ts) or ts[b] - ts[a] < .12: continue
+        r = [x for x in frames if ts[a] - .03 <= x['t'] <= ts[b] and 'box' in x]
+        if len(r) < 5 or max(q['t'] - p['t'] for p, q in zip(r, r[1:])) > .1: continue
+        far = max(abs(p - q) for x in r for p, q in zip(x['box'], r[0]['box']))
+        if far > 4 or max(abs(x.get('phi', 0) - r[0].get('phi', 0)) for x in r) > .03 or max(abs(x.get('zoom', 1) - r[0].get('zoom', 1)) for x in r) > .003: return True
+    return False
 def when(t):
     return f'{act_at(t)} +{t - [ta for a, ta in acts if a == act_at(t)][0]:.2f}s (frame {frame_at(t)})' if act_at(t) != '-' else f'frame {frame_at(t)}'
 
@@ -425,6 +436,7 @@ for k in range(len(acts) - 1):
             moved = float((cells(np.abs(c - a)) > 6).mean()); la, lb, lc = (float(f_.mean()) for f_ in (a, b, c))
             if not alias and moved > .6 and min(la, lc) - 3 <= lb <= max(la, lc) + 3:
                 info(f'镜头横移时一排排的书对上了，前后两帧有 {moved:.0%} 的画面不同，亮度没有突变：{name}，帧 {i}（evidence_{i:05d}.jpg）'); continue
+            if not alias and dropped(i): warn(msg + '——录制在这里停过，画面在这期间走了一段，看不出来是不是'); continue
             if not alias: fail(msg); continue
             out_, sp_ = outside_cells(m_, leaf_box(i)), leaf_speed(i)
             if ar > .4 or out_ >= 2: fail(msg + f'——{"面积超过 40%" if ar > .4 else "在叶片的范围之外"}（{out_} 格在叶片的框外）：不是叶片梳齿的混叠')
@@ -445,7 +457,9 @@ for k in range(len(acts) - 1):
             # leave it. A light that fails takes from the whole window, and it comes out darker than both its neighbours)
             if not went_dark(*(float(L(k).mean()) for k in (i - 1, i, i + 1)), s, ar):
                 info(f'镜头快移时暗物扫过，整窗亮度没有变暗：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）'); continue
-            fail(f'暗一帧（大片画面只在这一帧变暗）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）')
+            msg = f'暗一帧（大片画面只在这一帧变暗）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）'
+            if dropped(i): warn(msg + '——录制在这里停过，画面在这期间走了一段，看不出来是不是')
+            else: fail(msg)
             evidence(i, np.minimum(cells(L(i - 1)), cells(L(i + 1))) - cells(L(i)))
     loc = [f for f in flashes if f[2] < .2] + [d for d in dips if d[2] < .2]
     if loc: info(f'{name}：{len(loc)} 处局部单帧变化（快速移动的东西经过，如翻页的纸和阴影；需要时看 step 截图），最强在帧 {max(loc, key=lambda f: f[1])[0]}')

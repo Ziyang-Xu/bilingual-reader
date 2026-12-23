@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798064179';
-import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798064179';
+import { loadGLB } from './glb.js?v=1798066116';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798066116';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)

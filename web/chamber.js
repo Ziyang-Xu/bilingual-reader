@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798064179';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798064179';
-import { forever } from './letgo.js?v=1798064179';
-import { roseFace, coveRelief } from './mounts.js?v=1798064179';
-import { furnish } from './furnish.js?v=1798064179';
-import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798064179';
-import { makeOutdoor, crown } from './outdoor.js?v=1798064179';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798064179';
-import { along, windowLight } from './daytime.js?v=1798064179';
-import { loadGLB } from './glb.js?v=1798064179';
-import { makeCrest } from './crest.js?v=1798064179';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798064179';
-import { makeFlame, flicker } from './flame.js?v=1798064179';
+import { ROOM_GLSL } from './room.js?v=1798066116';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798066116';
+import { forever } from './letgo.js?v=1798066116';
+import { roseFace, coveRelief } from './mounts.js?v=1798066116';
+import { furnish } from './furnish.js?v=1798066116';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798066116';
+import { makeOutdoor, crown } from './outdoor.js?v=1798066116';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798066116';
+import { along, windowLight } from './daytime.js?v=1798066116';
+import { loadGLB } from './glb.js?v=1798066116';
+import { makeCrest } from './crest.js?v=1798066116';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798066116';
+import { makeFlame, flicker } from './flame.js?v=1798066116';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798064179';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798066116';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -444,7 +444,7 @@ export function makeChamber(kit) {
   // going from a to b... seen from the room, a at the left), up to `top`, its end stiles' widths.
   // (o, for a run: base, its foot; z0, z1, its panels' foot and head; n, how many; drawers: [[z0, z1] ...] in each bay in
   // the panel's stead, each with its brass handles; around, false: no skirting run round the room)
-  function wainscot(runs, { around = true, skirts = [], more = null } = {}) {
+  function wainscot(runs, { around = true, skirts = [], more = null, veneer = 1 } = {}) {
     const r = rng(1907), WOOD = [84, 53, 34];
     // (figured: its dark veins half as dark, or each panel was a striped patch let into plain wood)
     const board = (key, w, h, tone, upright, seed, figured) => forever('wain|' + key, () => T(pbrCanvas(figured ? 'walnut_fine' : 'walnut', { w, h, tone, contrast: figured ? .55 : 1, rotate: upright }) || plankOf(w, h, tone, seed, upright), { repeat: true }));
@@ -462,8 +462,8 @@ export function makeChamber(kit) {
     const swap = (pr) => pr.map(([o, h]) => [h, o]);
     const finish = { gloss: .42, rough: .3, lacquer: 1, winK: .9 };
     const tints = [[1, 1, 1], [1.07, 1.04, 1.01], [.92, .91, .9]];
-    const wood = (key, tex) => tints.map((tint) => surf(tex, { ...finish, tint, solid: true }));
-    const M = { stile: wood('stile', stileT), rail: wood('rail', railT), field: wood('field', fieldT), bol: wood('bol', shaded('bol', swap(bolection), .14)),
+    const wood = (key, tex, k = 1) => tints.map((tint) => surf(tex, { ...finish, tint: tint.map((v) => v * k), solid: true }));
+    const M = { stile: wood('stile', stileT), rail: wood('rail', railT), field: wood('field', fieldT, veneer), bol: wood('bol', shaded('bol', swap(bolection), .14)),
       bev: wood('bev', shaded('bev', swap(bevel), .1)), skirt: surf(shaded('skirt', skirt, .12), { ...finish, solid: true }) };
     const bins = new Map(), put = (m, g, face) => { if (!bins.has(m)) bins.set(m, []); bins.get(m).push([g, face]); };
     const SK = 136, LOW = 82, HEAD = 62;                   // skirting, bottom rail, top rail under the chair rail
@@ -726,10 +726,11 @@ export function makeChamber(kit) {
     for (let i = 0; i < ARCH; i++) { const [[xa, za], [xb, zb]] = [archPts[i], archPts[i + 1]], u = i / ARCH * 7, v = (i + 1) / ARCH * 7;
       reveal.add([[xa, Yw, za], [xb, Yw, zb], [xb, back, zb], [xa, back, za]], [[0, u], [0, v], [1, v], [1, u]]); }
     add(reveal.geo(), jambM, -13);
-    // (each side a tall panel within its bead, as the shutters folded into it would show)
+    // (each side a tall panel within its bead, as the shutters folded into it would show; its veneer a darker one than the room's: with the whole sky on
+    // it, the paler came out blond in walnut frames, and orange at dusk)
     const inTo = back - 46;
     wainscot([[[x0, Yw], [x0, inTo], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }],
-      [[x1, inTo], [x1, Yw], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }]], { around: false, more: ({ put, M, cock }) => {
+      [[x1, inTo], [x1, Yw], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }]], { around: false, veneer: .74, more: ({ put, M, cock }) => {
       // (and the lining goes on round the arch: stiles, a rail at each foot, one long panel bent to it within its bead, two leaves of
       // veneer matched down its middle; its edge toward the room closed, along the jambs too)
       const D = 14, R = archR - D, ya = Yw + 24, yb = inTo - 24, ym = (ya + yb) / 2, a0 = 44 / R, N = 96, whole = [0, Math.PI], field = [a0, Math.PI - a0];

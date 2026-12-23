@@ -8,7 +8,7 @@
 //
 // Desk mm: x from the desk's middle (the open book's) to the right, y up (the study's desk, shelf.js).
 import * as THREE from './vendor/three.module.js';
-import { makeWatch, EXTENT, REST } from './watch.js?v=1798064179';
+import { makeWatch, EXTENT, REST } from './watch.js?v=1798066116';
 
 const KEY = 'studyWatch';
 const FACE = /[?&]face=/.test(location.search);
