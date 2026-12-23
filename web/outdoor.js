@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798046384';
-import { effectiveSunDate } from './solar.js?v=1798046384';
-import { skyMode } from './daytime.js?v=1798046384';
-import { forever } from './letgo.js?v=1798046384';
+import { starMap, CELL, WIDE } from './stars.js?v=1798048218';
+import { effectiveSunDate } from './solar.js?v=1798048218';
+import { skyMode } from './daytime.js?v=1798048218';
+import { forever } from './letgo.js?v=1798048218';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -577,11 +577,16 @@ vec3 starsAt(vec2 at, float px) {
     vec4 s = texelFetch(tStars, ivec2(cell), 0);
     if (s.b == 0.0) continue;
     vec2 d = radians((cell + s.rg - p) * ${CELL.toFixed(2)}) * vec2(cos(at.y), 1.0);
-    float flux = pow(10.0, -0.4 * ((1.0 - s.b) * 7.97 - 4.0));                  // (one: the second magnitude, the Dipper's)
+    float flux = pow(10.0, -0.4 * ((1.0 - s.b) * 7.97 - 4.0)) * (1.0 + 11.0 * fine);   // (one: the second magnitude, the Dipper's; more of its light through the field glass)
     float r = px * (0.8 + 0.36 * pow(flux, 0.33)), h = hash(cell);
     float tw = 1.0 + (0.1 + 0.3 * exp(-at.y * 7.0)) * sin(time * (1.4 + 2.6 * h) + h * 400.0);
     float k = min(1.6, 1.4 * pow(flux, 0.3)) * tw;
     sum += mix(vec3(0.8, 0.88, 1.0), vec3(1.0, 0.8, 0.58), smoothstep(-0.1, 1.7, s.a * 2.55 - 0.4)) * k * (exp(-dot(d, d) / (r * r)) + 0.05 * min(flux, 3.0) * exp(-length(d) / (r * 2.2)));
+  }
+  if (fine > 0.5) {                                    // (and those the bare eye does not see, no catalogue's)
+    vec2 q = degrees(at) / 0.13, c = floor(q); float h = hash(c + 3.0);
+    vec2 d = radians((c + 0.2 + 0.6 * vec2(hash(c + 11.0), hash(c + 29.0)) - q) * 0.13) * vec2(cos(at.y), 1.0);
+    if (h > 0.8) sum += vec3(0.82, 0.88, 1.0) * (0.12 + 0.5 * pow((h - 0.8) * 5.0, 3.0)) * exp(-dot(d, d) / (px * px * 0.9));
   }
   return sum * smoothstep(0.015, 0.22, at.y);                                  // (drowned in the haze near the roofs)
 }
@@ -594,7 +599,7 @@ vec3 nightLook(vec3 c, float L, vec2 uv, float skyK, float depth, float wet, vec
   vec2 m = (uv - moonAt) * vec2(aspect, 1.0);
   float md = length(m), R = 0.0125;
   float disc = 1.0 - smoothstep(R * 0.93, R * 1.04, md);
-  vec3 face = textureLod(tMoon, vec2(0.5) + vec2(m.x, -m.y) / (2.08 * R), log2(192.0 * px / (2.08 * R * place.w))).rgb * vec3(1.0, 0.985, 0.93);
+  vec3 face = textureLod(tMoon, vec2(0.5) + vec2(m.x, -m.y) / (2.08 * R), log2(float(textureSize(tMoon, 0).x) * px / (2.08 * R * place.w))).rgb * vec3(1.0, 0.985, 0.93);
   sky += vec3(0.19, 0.23, 0.33) * exp(-md * 19.0) * (1.0 - 0.4 * cloud);
   sky = mix(sky, face, disc * (1.0 - 0.55 * cloud));
   if (ground > 0.5) {
@@ -801,10 +806,19 @@ void main() {
   // (looked down past the photo's foot, from close by the window: the clipped hedge at its foot goes
   // on, a clean piece of it laid over and over, two lays crossed in patches and bent a little so that
   // none can tell, darker as it goes down under the sill)
-  if (ground > 0.5 && uv.y > footAt - 0.006) {
+  // (its paths go on past the photograph's foot, over the grass there, to where they come under the trees)
+  float on_ = 0.0;
+  if (ground > 0.5 && uv.y > footAt - 0.036) {
+    on_ = smoothstep(footAt - 0.006, footAt + 0.004, uv.y);
+    if (on_ < 1.0 && far < 0.0) {
+      vec2 px = vec2(1.0, -1.0) / planAt.zw;
+      on_ = max(on_, smoothstep(0.35, 0.65, textureGrad(tForm, vec2((lie.x - planAt.x) / planAt.z, 1.0 - (lie.y - planAt.y) / planAt.w), lieX * px, lieY * px).b) * smoothstep(footAt - 0.036, footAt - 0.032, uv.y));
+    }
+  }
+  if (on_ > 0.0) {
     vec3 near = below(vec3(ro.xy, up_), lie, lieX, lieY, way);
-    c = mix(c, near, smoothstep(footAt - 0.006, footAt + 0.004, uv.y));
-  } else if (uv.y > footAt) {
+    c = mix(c, near, on_);
+  } else if (ground < 0.5 && uv.y > footAt) {
     vec2 g = vec2(uv.x * aspect, uv.y);
     vec2 from = foot.xy, size = foot.zw;
     vec2 p = (uv + (vec2(noise(g * 23.0), noise(g * 31.0 + 17.0)) - 0.5) * 0.018 - from) / size * 0.5;
@@ -881,7 +895,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798046384'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798048218'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with

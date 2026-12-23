@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798046384';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798046384';
-import { forever } from './letgo.js?v=1798046384';
-import { roseFace } from './mounts.js?v=1798046384';
-import { furnish } from './furnish.js?v=1798046384';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798046384';
-import { makeOutdoor, crown } from './outdoor.js?v=1798046384';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798046384';
-import { along, windowLight } from './daytime.js?v=1798046384';
-import { loadGLB } from './glb.js?v=1798046384';
-import { makeCrest } from './crest.js?v=1798046384';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798046384';
-import { makeFlame, flicker } from './flame.js?v=1798046384';
+import { ROOM_GLSL } from './room.js?v=1798048218';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798048218';
+import { forever } from './letgo.js?v=1798048218';
+import { roseFace } from './mounts.js?v=1798048218';
+import { furnish } from './furnish.js?v=1798048218';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798048218';
+import { makeOutdoor, crown } from './outdoor.js?v=1798048218';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798048218';
+import { along, windowLight } from './daytime.js?v=1798048218';
+import { loadGLB } from './glb.js?v=1798048218';
+import { makeCrest } from './crest.js?v=1798048218';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798048218';
+import { makeFlame, flicker } from './flame.js?v=1798048218';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798046384';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798048218';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -400,7 +400,8 @@ export function makeChamber(kit) {
       }),
     }));
   };
-  const flatTex = (key, rgb) => once('chflat|' + key, () => T(keep('flat|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); grain(x, 8, 8, 8); return c; }), { repeat: true }));
+  // (one even colour: eight pixels of grain drawn out over a cornice were clouds a hand wide)
+  const flatTex = (key, rgb) => once('chflat|' + key, () => T(keep('even|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); return c; }), { repeat: true }));
   const goldTex = once('roomGold', () => { const [c, x] = canvas(192, 64, 2); x.fillStyle = gold(x, 0, 0, 192, 64); x.fillRect(0, 0, 192, 64); const r = rng(77); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .6 ? `rgba(92,58,18,${.08 + r() * .22})` : `rgba(255,236,178,${.08 + r() * .2})`; x.beginPath(); x.ellipse(r() * 192, r() * 64, .4 + r() * 2.4, .3 + r() * .9, r() * 3, 0, 7); x.fill(); } grain(x, 192, 64, 14); return T(c, { repeat: true }); });
   const brass = mat(goldTex, { solid: true, k: .42, lo: .45, gloss: 1, rough: .28, metal: 1, opaque: true });
   const mahogTex = forever('roomWalnut', () => T(pbrCanvas('walnut', { w: 1024, h: 256, band: [.1, .15], tone: [80, 50, 32], contrast: 1 }) || plankOf(768, 96, [82, 54, 36], 37, false), { repeat: true }));
@@ -767,11 +768,24 @@ export function makeChamber(kit) {
       // (every layer's depth, not the face's alone: the ones behind it, taken for the city seen through them, went with the city as the head moved)
       add(Q.geo(), own(grilleDepth(tex)), -11.1);
     }
-    // (its hand rail and foot rail, and the posts at its corners)
-    const iron = openAir(flatTex('railIron', '46,41,38'), {});
-    for (const [zs, r] of [[[Z + H, Z + H + 24], 21], [[Z - 16, Z], 12]]) {
-      box([-X - r, X + r], [Y + 6 - r, Y + 6 + r], zs, iron, -11.3); for (const x of [-X, X]) box([x - r, x + r], [back + 4, Y], zs, iron, -11.3);
-    }
+    // (its hand rail, foot rail and posts: of the same iron as the grille, a length of its own upper bar; the hand rail rounded over, the sky along its back)
+    const one = (...c) => { const t = own(new THREE.DataTexture(new Uint8Array([...c, 255]), 1, 1)); t.needsUpdate = true; return t; };
+    const bar = once('railBar', () => { const [c, x] = canvas(1024, 16, 1), t = T(c, { repeat: true }); x.fillStyle = 'rgb(70,60,54)'; x.fillRect(0, 0, 1024, 16); t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = 8;
+      grilleImage((img) => { x.drawImage(img, 60, 8, 1400, 14, 0, 0, 1024, 16); t.needsUpdate = true; }); return t; });
+    const iron = openAir(bar, { tint: [1.05, 1.05, 1.05], nor: one(128, 128, 255), arm: one(255, 178, 80) });
+    const course = (prof, order) => {                    // (a moulding run round the three sides, mitred at the corners; prof: [out, up] mm)
+      const P = [[-X, back + 4], [-X, Y + 6], [X, Y + 6], [X, back + 4]], O = [[-1, 0], [-1, 1], [1, 1], [1, 0]], Q = Quads(); let s0 = 0;
+      const lens = prof.map((p, i) => (i ? Math.hypot(p[0] - prof[i - 1][0], p[1] - prof[i - 1][1]) : 0)).map((d, i, a) => a.slice(0, i + 1).reduce((q, e) => q + e, 0));
+      for (let i = 0; i < 3; i++) {
+        const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]);
+        Q.grid(prof.length - 1, 1, (u, v) => { const [o, z] = prof[u], [px, py] = P[i + v], [ox, oy] = O[i + v]; return [[px + ox * o, py + oy * o, z], [(s0 + v * L) / 1088, lens[u] / 10.9]]; });
+        s0 += L;
+      }
+      add(Q.geo(), iron, order);
+    };
+    const over = Array.from({ length: 13 }, (_, i) => { const t = Math.PI * i / 12; return [-Math.cos(t) * 24 * (1 - .12 * Math.sin(t) ** 8), Z + H + 7 + Math.sin(t) ** .7 * 19]; });
+    course([[-19, Z + H], [-24, Z + H + 2], ...over, [24, Z + H + 2], [19, Z + H], [-19, Z + H]], -11.3);
+    course([[-12, Z - 16], [-12, Z], [12, Z], [12, Z - 16], [-12, Z - 16]], -11.3);
     for (const x of [-X, -X / 2, X / 2, X]) box([x - 13, x + 13], [Y - 5, Y + 21], [Zf - 20, Z + H], iron, -11.3);
     // (the paving, its stone edge past the rail, nothing under it but the garden far below)
     const stone = openAir(pbrHas('terrace') ? forever('terrace', () => { const t = T(pbrCanvas('terrace', { w: 2048, h: 2048, contrast: 1 }), { repeat: true }); t.anisotropy = 16; return t; }) : flatTex('terraceFlat', '158,149,132'), {});

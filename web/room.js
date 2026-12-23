@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1798046384';
+import { IRR_GLSL } from './irradiance.js?v=1798048218';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}
@@ -61,8 +61,19 @@ float niche(vec3 mm) { return 1.0 - 0.8 * smoothstep(winY + 2.0, winY + 60.0, mm
 #ifdef FLATS
 uniform sampler2D irrFlat; uniform vec4 irrFl[7]; uniform float irrFlOn;
 vec4 flatAt(vec4 r, vec2 mm) { return texture(irrFlat, r.xy + mm * r.zw); }
+// (the cornice's cove, which the probes behind the plaster left in blotches: between the wall at its foot and the ceiling before
+// it, as it is turned; what the air has, from a little out in the room)
+bool inCove(vec3 mm, vec3 n) { return mm.z > 1814.0 && mm.z < 1919.5 && n.z < 0.6 && (mm.x < -1326.0 || mm.y > winY - 94.0); }
+vec3 offCove(vec3 mm) { return vec3(max(mm.x, -1290.0), min(mm.y, winY - 130.0), min(mm.z, 1790.0)); }
 vec4 flatLight(vec3 mm, vec3 n) {
   if (irrFlOn > 0.5) {
+    if (inCove(mm, n)) {
+      bool front = -n.y > n.x;
+      vec4 w = front ? flatAt(irrFl[0], vec2(mm.x, 1804.0)) : flatAt(irrFl[1], vec2(min(mm.y, winY - 12.0), 1804.0));
+      vec4 c = flatAt(irrFl[5], vec2(max(mm.x, -1318.0), min(mm.y, winY - 102.0)));
+      c.w += 0.55;                                           // (as the ceiling's own, irrRel)
+      return mix(w, c, smoothstep(0.1, 0.95, -n.z));
+    }
     if (mm.y > winY + 1.0) { if (mm.z > winRect.z - 12.0 && mm.z < winRect.z + 9.0 && n.z > 0.5) return flatAt(irrFl[6], mm.xy); return vec4(-1.0); }
     if (mm.z < -741.0 && n.z > 0.5) return flatAt(irrFl[4], mm.xy);
     if (mm.z > 1917.0 && n.z < -0.7) return flatAt(irrFl[5], mm.xy);
@@ -78,14 +89,17 @@ vec4 flatLight(vec3 mm, vec3 n) {
 vec3 shoulder(vec3 c) { return c / (1.0 + 0.32 * max(c.r, max(c.g, c.b))); }
 vec3 irrRel(vec3 wp, vec3 n) {
   vec3 mm = irrMm(wp), nn = normalize(n), uvw = irrAt(mm, nn);
+#ifdef FLATS
+  if (irrFlOn > 0.5 && inCove(mm, nn)) uvw = irrAt(offCove(mm), nn);
+#endif
   float f = irrEval(texture(irrT5, uvw), nn);
 #ifdef FLATS
   // (the even part drawn together as ever, but the shadows in it whole: what the flat has of what the air before it has)
   vec4 fl = flatLight(mm, nn);
   if (fl.x >= 0.0) {
-    vec3 sky = irrSky(mm, nn);
+    vec3 sky = irrSky(inCove(mm, nn) ? offCove(mm) : mm, nn);
     float a = clamp(fl.w / max(f, 0.05), 0.0, 1.25);
-    if (mm.z > 1917.0) a = 0.55 + a;                         // (the even light comes off the ceiling itself: what it has of its own)
+    if (mm.z > 1917.0 && !inCove(mm, nn)) a = 0.55 + a;                         // (the even light comes off the ceiling itself: what it has of its own)
     vec3 c = vec3(1.1, 1.05, 0.98) * (irrMix.x * pow(max(f, 0.05), irrMix.y) * mix(a, 1.0, 0.12));
     c *= mix(vec3(0.62, 0.52, 0.43), vec3(1.0), niche(mm));
     c += shoulder(envSky / max(studyTint, vec3(0.1)) * irrMix.z * fl.x * mix(vec3(1.0), sky / max(dot(sky, vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.8 * niche(mm)) * (1.0 - 0.8 * min(1.0, studyNight.x) * smoothstep(winY - 60.0, winY + 20.0, mm.y)));

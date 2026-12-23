@@ -31,6 +31,8 @@ export const grilleDepth = (tex) => new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: 'uniform sampler2D map; varying vec2 vU; void main() { float a = texture2D(map, vU).a; if (a < 0.5 - 0.35 * max(fwidth(a), 0.02)) discard; gl_FragColor = vec4(1.0); }',
 });
+// (the photograph itself, for a length of its bar)
+export function grilleImage(then) { const i = new Image(); i.onload = () => then(i); i.src = 'assets/iron/balcony.png'; }
 export function grilleTexture(done) {
   const t = new THREE.TextureLoader().load('assets/iron/balcony.png', done, undefined, () => {});
   t.premultiplyAlpha = true; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
