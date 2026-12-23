@@ -4,15 +4,16 @@
 import * as THREE from './vendor/three.module.js';
 
 let plate = null, rose = null;
+const FACE = /[?&]face=/.test(location.search);          // (the pages' photographer, faces.py: no study)
 const pic = async (n) => { const r = await fetch(n); if (!r.ok) throw new Error(n); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none' }); };
-const plateGot = (async () => {
+const plateGot = FACE ? null : (async () => {
   try {
     const at = 'assets/iron/escutcheon';
     const [shape, face, shadow] = await Promise.all([fetch(at + '.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error('escutcheon.json')))), pic(at + '.png'), pic(at + '_shadow.png')]);
     plate = { ...shape, face, shadow };
   } catch (e) { console.warn('mounts', e.message); }
 })();
-const roseGot = pic('assets/iron/rose.jpg').then((b) => { rose = b; }, (e) => console.warn('mounts', e.message));
+const roseGot = FACE ? null : pic('assets/iron/rose.jpg').then((b) => { rose = b; }, (e) => console.warn('mounts', e.message));
 export const mountsReady = Promise.all([plateGot, roseGot]);
 export const roseFace = () => rose;                      // (its picture: to a tenth beyond its ring, lit from its left)
 export const lockPlate = () => plate;

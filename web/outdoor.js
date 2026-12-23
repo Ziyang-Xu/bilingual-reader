@@ -14,6 +14,7 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
+import { forever } from './letgo.js?v=1798023775';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -491,12 +492,14 @@ async function loadView() {
     };
     const [photo, depth] = await Promise.all([bitmap(meta.photo), bitmap(meta.depth, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })]);
     const [ground, sides, sidesSky] = await Promise.all([meta.ground, meta.sides, meta.sidesSky].map((n) => (n ? bitmap(n).catch(() => null) : null)));
+    meta.aspect ||= photo.width / photo.height;          // (the photograph itself is let go of)
     view = { meta, photo, depth, ground: ground && sides && sidesSky ? ground : null, sides, sidesSky };
   } catch (e) { console.warn('window view', e); }
   return view;
 }
 // (looked for once, as the page comes up: the study waits for it)
-export const viewReady = loadView();
+// (not by the pages' photographer, faces.py: it has no study)
+export const viewReady = /[?&]face=/.test(location.search) ? Promise.resolve(null) : loadView();
 
 const LIGHTS = 24;
 // The photograph is set up for the eye looking across the desk (eye0): its pixel at (u, v) lies in the
@@ -798,13 +801,15 @@ function photoPane({ texOf, camPos, org, unitM }, { eye0, yw, win }) {
   const D = yw - eye0[1], halfX = Math.max(-win[0] + eye0[0], win[1] - eye0[0]) / D;
   const up = (win[3] - eye0[2]) / D, down = (eye0[2] - win[2]) / D;
   const w = Math.max(meta.span, halfX * 2.12, up / Math.max(.05, meta.horizon - .004) * aspect, meta.ground ? 0 : down / Math.max(.05, 1 - meta.horizon - .004) * aspect);   // (what lies lower than its foot, the ground by itself)
-  const tex = (img, o) => { const t = texOf(img, o); t.keep = false; return t; };
+  // (the same pictures whatever the window's size: laid on the card once, and let go of)
+  const tex = (key, img, o) => forever('view|' + key, () => texOf(img(), o));
   // (past its edges, looked at from far round: mirrored on, never drawn out into stripes)
-  const tp = tex(photo, {}); tp.anisotropy = 8; tp.wrapS = tp.wrapT = THREE.MirroredRepeatWrapping;
-  const td = tex(depth, { mip: false }); td.wrapS = td.wrapT = THREE.MirroredRepeatWrapping;
-  const patch = (i) => { const [c, x] = blank(1024, 1024); x.drawImage(view.ground, i * 1024, 0, 1024, 1024, 0, 0, 1024, 1024); const t = tex(c, { repeat: true }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+  const tp = tex('photo', () => photo, {}); tp.anisotropy = 8; tp.wrapS = tp.wrapT = THREE.MirroredRepeatWrapping;
+  const td = tex('depth', () => depth, { mip: false }); td.wrapS = td.wrapT = THREE.MirroredRepeatWrapping;
+  const patch = (i) => { const t = tex('ground' + i, () => { const [c, x] = blank(1024, 1024); x.drawImage(view.ground, i * 1024, 0, 1024, 1024, 0, 0, 1024, 1024); return c; }, { repeat: true }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
   const tl = view.ground ? patch(0) : tp, tw = view.ground ? patch(1) : tp;
-  const ts = view.ground ? tex(view.sides, {}) : tp, tk = view.ground ? tex(view.sidesSky, { mip: false }) : td; ts.anisotropy = 4;
+  const ts = view.ground ? tex('sides', () => view.sides, {}) : tp, tk = view.ground ? tex('sidesSky', () => view.sidesSky, { mip: false }) : td; ts.anisotropy = 4;
+  view.ground?.close?.();                              // (its two halves painted)
   const lights = Array.from({ length: LIGHTS }, (_, i) => new THREE.Vector4(...(meta.lights?.[i] || [0, 0, 1, 0])));
   const m = new THREE.ShaderMaterial({
     uniforms: { camPos, org: { value: org }, unitM: { value: unitM }, phase: { value: 1 }, time: { value: 0 }, tNoise: { value: noiseTex() },

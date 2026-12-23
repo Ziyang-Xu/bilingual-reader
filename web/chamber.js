@@ -16,20 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797991219';
-import { pbrCanvas, pbrTextures } from './pbr.js?v=1797991219';
-import { roseFace } from './mounts.js?v=1797991219';
-import { furnish } from './furnish.js?v=1797991219';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1797991219';
-import { makeOutdoor, crown } from './outdoor.js?v=1797991219';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797991219';
-import { along, windowLight } from './daytime.js?v=1797991219';
-import { loadGLB } from './glb.js?v=1797991219';
-import { makeCrest } from './crest.js?v=1797991219';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797991219';
-import { makeFlame, flicker } from './flame.js?v=1797991219';
+import { ROOM_GLSL } from './room.js?v=1798023775';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798023775';
+import { forever } from './letgo.js?v=1798023775';
+import { roseFace } from './mounts.js?v=1798023775';
+import { furnish } from './furnish.js?v=1798023775';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798023775';
+import { makeOutdoor, crown } from './outdoor.js?v=1798023775';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798023775';
+import { along, windowLight } from './daytime.js?v=1798023775';
+import { loadGLB } from './glb.js?v=1798023775';
+import { makeCrest } from './crest.js?v=1798023775';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798023775';
+import { makeFlame, flicker } from './flame.js?v=1798023775';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797991219';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798023775';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -46,7 +47,9 @@ async function loadGallery() {
   } catch (e) { console.warn('paintings', e); }
   return gallery;
 }
-export const galleryReady = Promise.all([loadGallery(), frameReady]);
+// (hung, they are on the card as textures of their own: the pictures let go of, their sizes kept)
+export function galleryLetGo() { for (const k in gallery || {}) { const b = gallery[k]; if (b.close) { gallery[k] = { width: b.width, height: b.height }; b.close(); } } }
+export const galleryReady = /[?&]face=/.test(location.search) ? Promise.resolve([]) : Promise.all([loadGallery(), frameReady]);   // (the pages' photographer, faces.py, has no study)
 
 // The world map on the left wall: off unless asked for (localStorage studyMap = '1'). It is to become a
 // plug-in of its own (ISSUE-08); until then a park landscape hangs there.
@@ -371,7 +374,7 @@ export function makeChamber(kit) {
   const flatTex = (key, rgb) => once('chflat|' + key, () => T(keep('flat|' + key, () => { const [c, x] = canvas(8, 8, 1); x.fillStyle = `rgb(${rgb})`; x.fillRect(0, 0, 8, 8); grain(x, 8, 8, 8); return c; }), { repeat: true }));
   const goldTex = once('roomGold', () => { const [c, x] = canvas(192, 64, 2); x.fillStyle = gold(x, 0, 0, 192, 64); x.fillRect(0, 0, 192, 64); const r = rng(77); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .6 ? `rgba(92,58,18,${.08 + r() * .22})` : `rgba(255,236,178,${.08 + r() * .2})`; x.beginPath(); x.ellipse(r() * 192, r() * 64, .4 + r() * 2.4, .3 + r() * .9, r() * 3, 0, 7); x.fill(); } grain(x, 192, 64, 14); return T(c, { repeat: true }); });
   const brass = mat(goldTex, { k: .42, lo: .45, gloss: 1, rough: .28, metal: 1, opaque: true });
-  const mahogTex = once('roomWalnut', () => T(pbrCanvas('walnut', { w: 1024, h: 256, band: [.1, .15], tone: [80, 50, 32], contrast: 1 }) || plankOf(768, 96, [82, 54, 36], 37, false), { repeat: true }));
+  const mahogTex = forever('roomWalnut', () => T(pbrCanvas('walnut', { w: 1024, h: 256, band: [.1, .15], tone: [80, 50, 32], contrast: 1 }) || plankOf(768, 96, [82, 54, 36], 37, false), { repeat: true }));
   const mahog = mat(mahogTex, { k: .55, lo: .3, gloss: .7, rough: .36, f0: .04, opaque: true });   // (walnut: oiled)
   const uvLong = (f, p) => p.map(([x, y, z]) => (f === 'z0' || f === 'z1' ? [x / 600, y / 150] : f[0] === 'y' ? [x / 600, z / 150] : [y / 600, z / 150]));
   const box = (xs, ys, zs, m, order = 0, faces) => add(Quads().box(xs, ys, zs, faces, uvLong).geo(), m, order);
@@ -386,17 +389,18 @@ export function makeChamber(kit) {
   // the panel's stead, each with its brass handles; around, false: no skirting run round the room)
   function wainscot(runs, { around = true, skirts = [] } = {}) {
     const r = rng(1907), WOOD = [84, 53, 34];
-    const board = (key, w, h, tone, upright, seed, figured) => once('wain|' + key, () => T(keep('wain|' + key, () => pbrCanvas(figured ? 'walnut_fine' : 'walnut', { w, h, tone, contrast: 1, rotate: upright }) || plankOf(w, h, tone, seed, upright)), { repeat: true }));
+    const board = (key, w, h, tone, upright, seed, figured) => forever('wain|' + key, () => T(pbrCanvas(figured ? 'walnut_fine' : 'walnut', { w, h, tone, contrast: 1, rotate: upright }) || plankOf(w, h, tone, seed, upright), { repeat: true }));
     const stileT = board('stile', 1024, 1024, WOOD, true, 31), railT = board('rail', 1024, 1024, WOOD.map((v) => v * 1.02), false, 37);
     const fieldT = board('field', 2048, 2048, [98, 62, 40], true, 41, true);
-    const strip = pbrCanvas('walnut', { w: 2048, h: 96, band: [.4, .05], tone: WOOD, contrast: 1 }) || plankOf(1024, 64, WOOD, 43, false);
+    let strip_ = null;
+    const strip = () => (strip_ ||= pbrCanvas('walnut', { w: 2048, h: 96, band: [.4, .05], tone: WOOD, contrast: 1 }) || plankOf(1024, 64, WOOD, 43, false));
     // profiles: [how far in from the opening's edge, how far out of the wall] (mm)
     const bolection = profile([0, 14], 0, [1.5, 18], [4, 20.5], [7.5, 21], [10.5, 19.5], [12.5, 16], 0, [14, 15], 0, [15, 13], [19, 9.5], [23, 7], [27, 5.6], 0, [31, 5]);
     const cock = profile([0, 14], 0, [.4, 22], [2.4, 23.4], [4.6, 22], 0, [5, 17], 0, [7, 19]);
     const bevel = profile([0, 5], 0, [31, 13.4], 0, [34, 13.6], 0, [34.5, 15.2]);
     // (a skirting's: [out of the wall, up from the floor])
     const skirt = profile([0, 0], [24, 0], 0, [24, 82], 0, bead([24, 82], [24, 98], 5), 0, [18, 100], 0, ogee([18, 100], [11, 122]), 0, [14, 124], [14, 132], 0, [6, 134], [0, 138]);
-    const shaded = (key, pr, deep) => once('wain|' + key, () => T(hollowed(strip, pr, deep), { repeat: true }));
+    const shaded = (key, pr, deep) => forever('wain|' + key, () => T(hollowed(strip(), pr, deep), { repeat: true }));
     const swap = (pr) => pr.map(([o, h]) => [h, o]);
     const finish = { gloss: .42, rough: .3, lacquer: 1, winK: .9 };
     const tints = [[1, 1, 1], [1.07, 1.04, 1.01], [.92, .91, .9]];
@@ -475,8 +479,8 @@ export function makeChamber(kit) {
 
   // ---------------------------------------------------------------- walls, floor, ceiling
   // (the Kronprinzenwerk's strapwork endpaper as a wallpaper, tools/study_assets/build_wallpaper.py; without it, a sprig)
-  const printed = pbrCanvas('wallpaper', { w: 1536, h: 1536, contrast: 1 }), PAPER = printed ? [330, 330] : [96, 128];
-  const paper = once('paper', () => T(printed || keep('paper', () => wallpaperCanvas(canvas, grain)), { repeat: true }));
+  const printed = pbrHas('wallpaper'), PAPER = printed ? [330, 330] : [96, 128];
+  const paper = forever('paper', () => T(pbrCanvas('wallpaper', { w: 1536, h: 1536, contrast: 1 }) || wallpaperCanvas(canvas, grain), { repeat: true }));
   const paperM = surf(paper);
   const frieze = flatTex('frieze', '122,112,90');
   const RAIL = 100, FRIEZE = 1225;
@@ -555,9 +559,9 @@ export function makeChamber(kit) {
   fl(Xl, Xr, Yb, Yw, Zf, parquet, scanned ? [3400, 3400] : [2400, 300], -18, { gloss: .24, rough: .44 });
   // (the Emperor's Carpet, once the Habsburgs' own, down the length of the room, its fringe a fingerbreadth of bare warp;
   // without its picture, one drawn)
-  const woven = pbrCanvas('carpet', { w: 3584, h: 1600, contrast: 1 });
+  const woven = pbrHas('carpet');
   if (woven) {
-    const [cx0, cx1, cy0, cy1] = [-1010, 1010, -3560, 960], t = once('carpet', () => { const c = T(woven); c.anisotropy = 16; return c; });
+    const [cx0, cx1, cy0, cy1] = [-1010, 1010, -3560, 960], t = forever('carpet', () => { const c = T(pbrCanvas('carpet', { w: 3584, h: 1600, contrast: 1 })); c.anisotropy = 16; return c; });
     add(quad([[cx0, cy1, Zf + 5], [cx1, cy1, Zf + 5], [cx1, cy0, Zf + 5], [cx0, cy0, Zf + 5]], [[1, 0], [1, 1], [0, 1], [0, 0]]), surf(t, { amb: .4, velvet: 1, tint: [.74, .71, .7] }), -17);
     const fringe = once('carpetFringe', () => { const [c, x] = canvas(512, 24, 2), q = rng(61); for (let i = 0; i < 300; i++) { x.strokeStyle = `rgba(${150 + q() * 40 | 0},${132 + q() * 36 | 0},${98 + q() * 30 | 0},.95)`; x.lineWidth = .9 + q() * .6; x.beginPath(); const a = i / 300 * 512; x.moveTo(a, 0); x.quadraticCurveTo(a + (q() - .5) * 3, 12, a + (q() - .5) * 5, 17 + q() * 7); x.stroke(); } return T(c, { repeat: true }); });
     const fm = surf(fringe, { cut: .4 });
@@ -641,7 +645,7 @@ export function makeChamber(kit) {
   {
     const { x0, x1, z0, z1 } = win, back = Yw + ROOM.deep;
     // (the reveal panelled in walnut, as the shutters folded into it would be)
-    const jamb = once('jamb', () => T(pbrCanvas('walnut', { w: 512, h: 1024, band: [.7, .25], tone: [84, 53, 34], contrast: 1, rotate: true }) || plankOf(128, 1024, [86, 58, 40], 57, true), { repeat: true }));
+    const jamb = forever('jamb', () => T(pbrCanvas('walnut', { w: 512, h: 1024, band: [.7, .25], tone: [84, 53, 34], contrast: 1, rotate: true }) || plankOf(128, 1024, [86, 58, 40], 57, true), { repeat: true }));
     const jambM = surf(jamb, { amb: .45, gloss: .2, rough: .5, winK: .8 });
     // (the sashes against the sky: their faces toward the room in its shade, the day behind them)
     const sashM = surf(jamb, { amb: .55, gloss: .22, rough: .46, winK: .05, tint: [.82, .8, .78] });
@@ -741,7 +745,7 @@ export function makeChamber(kit) {
     }
     for (const x of [-X, -X / 2, X / 2, X]) box([x - 13, x + 13], [Y - 5, Y + 21], [Zf - 20, Z + H], iron, -11.3);
     // (the paving, its stone edge past the rail, nothing under it but the garden far below)
-    const stone = openAir(pbrCanvas('terrace', { w: 2048, h: 2048, contrast: 1 }) ? once('terrace', () => { const t = T(pbrCanvas('terrace', { w: 2048, h: 2048, contrast: 1 }), { repeat: true }); t.anisotropy = 16; return t; }) : flatTex('terraceFlat', '158,149,132'), {});
+    const stone = openAir(pbrHas('terrace') ? forever('terrace', () => { const t = T(pbrCanvas('terrace', { w: 2048, h: 2048, contrast: 1 }), { repeat: true }); t.anisotropy = 16; return t; }) : flatTex('terraceFlat', '158,149,132'), {});
     const E = 70, zf = Zf - 20;
     add(quad([[-X - E, Y + E, zf], [X + E, Y + E, zf], [X + E, back - 20, zf], [-X - E, back - 20, zf]], [[(-X - E) / 2000, (Y + E) / 2000], [(X + E) / 2000, (Y + E) / 2000], [(X + E) / 2000, back / 2000], [(-X - E) / 2000, back / 2000]]), stone, -11.4);
   }
@@ -853,7 +857,7 @@ export function makeChamber(kit) {
       norMap: loadPbrTex(FRAME_NOR, { normal: true, onLoad: got }), norGL: true, norStr: .9, tint: [1.04, .96, .81], metal: .5, rough: .42, alphaCut: .05 }))), -7, M);
     else add(moulding(rect, goldBody.pr, wallAt, { closed: true, uvL: 300, v: goldBody.v, frame: true }), lit(frameAcanthus || frameTex, { k: .55, lo: .34, gloss: .7, rough: .4, metal: .85, relief: goldRelief }), -7, M);
     if (!carved) add(moulding(rect, slipBody.pr, wallAt, { closed: true, uvL: 200, v: slipBody.v, frame: true }), lit(ebon, { k: .5, gloss: .8, rough: .3, f0: .045, relief: slipRelief }), -7, M);
-    const tex = bmp ? once('painting|' + key, () => { const t = T(rebated(hasBinding() && !carved ? banded(bmp, bmp.width / pw) : bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
+    const tex = bmp ? forever('painting|' + key, () => { const t = T(rebated(hasBinding() && !carved ? banded(bmp, bmp.width / pw) : bmp, bmp.width / pw)); t.anisotropy = 8; return t; })
       : once('picture|' + kind, () => T(rebated(keep(`picture|${kind}|${pw | 0}|${ph | 0}`, () => paintingCanvas(canvas, grain, rng, kind, Math.round(pw / 1.6), Math.round(ph / 1.6))), Math.round(pw / 1.6) / pw)));
     add(quad([[-pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, ph / 2], [pw / 2, -2 - 2.4 * s, -ph / 2], [-pw / 2, -2 - 2.4 * s, -ph / 2]]), lit(tex, { k: .34, lo: .55, gloss: .35, rough: .3, f0: .035 }), -6, M);
     return h;                                                   // (its frame's height)
@@ -1039,7 +1043,7 @@ export function makeChamber(kit) {
 
     // Archival silver-gelatin portrait set inside a bevel-cut ivory museum passe-partout mat
     const ottoBmp = gallery?.otto;
-    const ottoTex = once('painting|ottoFramedV3', () => {
+    const ottoTex = forever('painting|ottoFramedV3', () => {
       const Wp = 440, Hp = 560;
       const [c, x] = canvas(Wp, Hp, 1);
       // Warm museum cotton rag passe-partout mat

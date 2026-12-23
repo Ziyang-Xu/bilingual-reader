@@ -3,7 +3,8 @@
 // Matches desklamp.js's authentic burnished metal contrast (0% chalky diffuse on metals, deep dark reflection
 // troughs beside crisp window/lamp specular glints) while sharing book.js's exact LU study lighting uniforms!
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797991219';
+import { letGo } from './letgo.js?v=1798023775';
+import { ROOM_GLSL } from './room.js?v=1798023775';
 
 const PBR_VS = `
 varying vec3 vN, vP;
@@ -245,6 +246,7 @@ export function loadPbrTex(url, { repeat = false, normal = false, straight = fal
     .then((bmp) => {
       if (!bmp) return;
       tex.image = bmp;
+      letGo(tex);
       // (drawn already with the placeholder, its place on the card is 2 × 2 and cannot grow: let go,
       // to be made anew. Without this the picture, if late, never showed: the parrot stayed grey)
       tex.dispose();

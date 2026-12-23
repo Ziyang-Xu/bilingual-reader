@@ -79,6 +79,8 @@ class Pipe:
              "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
              "--disable-background-networking", "--disable-component-update", "--mute-audio",
              "--hide-scrollbars", "--force-color-profile=srgb",
+             # (a page left is not kept: its half gigabyte of pictures with it)
+             "--disable-features=BackForwardCache",
              # the reader's pixel ratio as the screen's own: emulated (Emulation.setDeviceMetricsOverride)
              # the fonts are measured otherwise, every line a fraction of a pixel off the reader's
              # (the spacing seemed to change as a turn began and ended)
