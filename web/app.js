@@ -1135,7 +1135,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798056371';
+    el.src = 'pagecurl.js?v=1798062667';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1349,7 +1349,7 @@ async function fetchPage(p) {
   if (pre) { S.prefetched.delete(key); const d = await pre; if (d) return d; }
   // no-cache = revalidate: pages are rebuilt in the background (new paragraphing, translations)
   const r = await fetch(`data/${S.book.id}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' });
-  return r.ok ? r.json() : null;
+  return r.ok ? Sane.page(await r.json()) : null;
 }
 
 // ---------------------------------------------------------------- reading signal
@@ -1439,7 +1439,7 @@ function prefetchNext(dir) {
       const key = `${book}/${p}`;
       if (!hasPage(S.book, p) || S.prefetched.has(key)) continue;
       const job = fetch(`data/${book}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' })
-        .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        .then((r) => (r.ok ? r.json() : null)).then(Sane.page).catch(() => null);
       S.prefetched.set(key, job);
       job.then((d) => {
         if (!d || S.book.id !== book || !S.units[i]) return;
@@ -2385,6 +2385,18 @@ function dotted(zh) {
     if (i) n.splitText(i).before(j); else n.before(j);
   }
 }
+// a sentence that is a list (sane.js items): each item a block of its own, set in as the page sets its items (--in: renderLayout)
+const hasItems = (s) => !!s.zh && s.zh.includes('\n\u27a2');
+function itemLines(zh) {
+  const parts = zh.textContent.split('\n');
+  zh.textContent = parts[0].trim();
+  for (const t of parts.slice(1)) {
+    const it = document.createElement('span'), m = document.createElement('span');
+    it.className = 'item'; m.className = 'mark'; m.textContent = '\u27a2\u00a0';
+    it.append(m, t.replace(/^\u27a2\s*/, ''));
+    zh.append(it);
+  }
+}
 function sentSpan(s, p) {
   const f = fid(p, s.id);
   const span = document.createElement('span');
@@ -2396,6 +2408,7 @@ function sentSpan(s, p) {
   if (bullet) span.classList.add('blt');
   const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = bullet ? '\u27a2\u00a0' : listed(s) ? zhOut(s.zh || s.en).replace(/[?？]/g, '\u27a2') : zhOut(s.zh || s.en);
   if ((s.em || s.g) && s.zh) dress(zh, s.em, s.g);
+  if (hasItems(s)) itemLines(zh);
   if (zh.textContent.includes('·')) dotted(zh);
   const en = document.createElement('span'); en.className = 'en'; en.textContent = bullet ? '\u27a2\u00a0' : listed(s) ? s.en.replace(/\?/g, '\u27a2') : s.en;
   span.append(zh, en);                                // (pointed at by region: hitTrans)
@@ -2442,14 +2455,17 @@ function regionsOf(para, p) {
         const x1 = Math.max(L.x + L.w, b.x + b.w), y1 = Math.max(L.y + L.h, b.y + b.h);
         L.x = Math.min(L.x, b.x); L.y = Math.min(L.y, b.y); L.w = x1 - L.x; L.h = y1 - L.y;
         L.parts.push(...marks, { id: s.id, w: b.w });
-      } else lines.push({ ...b, parts: [...marks, { id: s.id, w: b.w }] });
+        if (b.w > L.most.w) L.most = b;
+      } else lines.push({ ...b, most: b, parts: [...marks, { id: s.id, w: b.w }] });
       marks = [];
     }
   }
   const regs = [];
   for (const L of lines) {
     const R = regs[regs.length - 1];
-    const below = R && L.y >= R.y1 - 0.6 * L.h && L.y - R.y1 < 1.3 * L.h;
+    // (a list that is one sentence, and the words after it, a line lower: the one block the sentence is set in)
+    const list = R && L.parts.some((q) => R.lines.at(-1).parts.some((r) => r.id === q.id) && hasItems(para.find((s) => s.id === q.id)));
+    const below = R && L.y >= R.y1 - 0.6 * L.h && L.y - R.y1 < (list ? 2.6 : 1.3) * L.h;
     const overlapX = R && L.x < R.x1 && L.x + L.w > R.x0;
     // text wrapped around a picture: narrow lines beside it, full lines below -> two boxes,
     // otherwise one box would span (and cover) the picture
@@ -2463,14 +2479,18 @@ function regionsOf(para, p) {
   for (const R of regs) {
     R.weight = new Map();
     for (const L of R.lines) for (const q of L.parts) R.weight.set(q.id, (R.weight.get(q.id) || 0) + q.w);
-    R.lh = median(R.lines.map((l) => l.h));
+    // (a line with a step's big number in it is as high as the words in it, not as the number: a sentence of two lines came out twice the size,
+    // over the text under it)
+    R.lh = median(R.lines.map((l) => (l.h > 1.6 * l.most.h ? l.most.h : l.h)));
     R.sents = [];
   }
-  for (const s of para) {
+  const of = para.map((s) => {
     let best = null;
     for (const R of regs) if (R.weight.has(s.id) && (!best || R.weight.get(s.id) > best.weight.get(s.id))) best = R;
-    (best || regs[regs.length - 1])?.sents.push(s);
-  }
+    return best || regs[regs.length - 1];
+  });
+  for (let i = para.length - 2; i >= 0; i--) if (isBullet(para[i])) of[i] = of[i + 1];      // (a bullet goes where its words go)
+  para.forEach((s, i) => of[i]?.sents.push(s));
   const out = regs.filter((R) => R.sents.length);
   out.forEach((R, i) => { R.first = i === 0; });            // false: continues from another column
   return out;
@@ -2529,6 +2549,7 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
   if (d.native) return renderSide(sh, d, p, 1);        // (printed: the right page where the translation goes)
   if (d.kind === 'pdf') {
     const img = new Image(); img.src = pageSrc(d, p, true); img.alt = '';
+    img.onerror = () => { img.hidden = true; };         // (the book in the cloud: its paper goes without the page's pictures, not with a broken one's sign)
     sh.append(img);
   } else {
     await (frameJob || pageFrame(sh, d, true));
@@ -2552,6 +2573,10 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
       left: `${F.x0 - padX - hang}px`, top: `${F.y0}px`, paddingLeft: hang ? `${hang}px` : '',
       width: `${F.x1 - F.x0 + 2 * padX + hang}px`, height: `${F.y1 - F.y0 + F.lh * 0.25}px`,
     });
+    if (F.parts.some((R) => R.sents.some(hasItems))) {     // (as far in as the items of the list that are paragraphs, or as these booklets set them)
+      const inn = F.parts.filter((R) => setInAs(R, F)).map((R) => R.x0 - F.x0);
+      el.style.setProperty('--in', `${(inn.length ? median(inn) : 0.0271 * d.width).toFixed(2)}px`);
+    }
     let dropped = false;
     for (const b of drops) {
       // a number at the flow's top-left corner, taller than one of its lines
@@ -2578,8 +2603,15 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
         if (isBullet(s) && !F.centred) {
           if (tp.childNodes.length) { el.append(tp); tp = document.createElement('div'); }
           tp.className = 'tp hang';
+          // (as far in as its own words begin, whether the item is a paragraph or follows its list's opening words in theirs)
+          const its = R.sents[R.sents.indexOf(s) + 1], x = its && S.boxes.get(fid(p, its.id))?.[0]?.x - F.x0;
+          const inn = x > 0.3 * F.lh && x < 4 * F.lh ? x : setInAs(R, F) ? R.x0 - F.x0 : 0;
+          if (inn) tp.style.paddingLeft = `${inn}px`;
         } else if (s.nl && tp.childNodes.length) tp.append(document.createElement('br'));   // list item
-        tp.append(sentSpan(s, p));
+        const span = sentSpan(s, p), run = runIn(R, s, p);
+        if (run === 'line') { tp.classList.remove('indent'); if (i) tp.classList.add('headed'); span.classList.add('over'); }
+        else if (run) span.classList.add('runin');
+        tp.append(span);
       }
       el.append(tp);
     });
@@ -2589,6 +2621,23 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
   }
   sh.append(layer);
 }
+
+// A paragraph's first words in bold or italics, its heading: on a line of their own as the book has them ('line'), or before the text on the
+// same one, with nothing between them but the change of type ('run': a space is left there). Set straight on, the two were one sentence
+function runIn(R, s, p) {
+  const next = R.sents[1];
+  if (s !== R.sents[0] || !R.first || R.head || !next || !(s.b || s.i) || next.b || next.i || isBullet(s) || s.nl || next.nl || !s.zh || /^\s*[\p{P}]/u.test(next.zh)) return '';
+  const a = (S.boxes.get(fid(p, s.id)) || []).at(-1), b = S.boxes.get(fid(p, next.id))?.[0];
+  if (!a || !b) return '';
+  if (Math.abs(b.y - a.y) < 0.6 * a.h) return /[\p{P}\s]$/u.test(s.zh) ? '' : 'run';
+  // (a line it does not fill, the text beginning at the left again)
+  const right = Math.max(...R.lines.map((l) => l.x + l.w));
+  return b.y > a.y && a.x + a.w < right - 1.5 * a.h && b.x < a.x + a.w && b.x - R.x0 < 1.5 * a.h ? 'line' : '';
+}
+
+// (a bulleted item set in from the column it is in: by its own margin, all its lines alike. By the outline of the original's lines, below, its first
+// lines, the Chinese being shorter and so higher up, stood out to the left and the rest were set in)
+const setInAs = (R, F) => !F.centred && R.sents.some(isBullet) && R.x0 - F.x0 > 0.3 * F.lh;
 
 // Text set around a picture: the original lines start/end at different x on different
 // heights (a diagonal edge, an inset corner). Two invisible floats shaped like the original's
@@ -2601,8 +2650,21 @@ function contour(el, F, padX, skipLeft = false) {
   if (lines.length < 3) return;
   const W = F.x1 - F.x0, H = F.y1 - F.y0 + F.lh * 0.25, min = F.lh * 1.1;
   const band = (i, f) => Math.min(...[i - 1, i, i + 1].filter((j) => j >= 0 && j < lines.length).map((j) => f(lines[j])));
-  const L = lines.map((_, i) => band(i, (l) => l.x - F.x0));
-  const R = lines.map((_, i) => band(i, (l) => F.x1 - (l.x + l.w)));
+  const own = new Map(F.parts.filter((R) => setInAs(R, F)).flatMap((R) => R.lines.map((l) => [l, R.x0])));
+  // (a list: the last line of an item ends where its words do, and says nothing of a picture beside it. Taken for one, "固定（尤其为磷元素）"
+  // was set four characters wide. It has the margin of the nearest lines that go on, above it and below; none where there are none)
+  const sent = new Map(F.parts.flatMap((R) => R.sents).map((s) => [s.id, s]));
+  const listed = [...sent.values()].some((s) => isBullet(s) || hasItems(s) || /\S\s\?\s+\S/.test(s.en)), many = (l) => { const s = sent.get(l.parts[0].id); return !!s && (hasItems(s) || /\S\s\?\s+\S/.test(s.en)); };
+  const starts = (l) => !l || isBullet(sent.get(l.parts[0].id) || { en: '?' }) || (many(l) && l.x - F.x0 < 0.6 * F.lh);
+  const right = lines.map((l) => F.x1 - (l.x + l.w));
+  if (listed) {
+    const goes = lines.map((_, i) => !starts(lines[i + 1])), raw = right.slice();
+    const near = (i, d) => { for (let j = i + d; j >= 0 && j < lines.length; j += d) if (goes[j]) return raw[j]; return Infinity; };
+    goes.forEach((g, i) => { if (!g) { const m = Math.min(near(i, -1), near(i, 1)); right[i] = m === Infinity ? 0 : Math.min(raw[i], m); } });
+  }
+  const at = new Map(lines.map((l, i) => [l, right[i]]));
+  const L = lines.map((_, i) => band(i, (l) => ((listed || many(l)) && l.x - F.x0 < 2 * F.lh ? 0 : l.x - (own.get(l) ?? F.x0))));
+  const R = lines.map((_, i) => band(i, (l) => at.get(l)));
   for (const [side, inset] of [['left', L], ['right', R]]) {
     if (side === 'left' && skipLeft) continue;             // a big step number already shapes it
     const ins = inset.map((v) => (v > min ? v : 0));
@@ -2744,7 +2806,7 @@ function fitAllNow() {
   const phase1 = new Array(S.placed.length);
   for (let i = 0; i < S.placed.length; i++) {
     const q = S.placed[i];
-    if (!q.own) q.el.style.height = `${q.y1 - q.y0 + q.lh * 0.25}px`;   // (headRoom may have cut it, roomBelow grown it)
+    if (!q.own) { q.el.style.height = `${q.y1 - q.y0 + q.lh * 0.25}px`; q.el.style.top = `${q.y0}px`; }   // (headRoom may have cut it, roomBelow grown it, apart moved it)
     const tlen = q.el.textContent.length;
     q._tlen = tlen;
     phase1[i] = { el: q.el, lh: q.lh, maxScale: q.head ? 1.1 : q.nlines && q.nlines <= 6 ? 0.95 : 2.5, n: tlen };
@@ -2782,6 +2844,18 @@ function fitAllNow() {
       }
       fitBoxes(items);
     }
+    // ... and then all of them in one size, as a page is composed: the smallest, where that takes no more than a seventh off the others
+    // (a block in a tighter place than that keeps its own); the lines of each spread over its box, but no block half as open again as another
+    const same = S.placed.filter((q) => !q.head && !q.table && !q.own && Math.abs(q.lh - bodyLh) < 0.15 * bodyLh);
+    const sizeOf = (q) => parseFloat(q.el.style.fontSize), most = Math.max(...same.map(sizeOf));
+    const even = same.filter((q) => sizeOf(q) >= 0.86 * most);
+    if (even.length > 1) {
+      const f = Math.min(...even.map(sizeOf));
+      for (const q of even) q.el.style.fontSize = `${f}px`;
+      spreadBoxes(even.map((q) => ({ el: q.el, f })));
+      const leads = even.map((q) => (q.el.style.lineHeight.endsWith('px') ? parseFloat(q.el.style.lineHeight) : 0)), least = Math.min(...leads.filter(Boolean));
+      even.forEach((q, i) => { if (leads[i] > 1.12 * least) q.el.style.lineHeight = `${1.12 * least}px`; });
+    }
   }
   // a table is set in one size: its smallest fitted cell, and no larger than the body text
   // (a short cell such as "2. 土豆" would otherwise grow to fill its line box)
@@ -2809,6 +2883,55 @@ function fitAllNow() {
     if (q.head && !q.own) headQs.push(q);
   }
   if (headQs.length) headRooms(headQs, body);
+  setApart();
+}
+
+// No words lie on others. In a scanned book the boxes of two paragraphs often reach into each other (a line's box as high as its tallest
+// letter, a step's number in it), and the last line of one was set over the first of the next: that one goes down as far as its own box and
+// a little white under it allow, the first goes up, and only what is left is taken off their size. A heading on one line, too long for its
+// column, ends before the words of the next column.
+function setApart() {
+  const B = [], page = new Map();
+  for (const q of S.placed) {
+    const a = q.el.querySelector('.tp'), z = lastTpOf(q.el);
+    if (!a || !z) continue;
+    const f = parseFloat(q.el.style.fontSize), l = q.el.style.lineHeight, lead = l.endsWith('px') ? parseFloat(l) : f * (parseFloat(l) || 1.32), blank = (lead - f) / 2;
+    const top = q.el.offsetTop, x0 = q.x0 ?? q.el.offsetLeft, x1 = Math.max(q.x1 ?? 0, x0 + (q.head ? q.el.scrollWidth : q.own ? q.el.offsetWidth : 0));
+    B.push({ q, f, lead, x0, x1, y0: top + a.offsetTop + blank, y1: top + z.offsetTop + z.offsetHeight - blank, end: q.y1 ?? 0, layer: q.el.parentNode, dy: 0, k: 1 });
+  }
+  for (const b of B) (page.get(b.layer) || page.set(b.layer, []).get(b.layer)).push(b);
+  const gap = (a, b) => 0.12 * Math.min(a.f, b.f), across = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 4;
+  for (const qs of page.values()) {
+    qs.sort((a, b) => a.y0 - b.y0);
+    for (const a of qs) {                                  // a heading that runs on into the next column
+      if (!a.q.head || a.x1 <= a.q.x1 + 2) continue;
+      let to = Infinity;
+      for (const b of qs) if (b !== a && b.x0 > a.x0 + 0.5 * (a.q.x1 - a.x0) && b.y0 < a.y1 && b.y1 > a.y0) to = Math.min(to, b.x0 - 0.4 * a.f);
+      if (a.x1 > to) { a.k = Math.max(0.75, (to - a.x0) / (a.x1 - a.x0)); a.x1 = a.x0 + (a.x1 - a.x0) * a.k; a.y0 = a.y1 - (a.y1 - a.y0) * a.k; }
+    }
+    for (let i = 0; i < qs.length; i++) for (let j = i + 1; j < qs.length; j++) {
+      const a = qs[i], b = qs[j];
+      if (a.q.own || b.q.own || !across(a, b) || b.y0 + b.y1 <= a.y0 + a.y1) continue;
+      let over = a.y1 + gap(a, b) - b.y0;
+      if (over <= 0 || over > 0.6 * (a.y1 - a.y0) + a.lead) continue;
+      let down = Math.max(0, b.end - b.y1) + 0.6 * b.lead, up = 0.6 * a.lead;
+      for (const c of qs) {
+        if (c !== b && c !== a && c.y0 > b.y0 && across(b, c)) down = Math.min(down, c.y0 - b.y1 - gap(b, c));
+        if (c !== a && c !== b && c.y0 < a.y0 && across(a, c)) up = Math.min(up, a.y0 - c.y1 - gap(a, c));
+      }
+      down = Math.max(0, Math.min(over, down)); over -= down; b.dy += down; b.y0 += down; b.y1 += down;
+      up = Math.max(0, Math.min(over, up)); over -= up; a.dy -= up; a.y0 -= up; a.y1 -= up;
+      if (over > 0.5) {
+        const m = a.q.head ? b : a, h = m.y1 - m.y0, k = Math.max(0.82, 1 - over / h);
+        if (m === a) m.y1 = m.y0 + h * k; else { m.dy += h * (1 - k); m.y0 = m.y1 - h * k; }
+        m.k *= k;
+      }
+    }
+  }
+  for (const { q, f, lead, dy, k } of B) {
+    if (k < 1) { q.el.style.fontSize = `${f * k}px`; if (q.el.style.lineHeight.endsWith('px')) q.el.style.lineHeight = `${lead * k}px`; }
+    if (dy) q.el.style.top = `${q.y0 + dy}px`;
+  }
 }
 
 // The white under a block of the translation, up to a line of it: as far as the next block in its

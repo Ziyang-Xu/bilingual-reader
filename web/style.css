@@ -199,6 +199,10 @@ body.mode-list #trans { max-width: 46em; }
 .sent { cursor: pointer; border-radius: 3px; }
 .sent.b { font-weight: 700; -webkit-text-stroke: var(--bold-stroke, 0em) currentColor; }
 .sent.i { font-style: italic; }
+/* (a paragraph's own heading: on its line, or a space before the text) */
+.tbox .tp.headed { margin-top: .45em; }
+.tbox .sent.over::after { content: "\A"; white-space: pre; }
+.tbox .sent.runin::after { content: "\3000"; font-style: normal; }
 .sent .zh em { font-style: normal; -webkit-text-emphasis: filled dot; text-emphasis: filled dot; text-emphasis-position: under right; }
 .sent .en { display: none; }
 body.mode-list.show-en .sent { display: block; margin-bottom: .5em; }
@@ -1525,6 +1529,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px;
 .sent.blt .zh, .sent.blt .en { font-family: "Zapf Dingbats", "Apple Symbols", serif; font-style: normal; font-weight: normal; font-size: .82em; }
 .tbox .tp.hang { text-indent: -1.1em; }
 .tbox .tp.hang .sent.blt .zh { display: inline-block; width: 1.34em; text-indent: 0; }
+.tbox .item { display: block; padding-left: var(--in, 1.1em); text-indent: -1.1em; }
+.tbox .tp.hang .item { padding-left: 0; }
+.item .mark { display: inline-block; width: 1.34em; text-indent: 0; font-family: "Zapf Dingbats", "Apple Symbols", serif; font-style: normal; font-weight: normal; font-size: .82em; }
 
 /* ==== After the Kronprinzenwerk's binding (Vienna 1886–1902; binding.js, tools/study_assets/build_kpw_ui.py):
    its border of rosettes under the bars and heads, the acanthus of its board's foot as the heads' centre piece

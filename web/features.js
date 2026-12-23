@@ -430,6 +430,9 @@ async function runSearch() {
   }
   let lastBook = null;
   for (const hit of res.hits) {
+    // (the model's own talk is not in the book: sane.js. What is found only there is not listed, else the original stands alone)
+    const talk = Sane.talk(hit.zh || '', hit.en || '');
+    if (talk && !ql.every((t) => (hit.en || '').toLowerCase().includes(t))) continue;
     if (hit.book !== lastBook) {
       lastBook = hit.book;
       const h = document.createElement('h5');
@@ -438,7 +441,7 @@ async function runSearch() {
     }
     const el = document.createElement('div');
     el.className = 'hit';
-    el.innerHTML = `<span class="pg">${printedNo(hit.page, hit.sid, hit.book)}</span><div><div class="q-zh">${mark(zhOut(hit.zh), re)}</div><div class="q-en">${mark(hit.en, re)}</div></div>`;
+    el.innerHTML = `<span class="pg">${printedNo(hit.page, hit.sid, hit.book)}</span><div><div class="q-zh">${talk ? '' : mark(zhOut(hit.zh), re)}</div><div class="q-en">${mark(hit.en, re)}</div></div>`;
     el.onclick = () => go(hit.book, hit.page, fid(hit.page, hit.sid));
     frag.append(el);
   }

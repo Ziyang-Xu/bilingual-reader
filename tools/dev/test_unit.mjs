@@ -642,4 +642,31 @@ await test('Parchment: pure-JS indexed PNG mask decodes via zlib bit-exact to ca
   assert.ok(right.alpha[0] < 255, 'mirrored outer top-left corner worn');
 });
 
+await test('Sane.text sets no talk of the model in a book, keeps a translation that only looks like it', () => {
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'web/sane.js'), 'utf8'), ctx);
+  const { text, page } = ctx.window.Sane;
+  for (const [en, zh, want] of [
+    ['Gra', '很抱歉，您提供的文本只有“Gra”。 请提供完整的英文文本，我将尽力为您提供准确流畅的中文翻译', ''],
+    ['dson', '(Please provide the English text you would like me to translate. I am ready when you are.)', ''],
+    ['Les', 'Les enjeux économiques sont cruciaux pour l’avenir de l’entreprise.', ''],
+    ['Always watch what the ducks do with the feed that you give them.', '务必留意鸭子如何食用您提供的饲料。', '务必留意鸭子如何食用您提供的饲料。'],
+    ['In your letter always include information on local climate and tree species.', '也请提供当地树种、土壤类型以及其他重要因素的详细信息。', '也请提供当地树种、土壤类型以及其他重要因素的详细信息。'],
+    ['is equal to: 0.5 × pi × radius2 (pi=3,14).', '面积等于 0.5 ×请提供需要翻译的希腊语文本× 半径² (请提供需要翻译的希腊语文本=3.14)。', '面积等于 0.5 ×π× 半径² (π=3.14)。'],
+    ['Folates (μg)', '叶酸 (请提供需要翻译的希腊语文本g)', '叶酸 (μg)'],
+    ['Cactus spp.', '仙人掌属 (xiān rén zhǎng shǔ)', '仙人掌属'],
+    ['? the level of the wage', '以下是翻译：关于服务人员的工资水平。', '关于服务人员的工资水平。'],
+    ['MARE DE . . . . . . . . . . . . . . . . . . . . ', `人工湿地：${'.'.repeat(32000)}`, `人工湿地：${'.'.repeat(40)}`],
+    ['CHAPTER THREE', '尽量利用热床。', '第三章'],
+  ]) assert.equal(text(zh, en), want, en);
+  const list = page({ paras: [[{ id: 's12', en: 'Brought on by: ?', zh: '由以下因素引起：？', rects: [[.12, .1, .5, .02], [.1, .13, .016, .025]] }, { id: 's13', en: 'Putting the sow in a pen.', zh: '将母猪安置在猪舍内。', rects: [[.13, .13, .7, .02]] }]] }).paras[0];
+  assert.equal(list.map((x) => `${x.id} ${x.en} ${x.zh} ${x.rects.length}`).join('|'), 's12 Brought on by: 由以下因素引起： 1|s12b ?  1|s13 Putting the sow in a pen. 将母猪安置在猪舍内。 1', 'the bullet goes with the item it stands before');
+  const { items } = ctx.window.Sane, arrows = (t) => t.replace(/\n\u27a2 /g, ' > ');
+  assert.equal(arrows(items('您需要：* 一个锅* 一个温度计', 'You will need: ? a pan ? a thermometer')), '您需要： > 一个锅 > 一个温度计');
+  assert.equal(arrows(items('尿失禁、腹泻；昏迷和死亡', 'fuites d’urine, diarrhée ? coma et mort')), '尿失禁、腹泻； > 昏迷和死亡', 'as many semicolons as items');
+  assert.equal(items('仅仅是一个村庄吗？还是多个村庄？', 'Un village exclusivement ? ? plusieurs villages ?'), '仅仅是一个村庄吗？还是多个村庄？', 'questions are no list');
+  const own = { external: true, paras: [[{ en: 'Les', zh: '请提供需要翻译的英文文本' }]] };
+  assert.equal(page(own).paras[0][0].zh, '请提供需要翻译的英文文本', 'a page translated by a person is left as it is');
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);
