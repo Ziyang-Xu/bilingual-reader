@@ -3,8 +3,8 @@
 // Matches desklamp.js's authentic burnished metal contrast (0% chalky diffuse on metals, deep dark reflection
 // troughs beside crisp window/lamp specular glints) while sharing book.js's exact LU study lighting uniforms!
 import * as THREE from './vendor/three.module.js';
-import { letGo } from './letgo.js?v=1798030656';
-import { ROOM_GLSL } from './room.js?v=1798030656';
+import { letGo } from './letgo.js?v=1798031389';
+import { ROOM_GLSL } from './room.js?v=1798031389';
 
 const PBR_VS = `
 varying vec3 vN, vP;

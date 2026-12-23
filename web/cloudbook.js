@@ -5,14 +5,20 @@
 // what is being fetched, how large, how long; it can be let go, and another book asked for takes its place.
 window.CloudBook = (() => {
   const SHOW = 350, GIVE_UP = 180000;                               // (ms: no line for what comes at once; after so long it is said why)
-  let el = null, hideT = 0;
+  let el = null, hideT = 0, does = [];
   const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
-  function line(html, button, on) {
+  function line(html, ...buttons) {                                 // (buttons: [text, what it does])
     clearTimeout(hideT);
-    if (!el) { el = document.createElement('div'); el.id = 'cloudLine'; el.setAttribute('role', 'status'); document.body.append(el); }
-    el.replaceChildren();
-    const s = document.createElement('span'); s.textContent = html; el.append(s);
-    if (button) { const b = document.createElement('button'); b.textContent = button; b.onclick = (e) => { e.stopPropagation(); on(); }; el.append(b); }
+    if (!el) { el = document.createElement('div'); el.id = 'cloudLine'; el.setAttribute('role', 'status'); el.append(document.createElement('span')); document.body.append(el); }
+    if (el.firstChild.textContent !== html) el.firstChild.textContent = html;
+    // (said anew every second: buttons that are the same stay the ones they are, or a click begun on one would be lost)
+    does = buttons.map((b) => b[1]);
+    const names = buttons.map((b) => b[0]).join('|');
+    if (names !== el.dataset.names) {
+      el.dataset.names = names;
+      while (el.children.length > 1) el.lastChild.remove();
+      buttons.forEach(([text], i) => { const b = document.createElement('button'); b.textContent = text; b.onclick = (e) => { e.stopPropagation(); does[i](); }; el.append(b); });
+    }
     el.hidden = false;
   }
   const gone = (ms = 0) => { clearTimeout(hideT); hideT = setTimeout(() => { if (el) el.hidden = true; }, ms); };
@@ -27,24 +33,36 @@ window.CloudBook = (() => {
     let a;
     try { a = await ask(id, true); } catch { return true; }          // (a server that does not know of this: opened as ever)
     if (!/^(fetching|preparing|cloud)$/.test(a.status)) return true;
-    const t0 = performance.now(), name = title ? `《${title}》` : '这本书';
+    let t0 = performance.now(), down = false, starting = 0;
+    const name = title ? `《${title}》` : '这本书';
+    const leave = document.body.classList.contains('at-door') ? '先进书房' : '不取了';
     let off = false, said = '';
     try {
       for (;;) {
         await new Promise((r) => setTimeout(r, Math.min(1000, 250 + (performance.now() - t0) / 20)));
         if (off || stale()) return false;
         const t = performance.now() - t0;
-        try { a = await ask(id, t > 30000 && Math.round(t / 1000) % 30 === 0); } catch { /* the server busy: asked again */ }
+        // (asked for anew every half a minute, and at once when Google Drive has come up: what was asked of it before is lost)
+        const up = down && !a.down;
+        down = !!a.down;
+        try { a = await ask(id, up || (t > 30000 && Math.round(t / 1000) % 30 === 0)); } catch { /* the server busy: asked again */ }
         if (off || stale()) return false;
         if (a.status === 'ready') return true;
         if (a.status === 'failed' || t > GIVE_UP) {
-          line(a.status === 'failed' ? `${name}整理不成：${a.reason || '原因不明'}` : `${name}还没从云端取到：请看看网络，以及 Google Drive 是否在运行`, '知道了', () => gone());
+          line(a.status === 'failed' ? `${name}整理不成：${a.reason || '原因不明'}` : `${name}还没从云端取到：请看看网络，以及 Google Drive 是否在运行`, ['知道了', () => gone()]);
           gone(12000); said = 'why';
           return false;
         }
-        if (t > SHOW) {
+        if (a.down) {                                                 // (it will not come of itself: said at once, not after three minutes)
+          const letGo = [leave, () => { off = true; gone(); }];
+          if (starting && performance.now() - starting < 30000) line(`正在启动 Google Drive，随后取${name}`, letGo);
+          else line(`${name}只存在云端，而 Google Drive 没有在运行`, ['启动 Google Drive', () => {
+            starting = t0 = performance.now();
+            fetch('api/drive', { method: 'POST', body: '{}' }).catch(() => {});
+          }], letGo);
+        } else if (t > SHOW) {
           const what = a.status === 'preparing' ? '正在整理' : '正在从云端取';
-          line(`${what}${name}${a.size ? ` · ${mb(a.size)}` : ''}${t > 4000 ? ` · ${Math.round(t / 1000)} 秒` : ''}`, '不取了', () => { off = true; gone(); });
+          line(`${what}${name}${a.size ? ` · ${mb(a.size)}` : ''}${t > 4000 ? ` · ${Math.round(t / 1000)} 秒` : ''}`, [leave, () => { off = true; gone(); }]);
         }
       }
     } finally { if (!said) gone(); }

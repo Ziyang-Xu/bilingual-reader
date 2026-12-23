@@ -1128,7 +1128,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798030656';
+    el.src = 'pagecurl.js?v=1798031389';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1480,7 +1480,7 @@ const Faces = (() => {
   const enqueue = (e, urgent) => { (urgent ? q.unshift(e) : q.push(e)); pump(); };
   // (v: this code's version: new code paints the pages anew, and the server's Chrome takes it up)
   const ver = document.querySelector('script[src*="app.js"]')?.src.split('v=')[1] || '';
-  const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont'), v: ver });
+  const cfg = () => JSON.stringify({ pw: S.pane[0], ph: S.pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont'), v: ver, ...(S.anew ? { anew: S.anew } : {}) });
   // the translation as this browser set it (fitAll): fitted again by the server's Chrome, another
   // version, it came out a hair different and the type moved as the turn began and as it ended
   const fit = (p, side) => {
@@ -2043,6 +2043,31 @@ function pageSrc(d, p, bg) {
   const w = Math.min(4000, Math.ceil(d.width * S.k * (window.devicePixelRatio || 1) / 200) * 200);
   return `api/page?book=${encodeURIComponent(S.book.id)}&p=${p}&w=${w}${bg ? `&bg=1&r=2${d.rev ? `&v=${d.rev}` : ''}` : ''}`;
 }
+// a page whose picture cannot be had (the book in the cloud, and Google Drive not running): said on the page itself, not left
+// blank, and asked for again now and then; once it is there the pages are laid out anew, and photographed anew (Faces cfg)
+document.addEventListener('error', ({ target: im }) => {
+  const sh = im.tagName === 'IMG' && /^api\/page/.test(im.getAttribute('src') || '') && im.closest('.sheet');
+  if (!sh || sh.querySelector('.no-page') || /&bg=1/.test(im.src)) return;      // (bg: the translation's paper, its words are there)
+  const note = document.createElement('div');
+  note.className = 'no-page';
+  note.append('原书的这一页没有取到', document.createElement('br'), '书在云端，取到后会自己出现');
+  im.hidden = true; sh.append(note);
+  if (!FACE && !S.lostT) S.lostT = setInterval(() => {
+    const lost = document.querySelector('.sheet .no-page')?.closest('.sheet').querySelector('img[src^="api/page"]');
+    if (!lost) { clearInterval(S.lostT); S.lostT = 0; return; }
+    if (document.hidden || S.lostTry || S.opening || S.turn.state !== 'idle' || window.BookAnim?.busy()) return;
+    const id = S.book.id;
+    S.lostTry = new Image();
+    S.lostTry.onload = () => {
+      S.lostTry = null;
+      if (S.book.id !== id) return;
+      S.anew = Date.now();
+      steady(async () => { await openUnit(S.ui, S.pinned, true); await window.BookAnim?.deskAnew?.(); }, 'lost');
+    };
+    S.lostTry.onerror = () => { S.lostTry = null; };
+    S.lostTry.src = `${lost.getAttribute('src')}&t=${Date.now()}`;
+  }, 6000);
+}, true);
 // zoomed in and at rest (zoom.js): the pages' pictures asked for at the size they now show at, and
 // taken in once decoded; back at the whole page, the ones it was laid out with (those the page turn
 // and the book's animations are pictured with)

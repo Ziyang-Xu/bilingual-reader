@@ -374,6 +374,7 @@ python3 tools/library/gc_cache.py && python3 tools/library/gc_cache.py --apply
 * **路径切换**多管三类：`web/data/nobel-catalog.json`、`novels/*/book.json`，以及用 `~/` 写的路径（`bitext/proust*/config.json`）。`tools/align/rebind_proust.sh` 与 `tools/study_assets/build_{binding,kpw_ui}.py` 改从 `cloud.library_path()` 取书库。
 * **按 id 取书**：`POST /api/prepare {id, open, desk}`、`GET /api/prepare?id=`，回答里多了 `size`；不在云端库的书立即 `ready`。已翻译的书若源文件是占位，也会去取（以前直接答 `ready`，翻到没缓存的页会卡住）。
 * **前端 `web/cloudbook.js`**：`openBook` 换书前先问一次。书在云端时窗口底边出一行「正在从云端取《…》· 71 MB · 5 秒 [不取了]」，当前这本照常可读；取到后自动换书；可取消，也可改选别的书；180 秒仍取不到就说明原因。启动时若第一本就在云端，会对着桌面等它取完；最后读的书一直在书立上，平时不会遇到。
+* **Google Drive 没在运行**（2026-12-23）：`cloud.provider_down()` 看进程在不在（2 秒内只问一次），书是云端存根时回答里带 `"down": true`；窗口底边立刻说明并给「启动 Google Drive」（`POST /api/drive`，只在用户点按钮时启动）。站在门外时这一行显示在门上，可以「先进书房」。这时 `/api/page`、目录、EPUB 直接回“没有”，不再卡 40 秒。取不到的页上写明原因，每 6 秒重试，取到后重排并重拍这一页。
 * **桌面镜像**：Google Drive 同时把整个 `~/Desktop` 镜像在云端「电脑」一栏，其中的 `books` 与 `My Drive/books` 是两份独立的文件。删掉本地的，镜像那份会进云端回收站，`My Drive/books` 不受影响。
 * **不复制、也不删**：`.venv-ocr` 等点开头的目录（只在本机有用）。
 * 巡检脚本 `tools/dev/tour.mjs` 会把所有非 GET 的 `/api/` 换成假回应，测取书时要放行 `/api/prepare`。

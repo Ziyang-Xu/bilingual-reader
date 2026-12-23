@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798030656';
-import { effectiveSunDate } from './solar.js?v=1798030656';
-import { skyMode } from './daytime.js?v=1798030656';
-import { forever } from './letgo.js?v=1798030656';
+import { starMap, CELL, WIDE } from './stars.js?v=1798031389';
+import { effectiveSunDate } from './solar.js?v=1798031389';
+import { skyMode } from './daytime.js?v=1798031389';
+import { forever } from './letgo.js?v=1798031389';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -801,6 +801,8 @@ void main() {
     vec2 half_ = vec2(1.0, 0.5), t = treeAt + (vec2(noise(treeAt * vec2(420.0, 140.0) + time * 0.7), noise(treeAt * vec2(420.0, 140.0) + 31.0 - time * 0.6)) - 0.5) * vec2(0.0007, 0.0016);
     vec4 leaves = textureGrad(tWoods, vec2(t.x, clamp(t.y, 0.002, 0.998) * 0.5 + (to.x > 0.0 ? 0.5 : 0.0)), treeX * half_, treeY * half_);
     tree = leaves.a * smoothstep(0.0, 0.05, treeAt.y) * smoothstep(0.0, 0.03, treeAt.x);
+    // (the further of them as dark as the photograph's own woods behind)
+    leaves.rgb *= mix(vec3(0.6, 0.64, 0.74), vec3(0.97, 0.94, 0.98), smoothstep(0.0, 0.42, treeAt.y));
     c = mix(c, leaves.rgb * cloudShade(vec2(treeAt.x + (to.x > 0.0 ? 1.0 : -1.0), 0.5 + treeAt.y * 0.4), 1.0, 0.1), tree);
   }
   vec3 info = textureLod(tDepth, beside > 0.5 ? other : vec2(uv.x, ground > 0.5 ? min(uv.y, 0.985) : uv.y), 0.0).rgb;
@@ -843,7 +845,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798030656'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798031389'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with

@@ -420,6 +420,11 @@ for k in range(len(acts) - 1):
             m_ = np.minimum(cells(np.abs(b - a)), cells(np.abs(c - b))) - cells(np.abs(c - a))
             evidence(i, m_)
             msg = f'闪一帧（大片画面只在这一帧不同）：{name}，帧 {i}，强度 {s}，面积 {ar:.0%}（evidence_{i:05d}.jpg）'
+            # (the eye swung over the shelves: the frames before and after differ from each other nearly everywhere, and rows of books alike come
+            # round on one another in some cells. A flash is a frame unlike two that are alike; one that falls within a swing is told by its light)
+            moved = float((cells(np.abs(c - a)) > 6).mean()); la, lb, lc = (float(f_.mean()) for f_ in (a, b, c))
+            if not alias and moved > .6 and min(la, lc) - 3 <= lb <= max(la, lc) + 3:
+                info(f'镜头横移时一排排的书对上了，前后两帧有 {moved:.0%} 的画面不同，亮度没有突变：{name}，帧 {i}（evidence_{i:05d}.jpg）'); continue
             if not alias: fail(msg); continue
             out_, sp_ = outside_cells(m_, leaf_box(i)), leaf_speed(i)
             if ar > .4 or out_ >= 2: fail(msg + f'——{"面积超过 40%" if ar > .4 else "在叶片的范围之外"}（{out_} 格在叶片的框外）：不是叶片梳齿的混叠')

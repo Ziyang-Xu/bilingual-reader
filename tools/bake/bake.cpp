@@ -606,9 +606,19 @@ static void traceFlats(const Scene& S, const Cache& C, const std::string& out, s
     } });
     for (auto& t : th) t.join();
   }
-  // the grain out (a trous, each light by itself, less across a shadow's edge), then what is covered filled from beside it
+  // the sparks out first (a texel far brighter or darker than all about it: the filter after, which mixes like with like, would leave every one
+  // of them standing), each held between the fourth highest and the fourth lowest of its neighbours: a moulding's line, a texel wide, has that
+  // many of its own; then the grain (a trous, each light by itself, less across a shadow's edge), then what is covered filled from beside it
   for (const Flat& f : F) {
     std::vector<float> B;
+    for (int pass = 0; pass < 3; pass++) { B = A;
+      std::atomic<int> nx{0}; std::vector<std::thread> th;
+      for (int t = 0; t < threads; t++) th.emplace_back([&]() { float near[24]; for (int j; (j = nx++) < f.H;) for (int i = 0; i < f.W; i++) {
+        size_t id = (size_t)(f.Y + j) * AW + f.X + i; if (!ok[id]) continue;
+        for (int k = 0; k < 4; k++) { int c = 0;
+          for (int dj = -2; dj <= 2; dj++) for (int di = -2; di <= 2; di++) { int I = i + di, J = j + dj; if ((!di && !dj) || I < 0 || J < 0 || I >= f.W || J >= f.H) continue; size_t q = (size_t)(f.Y + J) * AW + f.X + I; if (ok[q]) near[c++] = B[q * 4 + k]; }
+          if (c < 10) continue; std::sort(near, near + c); A[id * 4 + k] = std::min(std::max(B[id * 4 + k], near[3]), near[c - 4]); } } });
+      for (auto& t : th) t.join(); }
     for (int pass = 0; pass < 4; pass++) { B = A; int st = 1 << pass; const float tol = (pass == 0 ? .2f : pass == 1 ? .1f : pass == 2 ? .055f : .035f);
       std::atomic<int> nx{0}; std::vector<std::thread> th;
       for (int t = 0; t < threads; t++) th.emplace_back([&]() { for (int j; (j = nx++) < f.H;) for (int i = 0; i < f.W; i++) {

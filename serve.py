@@ -35,6 +35,8 @@ API (all JSON):
                                              else waits (a book in the cloud is downloaded then) -> {status, id, fp}; "ready" only
                                              when the book can be opened without waiting for the cloud, "fetching": its pages are
                                              known but its file is still on its way (ask again)
+                                             ("down": true with it: Google Drive is not running, nothing will come)
+  POST   /api/drive                          Google Drive for desktop started (the reader's button) -> {started}
   GET    /api/prepare?path=..[&inbox=1]      the same asked again (nothing started): status ready | fetching | preparing | failed | cloud
   GET    /api/local                          the rack: the cloud books kept on this machine (notes/state.json "local", oldest first,
                                              at most config cloud.local_books, 8), each ready | preparing | cloud | failed
@@ -659,9 +661,14 @@ class SharedZip:
         return data, (gz or None), ver
 
 
+def out_of_reach(src):
+    """A stub of the cloud while its provider is not running: opened, it fails, after most of a minute, whoever asks."""
+    return bool(src) and cloud.is_dataless(src) and cloud.provider_down(src)
+
+
 def epub_zip(book_id):
     src = source_of(book_id)
-    if not src or not src.lower().endswith(".epub"):
+    if not src or not src.lower().endswith(".epub") or out_of_reach(src):
         return None
     was = cloud.is_dataless(src)                      # (a stub: to open it is to fetch all of it from the cloud)
     with ZIP_LOCK:
@@ -710,6 +717,8 @@ class PageImages:
         stored = os.path.join(DATA, book_id, "p%03d%s.jpg" % (p, "_bg" if bg else ""))
         if not src or not src.lower().endswith(".pdf"):
             return (read_bytes(stored) if os.path.exists(stored) else None), True
+        if out_of_reach(src):
+            return (read_bytes(stored) if os.path.exists(stored) else None), False
         tmp = os.path.join(HERE, "cache", "tmp")
         os.makedirs(tmp, exist_ok=True)
         base = os.path.join(tmp, "%s-%d-%d-%d" % (book_id, p, w, threading.get_ident()))
@@ -1683,6 +1692,8 @@ def toc(book_id):
     src = b.get("source", "")
     if b.get("kind") != "epub" and src and not os.path.exists(src):
         src = rebuilt_source(book_id) or src            # (a printed EPUB whose PDF was trimmed away: made again, not a table of nothing kept)
+    if out_of_reach(src):
+        return []                                       # (not kept: read when the provider is there again)
     was = bool(src) and b.get("kind") != "epub" and cloud.is_dataless(src)
     res = epub_toc(book_id) if b.get("kind") == "epub" else pdf_toc(src)
     if b.get("kind") != "epub":
@@ -2115,6 +2126,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(*prepare_book(self.body_json()))
         if urlparse(self.path).path == "/api/local":
             return self.send_json(*local_api(self.body_json()))
+        if urlparse(self.path).path == "/api/drive":
+            self.body_json()
+            return self.send_json({"started": cloud.start_provider()})
         if urlparse(self.path).path != "/api/notes":
             return self.send_json({"error": "not found"}, 404)
         n = self.body_json()
@@ -2227,6 +2241,8 @@ def prepare_book(n, start=True):
             out["size"] = os.lstat(hit[0]).st_size
         except OSError:
             pass
+        if code == 200 and out.get("status") != "ready" and not out.get("materialized") and cloud.provider_down(hit[0]):
+            out["down"] = True                               # (nothing will come: the reader is told, and may start it)
     if start and code == 200 and hit and not hit[2] and cloud.is_cloud_path(hit[1]):
         remember_hints(n)
         out["racked"] = True

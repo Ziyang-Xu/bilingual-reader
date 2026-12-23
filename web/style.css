@@ -1569,6 +1569,8 @@ html.kpw .toolbar > .group.nav::before, html.kpw .toolbar > .group.nav::after, h
   animation: cloud-in .25s ease-out; }
 body.shelf #cloudLine { bottom: 64px; }                         /* (over the study's row of places) */
 #cloudLine[hidden] { display: none; }
+body.at-door #cloudLine { z-index: 100000; bottom: 5vh; }         /* (told before the closed door: nothing opens till the book has come) */
+.sheet .no-page { position: absolute; z-index: 1; left: 12%; right: 12%; top: 40%; text-align: center; color: #6d5a3c; font: 15px/26px Baskerville, "Songti SC", serif; letter-spacing: .04em; }
 #cloudLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #cloudLine button { flex: none; height: 26px; padding: 0 12px; font-size: 13px; }
 @keyframes cloud-in { from { opacity: 0; transform: translate(-50%, 8px); } }

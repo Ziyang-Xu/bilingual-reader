@@ -21,7 +21,9 @@ const GUARD = `(() => {
   window.fetch = (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
     const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
-    if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) {
+    // (a book of the cloud asked for: let through to a test server, which works on notes of its own; else it is taken up unread)
+    const asks = location.port !== '8765' && /api\\/prepare/.test(url);
+    if (!asks && method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) {
       window.__blocked.push(method + ' ' + url);
       return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }
@@ -212,7 +214,14 @@ if (ONLY !== 'turns' && ONLY !== 'drawer' && ONLY !== 'jumps' && ONLY !== 'switc
   await mouse('mouseMoved', 20, 600); await sleep(500);
   act('shelfKeys');
   for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) { await key(k); await sleep(330); }
-  const want = BOOKS[1]?.[0] && bound.find((i) => i.id === BOOKS[1][0]) ? BOOKS[1][0] : bound[1]?.id;
+  // (one that is on this machine: a stub of the cloud waits for the provider, and is not what is looked at here)
+  let want = null;
+  const shelved = [...bound.slice(1), ...IT.filter((i) => i.type === 'book' && !i.gone && i.desk < 0 && i.bay && i.id)].map((i) => i.id);
+  for (const id of [BOOKS[1]?.[0], ...shelved]) {
+    if (!shelved.includes(id)) continue;
+    if (await ev(`fetch('api/prepare?id=${encodeURIComponent(id)}').then((r) => r.json()).then((a) => a.status === 'ready', () => true)`)) { want = id; break; }
+  }
+  if (!want) throw new Error('no book of the bookcase is on this machine (all of them stubs of the cloud): nothing to take down');
   await place(placeOf((await items()).find((i) => i.id === want)));
   const item = (await items()).find((i) => i.id === want);
   act(`shelfTake:${want}`);

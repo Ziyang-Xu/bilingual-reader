@@ -608,6 +608,29 @@ class TestPrepare(unittest.TestCase):
                     self.assertEqual((out["status"], out["id"], out["materialized"]), ("ready", "a-print", True))
             self.assertEqual(len(asked), 2, "asked for at each POST while it was not here, not once it was")
 
+    def test_told_when_the_provider_is_not_running(self):
+        with World() as w:
+            w.book("cloud/asked.pdf", stub=True)
+            here = w.book("lit/here.pdf")
+            self.assertNotIn("down", serve.prepare_book({"path": "cloud/asked.pdf"})[0], "the tests' provider is never down")
+            w.book("cloud/second.pdf", stub=True)                                            # (the first has come by now)
+            with mock.patch.object(cloud, "provider_down", lambda p: True), mock.patch.object(cloud, "download", lambda p: False):
+                self.assertTrue(serve.prepare_book({"path": "cloud/second.pdf"})[0]["down"])
+                self.assertTrue(serve.prepare_book({"path": "cloud/second.pdf"}, start=False)[0]["down"])
+                self.assertNotIn("down", serve.prepare_book({"path": os.path.relpath(here, w.lib)})[0], "a book that is here waits for no provider")
+
+    def test_the_provider_is_looked_for_only_for_its_own_files(self):
+        runs = []
+        with mock.patch.object(cloud, "_predicate", None), mock.patch.object(cloud, "_fake_paths", lambda: None), \
+                mock.patch.object(cloud.subprocess, "run", lambda *a, **k: runs.append(a) or mock.Mock(returncode=1)):
+            cloud._DOWN["at"] = float("-inf")
+            self.addCleanup(cloud._DOWN.update, {"at": float("-inf"), "is": False})
+            self.assertFalse(cloud.provider_down("/somewhere/else/a.pdf"))
+            self.assertEqual(runs, [])
+            self.assertTrue(cloud.provider_down("/x/Library/CloudStorage/GoogleDrive-someone/My Drive/a.pdf"))
+            self.assertTrue(cloud.provider_down("/x/Library/CloudStorage/GoogleDrive-someone/My Drive/b.pdf"))
+            self.assertEqual(len(runs), 1, "asked of the system once in two seconds")
+
     def test_an_epub_with_its_printed_pdf_here_is_ready_whatever_its_epub_is(self):
         with World() as w:
             epub = junk(os.path.join(w.lib, "lit", "e.epub"))

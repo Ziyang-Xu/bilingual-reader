@@ -149,6 +149,32 @@ def is_cloud_path(path):
     return any(p == r or p.startswith(r + os.sep) for r in extra)
 
 
+_DOWN = {"at": float("-inf"), "is": False}      # (the clock may begin at 0 with the program)
+
+
+def provider_down(path):
+    """Is the program that would download the file not running (Google Drive for desktop quit: a stub of it cannot be read,
+    whatever is asked)? Asked of the system at most every 2 s. Tests and other providers: False."""
+    if _predicate is not None or _fake_paths() is not None or "/CloudStorage/GoogleDrive-" not in os.path.abspath(path):
+        return False
+    if time.monotonic() - _DOWN["at"] > 2:
+        try:
+            _DOWN["is"] = subprocess.run(["/usr/bin/pgrep", "-x", "Google Drive"], capture_output=True, timeout=5).returncode == 1
+        except (OSError, subprocess.SubprocessError):
+            _DOWN["is"] = False
+        _DOWN["at"] = time.monotonic()
+    return _DOWN["is"]
+
+
+def start_provider():
+    """Google Drive for desktop started, behind the other windows (the reader's button, never of itself)."""
+    _DOWN["at"] = float("-inf")
+    try:
+        return subprocess.run(["/usr/bin/open", "-g", "-a", "Google Drive"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def is_cloudish(path):
     """May a call on this file have to wait for a download (under a cloud mount, or a stub anywhere)?"""
     return is_cloud_path(path) or is_dataless(path)

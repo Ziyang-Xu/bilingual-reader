@@ -12,7 +12,7 @@
 // along the light), not baked. The books' places in it (restLayout) and what lengths it may have are
 // here too, for shelf.js to move the books by.
 import * as THREE from './vendor/three.module.js';
-import { pbrCanvas } from './pbr.js?v=1798030656';
+import { pbrCanvas } from './pbr.js?v=1798031389';
 
 export const SLIDE = {
   DEPTH: 118,          // front to back
@@ -178,9 +178,9 @@ export function makeBookSlide(kit) {
   // and from its top (a rectangle moved along the light, or scaled about the lamp), as the signed distance to that polygon, softer toward
   // the far end of the shadow; where the base meets the desk, darker. The union of the three. In the slide's own mm.
   const shadowMat = kit.own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
-    uniforms: { box: { value: new THREE.Vector4() }, len: { value: SLIDE.MIN }, room: { value: new THREE.Vector3(-.4, -.52, .76) }, lamp: { value: new THREE.Vector3(0, 0, 900) }, lampS: kit.LU.lampS, roomOrg: kit.LU.roomOrg },
+    uniforms: { box: { value: new THREE.Vector4() }, len: { value: SLIDE.MIN }, room: { value: new THREE.Vector3(-.4, -.52, .76) }, lamp: { value: new THREE.Vector3(0, 0, 900) }, lampS: kit.LU.lampS, envSky: kit.LU.envSky, roomOrg: kit.LU.roomOrg },
     vertexShader: 'uniform vec4 box; varying vec2 vL; varying vec3 vW; void main() { vL = mix(box.xy, box.zw, position.xy + 0.5); vec4 w = modelMatrix * vec4(vL, 0.25, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform float len; uniform vec3 room, lamp; uniform vec4 lampS, roomOrg; varying vec2 vL; varying vec3 vW;
+    fragmentShader: `uniform float len; uniform vec3 room, lamp; uniform vec4 lampS, roomOrg; uniform vec3 envSky; varying vec2 vL; varying vec3 vW;
       const float TOP = ${TOP.toFixed(1)}, HALF = ${(DEPTH / 2).toFixed(1)}, EH = ${(DEPTH / 2 - 7).toFixed(1)}, ET = ${END.toFixed(1)}, EZ = ${(TOP + END_H).toFixed(1)}, EP = ${PIVOT.toFixed(1)};
       float sup(vec2 n, vec2 c, vec2 h) { return dot(n, c) + abs(n.x) * h.x + abs(n.y) * h.y; }
       // the polygon that is the hull of two axis-aligned rectangles (centre, half size): signed distance, from a few of its edges' normals
@@ -221,7 +221,8 @@ export function makeBookSlide(kit) {
         // (where it stands on the desk: darkest at the foot of the base, soft about it)
         vec2 q = abs(p - vec2(len * 0.5, 0.0)) - vec2(len * 0.5, HALF);
         float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-        a = max(a * (lampOn ? 0.84 : 0.78), 0.62 * (1.0 - smoothstep(-1.5, 4.5, sd)));
+        // (the lamp's shadow is of the lamp alone: by day the window lights what is in it)
+        a = max(a * (lampOn ? mix(0.84, 0.4, clamp((envSky.g - 0.15) * 1.2, 0.0, 1.0)) : 0.78), 0.62 * (1.0 - smoothstep(-1.5, 4.5, sd)));
         // (the desk ends, ROOM.desk: the shadow was drawn on over the panelling, flat; and far from the lamp the room's light fills it)
         if (roomOrg.w > 0.0) { vec2 m = (vW.xy - roomOrg.xy) * roomOrg.w; a *= (1.0 - smoothstep(477.0, 480.0, m.y)) * (1.0 - smoothstep(917.0, 920.0, abs(m.x))); }
         if (lampOn) a *= 1.0 - 0.45 * smoothstep(60.0, 420.0, length(p - vec2(clamp(p.x, 0.0, len), clamp(p.y, -HALF, HALF))));
