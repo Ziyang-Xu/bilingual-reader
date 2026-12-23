@@ -16,20 +16,20 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797987108';
-import { pbrCanvas, pbrTextures } from './pbr.js?v=1797987108';
-import { roseFace } from './mounts.js?v=1797987108';
-import { furnish } from './furnish.js?v=1797987108';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1797987108';
-import { makeOutdoor, crown } from './outdoor.js?v=1797987108';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797987108';
-import { along, windowLight } from './daytime.js?v=1797987108';
-import { loadGLB } from './glb.js?v=1797987108';
-import { makeCrest } from './crest.js?v=1797987108';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797987108';
-import { makeFlame, flicker } from './flame.js?v=1797987108';
+import { ROOM_GLSL } from './room.js?v=1797988329';
+import { pbrCanvas, pbrTextures } from './pbr.js?v=1797988329';
+import { roseFace } from './mounts.js?v=1797988329';
+import { furnish } from './furnish.js?v=1797988329';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1797988329';
+import { makeOutdoor, crown } from './outdoor.js?v=1797988329';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797988329';
+import { along, windowLight } from './daytime.js?v=1797988329';
+import { loadGLB } from './glb.js?v=1797988329';
+import { makeCrest } from './crest.js?v=1797988329';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797988329';
+import { makeFlame, flicker } from './flame.js?v=1797988329';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797987108';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797988329';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -679,7 +679,8 @@ export function makeChamber(kit) {
       const m = own(grilleMaterial(tex, l > 0)), Q = Quads(); railM.push(m);
       for (let i = 0; i < N; i++) { const a = x0 + i * W, b = a + W, y = Y + l * 2.4; Q.add([[a, y, Z + H], [b, y, Z + H], [b, y, Z], [a, y, Z]], [[0, 1], [1, 1], [1, 0], [0, 0]]); }
       add(Q.geo(), m, -11.2 + (5 - l) * .01);
-      if (!l) add(Q.geo(), own(grilleDepth(tex)), -11.1);
+      // (every layer's depth, not the face's alone: the ones behind it, taken for the city seen through them, went with the city as the head moved)
+      add(Q.geo(), own(grilleDepth(tex)), -11.1);
     }
   }
 

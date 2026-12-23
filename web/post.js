@@ -88,7 +88,7 @@ void main() {
   vec3 r = (W - roomOrg.xyz) * roomOrg.w;
   // (the view; and the balcony before it, near enough to go by its own place as the eye moves)
   if (r.y > outY + 180.0) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
-  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
+  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, iD, 0.0, r.y > outY + 40.0 ? 0.0 : 1.0); return; }   // (alpha 0: the balcony's iron)
   if (texture2D(tGlass, vUv).r > 0.5) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
   float R = radius * unit;
   float ruv = R * p11 / max(pw3 * P.z + pw4, 1e-4) * 0.5;
@@ -128,13 +128,15 @@ void main() {
   vec4 c = texture2D(tAO, vUv);
   vec2 sum = vec2(0.0);
   float w = 0.0;
+  // (alpha: 0 the balcony's iron, half what is next to it, in whose half-size pixels it has a part)
+  for (int i = 0; i < 8; i++) { int j = i < 4 ? i : i + 1; if (texture2D(tAO, vUv + vec2(float(j % 3) - 1.0, float(j / 3) - 1.0) * texel).a < 0.25) c.a = min(c.a, 0.5); }
   for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) {
     vec3 s = texture2D(tAO, vUv + vec2(float(x), float(y)) * texel).rgb;
     float k = max(0.0, 1.0 - abs(s.g - c.g) * 28.0 / max(c.g, 0.3));
     sum += s.rb * k; w += k;
   }
   vec2 v = w > 0.01 ? sum / w : c.rb;
-  gl_FragColor = vec4(v.x, c.g, v.y, 1.0);
+  gl_FragColor = vec4(v.x, c.g, v.y, c.a);
 }`;
 // the picture at the passes' size, the shade laid in (less on what is bright of itself: flames,
 // glints. Never on paper, however pale: told by brightness alone, the light grain of a printed page
@@ -184,19 +186,24 @@ varying vec2 vUv;
 const int N = 18;
 void main() {
   float iF = texture2D(tFocus, vec2(0.5)).r;
-  vec4 c0 = texture2D(tColor, vUv);
-  float iD = texture2D(tAO, vUv).g;
+  vec4 c0 = texture2D(tColor, vUv), here = texture2D(tAO, vUv);
+  float iD = here.g;
+  // (the balcony's iron kept sharp, and out of the blur of the city behind: spread over that it stood in a grey haze, which
+  // as the head moved was carried off with the city, ISSUE-60)
+  if (here.a < 0.25) { gl_FragColor = vec4(c0.rgb, 0.0); return; }
   float coc = min(maxR, K * abs(iF - iD));
   float near = min(maxR, K * max(0.0, iNear - iF));
   float R = max(coc, near);
   if (R < 0.6) { gl_FragColor = vec4(c0.rgb, 0.0); return; }
-  vec3 sum = c0.rgb;
-  float wsum = 1.0, over = 0.0;
+  float own = here.a < 0.75 ? 0.02 : 1.0, wsum = own, over = 0.0;
+  vec3 sum = c0.rgb * own;
   for (int i = 0; i < N; i++) {
     float r = sqrt((float(i) + 0.5) / float(N)) * R;
     float th = float(i) * 2.39996323;
     vec2 uv = vUv + vec2(cos(th), sin(th)) * r * texel;
-    float iS = texture2D(tAO, uv).g;
+    vec4 there = texture2D(tAO, uv);
+    if (there.a < 0.95) continue;
+    float iS = there.g;
     float cs = min(maxR, K * abs(iF - iS));
     bool front = iS > iD + 0.03;
     if (!front) cs = min(cs, coc);
@@ -262,13 +269,19 @@ void main() {
 
 // a frame mixed with the one before, taken where each point of it then was (the camera having moved):
 // not where it was not then seen, and never far from what the frame has about it
+const MOVERS = 6;
 const MIX_FS = `
+#define MOVERS ${MOVERS}
 uniform sampler2D tCur, tHist, tDepth, tAO, tAOPrev;
 uniform mat4 invVP, prevVP, prevView;
 uniform vec3 eye;
 uniform vec2 texel, aoTexel;
-uniform float alpha, prevEyeZ, unit, loose, outY;
+uniform float alpha, prevEyeZ, unit, loose, outY, settle;
 uniform vec4 roomOrg;
+// (what moves of itself, not with the view: where it is and was on the window, uv x0 y0 x1 y1; and how far about it its shadow and its
+// light reach, uv, and whether it is large)
+uniform vec4 movers[MOVERS], about[MOVERS];
+uniform int moverN;
 varying vec2 vUv;
 // (the history by Catmull-Rom: plain bilinear, carried frame after frame, would soften everything)
 vec3 sharp(vec2 uv) {
@@ -312,7 +325,17 @@ void main() {
     vec3 s = texture2D(tCur, vUv + vec2(float(x), float(y)) * texel).rgb;
     mn = min(mn, s); mx = max(mx, s);
   }
-  float slk = hidden ? 0.0 : 0.05 + loose;
+  // (far off, past the rail: nothing let by that is not about it now, or the ironwork leaves its shade behind on the sky and the trees)
+  float slk = hidden || outdoors ? 0.0 : 0.05 + loose;
+  // (what moves of itself is not where the view alone would have it: there the frame as it is, its light and shade about it nearly so)
+  for (int i = 0; i < MOVERS; i++) {
+    if (i >= moverN) break;
+    vec4 m = movers[i], g = about[i];
+    vec2 d = max(max(m.xy - vUv, vUv - m.zw), vec2(0.0));
+    if (d.x > g.x || d.y > g.y) continue;
+    a = max(a, d.x + d.y > 0.0 ? min(settle, 0.5) : min(settle, g.z));
+    if (settle > 0.3) slk = 0.0;
+  }
   // (loose: at rest, the same picture again and again, each a hair off the last: more of what they had)
   vec3 h = clamp(sharp(uv), mn - slk, mx + slk);
   gl_FragColor = vec4(mix(h, c.rgb, a), c.a);
@@ -354,7 +377,7 @@ export function makePost() {
     bright: mat(BRIGHT_FS, { tSrc: u(null), texel: u(new THREE.Vector2()), from: u(.8) }),
     spread: mat(SPREAD_FS, { tSrc: u(null), tAdd: u(null), texel: u(new THREE.Vector2()), keep: u(1) }),
     out: mat(OUT_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tDof: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()) }),
-    mix: mat(MIX_FS, { tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
+    mix: mat(MIX_FS, { settle: u(1), moverN: u(0), movers: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), about: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
       prevView: u(new THREE.Matrix4()), texel: u(new THREE.Vector2()), aoTexel: u(new THREE.Vector2()), loose: u(0), outY: u(0), roomOrg: u(new THREE.Vector4()), alpha: u(1), prevEyeZ: u(0), unit: u(1) }),
     copy: mat(COPY_FS, { tSrc: u(null) }),
     part: mat(PART_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()), part: u(new THREE.Vector4()) }),
@@ -383,6 +406,54 @@ export function makePost() {
   const halton = (i, b) => { let f = 1, q = 0; while (i > 0) { f /= b; q += f * (i % b); i = Math.floor(i / b); } return q; };
   const OFF = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5]);
   const proj0 = new THREE.Matrix4();
+  // What moved of itself since the last whole frame (a crystal spun, the watch turned over, a book on its way): every mesh whose own place in
+  // the world changed, found by looking, so that nothing need say so; as boxes on the window, those that meet made one.
+  // The history knows only the camera's way: mixed with it, these left themselves behind (ISSUE-59)
+  let places = new Map(), stir = 1e3, stirred = [];
+  const _s = new THREE.Sphere(), _c = new THREE.Vector4(), _was = new THREE.Matrix4(), SMALL = 60;   // (css px: a balance wheel, which never rests, is not to keep the picture from settling)
+  function boxOf(o, M, VP_, k, box) {
+    _s.copy(o.geometry.boundingSphere).applyMatrix4(M);
+    _c.set(_s.center.x, _s.center.y, _s.center.z, 1).applyMatrix4(VP_);
+    if (_c.w <= 0) return;
+    const e = k.elements, x = _c.x / _c.w * .5 + .5, y = _c.y / _c.w * .5 + .5, rx = _s.radius * Math.abs(e[0]) / _c.w * .5, ry = _s.radius * Math.abs(e[5]) / _c.w * .5;
+    if (!(rx < 4)) return;
+    box[0] = Math.min(box[0], x - rx); box[1] = Math.min(box[1], y - ry); box[2] = Math.max(box[2], x + rx); box[3] = Math.max(box[3], y + ry);
+  }
+  function movedIn(scene, cam, VPnow, VPwas, reach) {
+    const next = new Map(), out = [];
+    scene.traverseVisible((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const e = o.matrixWorld.elements; let p = places.get(o);
+      if (p) {
+        let d = 0;
+        for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(e[i] - p[i]));
+        if (d > 1e-4) {
+          if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+          const b = [9, 9, -9, -9];
+          boxOf(o, o.matrixWorld, VPnow, cam.projectionMatrix, b); boxOf(o, _was.fromArray(p), VPwas, cam.projectionMatrix, b);
+          if (b[2] > 0 && b[0] < 1 && b[3] > 0 && b[1] < 1) out.push(b);
+          p.set(e);
+        }
+      } else p = new Float32Array(e);
+      next.set(o, p);
+    });
+    places = next;
+    const join = (i, j) => { const a = out[i], b = out[j]; out[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; out.splice(j, 1); };
+    for (let again = true; again;) {
+      again = false;
+      for (let i = 0; i < out.length; i++) for (let j = out.length - 1; j > i; j--) {
+        const a = out[i], b = out[j];
+        if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) { join(i, j); again = true; }
+      }
+    }
+    while (out.length > MOVERS) join(0, 1);
+    return out.map((b) => {
+      const w = (b[2] - b[0]) * innerWidth, h = (b[3] - b[1]) * innerHeight, large = Math.max(w, h) > SMALL;
+      // (reach: how far, css px, a crystal's rays go over the desk)
+      const far = !large ? 2 : Math.max(24, .3 * Math.max(w, h), ...reach.filter((r) => r.x > b[0] * innerWidth && r.x < b[2] * innerWidth && r.y > b[1] * innerHeight && r.y < b[3] * innerHeight).map((r) => r.far));
+      return { box: b, large, far };
+    });
+  }
 
   function drop() {
     if (!T) return;
@@ -390,7 +461,7 @@ export function makePost() {
     T.scene.depthTexture.dispose();
     T.fine?.depthTexture.dispose();
     T.lo?.depthTexture.dispose();
-    T = null;
+    T = null; places = new Map();
   }
   // the targets for a window of this many device pixels, dpr of them to a css pixel
   function sized(W, H, dpr) {
@@ -481,7 +552,7 @@ export function makePost() {
     // the next frame drawn whole and alone, not mixed with the picture the flight left (a still of it is taken to be handed to the reader's page,
     // which must be the page's to the pixel)
     settle() { fade = 0; wasLow = false; kept = false; alone = true; },
-    converging: () => (still > 0 && still < rest) || wasLow || fade > 0,
+    converging: () => (still > 0 && still < rest) || (kept && stir < STILL - 1) || wasLow || fade > 0,
     // whether the last frame's view was the one before it (what is drawn now, if no more has moved, is a still picture)
     rested: () => still > 0,
     // draws `scene` as seen by `cam` to the window. o: k, how far the effects are in (0..1); dofK the
@@ -489,6 +560,7 @@ export function makePost() {
     // world px a mm; roomOrg, the room's origin (xyz) and 1/unit (w); outY, the window's view (mm);
     // win, the window's opening {x0, x1, z0, z1} and winY its wall (mm); at, the point looked at (uv);
     // dof, off or on; night, 0..1; low, whether the scene may be drawn smaller while the view moves fast (the camera's flights, not the desk behind the pages);
+    // reach, [{x, y, z, far}]: what throws light about it as it turns, and how far (world px);
     // astir, something in it is on its way though the view is still (a book brought): not the four samples a still picture is given
     render(gl, scene, cam, o) {
       clearTimeout(release);
@@ -518,16 +590,19 @@ export function makePost() {
       gl.setRenderTarget(S);
       // (something in the still picture changed, all of it drawn again: from here anew, so that it neither jumps to a plainer frame nor lags)
       const mixes = (o.steady ?? o.k > .999) && !at && !alone;
-      if (mixes && !moved && still >= STILL - 1) still = 0;
+      // (but while something moves in it: only that and what is about it, see movedIn)
+      if (mixes && !moved && still >= STILL - 1 && stir > 1) still = 0;
       rest = mixes ? STILL - 1 : 6;
       alone = false;
-      if (mixes) {
+      // (nor each frame drawn elsewhere in its pixels while something large moves: what is not mixed would be seen to shake)
+      const calm = stir > 0;
+      if (mixes && calm) {
         const [jx, jy] = OFF[turn = (turn + 1) % OFF.length], pe = cam.projectionMatrix.elements;
         proj0.copy(cam.projectionMatrix);
         for (let i = 0; i < 16; i += 4) { pe[i] += pe[i + 3] * jx * 2 / S.width; pe[i + 1] += pe[i + 3] * jy * 2 / S.height; }
       }
       gl.render(scene, cam);
-      if (mixes) cam.projectionMatrix.copy(proj0);
+      if (mixes && calm) cam.projectionMatrix.copy(proj0);
       S.scissorTest = false;
       // (where the crystals are, at the passes' size: o.glass, their outlines' meshes)
       let gTex = black;
@@ -633,6 +708,13 @@ export function makePost() {
         out.tBloom.value = t.back[0].texture;
         pass(gl, M.out, t.comp);
         const m = M.mix.uniforms;
+        const mv = movedIn(scene, cam, VP, was.VP, (o.reach || []).map((q) => { _c.set(q.x, q.y, q.z, 1).applyMatrix4(VP); return { x: (_c.x / _c.w * .5 + .5) * innerWidth, y: (_c.y / _c.w * .5 + .5) * innerHeight, far: q.far * Math.abs(cam.projectionMatrix.elements[0]) / _c.w * .5 * innerWidth }; }));
+        const large = mv.some((q) => q.large);
+        if (large) { stir = 0; stirred = mv; } else { stir++; if (stir >= STILL) stirred = mv; else stirred = [...stirred.filter((q) => q.large), ...mv].slice(0, MOVERS); }
+        if (large && !moved) still = Math.min(still, 3);
+        m.moverN.value = stirred.length;
+        stirred.forEach((q, i) => { m.movers.value[i].set(...q.box); m.about.value[i].set(q.far / innerWidth, q.far / innerHeight, q.large ? 1 : .5, 0); });
+        m.settle.value = stir ? (stir >= STILL ? 1 : Math.max(moved ? .14 : 0, 1 / (stir + .5))) : 1;
         m.tCur.value = t.comp.texture;
         m.tHist.value = t.hist[side].texture;
         m.tDepth.value = S.depthTexture;

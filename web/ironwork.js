@@ -15,7 +15,11 @@ export function grilleMaterial(tex, back) {
     fragmentShader: `uniform sampler2D map; uniform float phase, k; varying vec2 vU;
       void main() {
         vec4 t = texture2D(map, vU);
-        if (t.a < 0.004) discard;
+        // (its edge a pixel wide and no more: the photograph's soft one, six layers of it one on another, was a grey haze about the iron,
+        // and in its small openings, too thin for a depth of its own: it went with the city as the head moved, ISSUE-60)
+        float a = clamp((t.a - 0.5) / max(fwidth(t.a), 0.02) + 0.5, 0.0, 1.0);
+        if (a < 0.004) discard;
+        t = vec4(t.rgb / max(t.a, 0.02) * a, a);
         vec3 day = t.rgb * vec3(0.74, 0.76, 0.8), dusk = t.rgb * vec3(0.6, 0.47, 0.42), night = t.rgb * vec3(0.34, 0.32, 0.33);
         gl_FragColor = vec4((phase > 0.5 ? mix(dusk, day, phase * 2.0 - 1.0) : mix(night, dusk, phase * 2.0)) * k, t.a);
       }`,
@@ -25,7 +29,7 @@ export function grilleMaterial(tex, back) {
 export const grilleDepth = (tex) => new THREE.ShaderMaterial({
   uniforms: { map: { value: tex } }, colorWrite: false, transparent: true, depthWrite: true, side: THREE.DoubleSide,   // (among what is seen through: after the city)
   vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform sampler2D map; varying vec2 vU; void main() { if (texture2D(map, vU).a < 0.35) discard; gl_FragColor = vec4(1.0); }',
+  fragmentShader: 'uniform sampler2D map; varying vec2 vU; void main() { float a = texture2D(map, vU).a; if (a < 0.5 - 0.35 * max(fwidth(a), 0.02)) discard; gl_FragColor = vec4(1.0); }',
 });
 export function grilleTexture(done) {
   const t = new THREE.TextureLoader().load('assets/iron/balcony.png', done, undefined, () => {});

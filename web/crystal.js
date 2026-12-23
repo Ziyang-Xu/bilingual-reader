@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1797987108';
-import { along, roomLight } from './daytime.js?v=1797987108';
+import { ROOM } from './chamber.js?v=1797988329';
+import { along, roomLight } from './daytime.js?v=1797988329';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -957,5 +957,7 @@ export function makeCrystals(kit) {
   light(1, 0);
   // the outlines of those in the scene and shown (for post.js)
   const glass = () => crystals.filter((c) => { let o = c.body; for (; o.parent; o = o.parent) if (!o.visible) return false; return o.isScene && o.visible; }).map((c) => c.mask);
-  return { grp, stands, light, glass, pending, busy, capture, caustics, glare, hit, spin, step, dispose, moveTo, bind, where, retake, spots: () => crystals.map((c) => ({ mid: c.mid, R: c.at.R })), pages, pageLight, alone, quiet, lightKey, studyLook, sights };
+  // (how far the rays of each go over the desk, world px: the frames there not mixed as it turns, post.js)
+  const reach = () => crystals.map((c, i) => { const p = mm(...c.mid); return { x: p.x, y: p.y, z: p.z, far: [330, 220][i] * S }; });
+  return { grp, stands, light, glass, reach, pending, busy, capture, caustics, glare, hit, spin, step, dispose, moveTo, bind, where, retake, spots: () => crystals.map((c) => ({ mid: c.mid, R: c.at.R })), pages, pageLight, alone, quiet, lightKey, studyLook, sights };
 }

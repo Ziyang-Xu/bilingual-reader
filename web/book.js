@@ -20,24 +20,24 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797987108';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797987108';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797987108';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797987108';
-import { viewReady } from './outdoor.js?v=1797987108';
-import { mountsReady } from './mounts.js?v=1797987108';
-import { galleryReady } from './chamber.js?v=1797987108';
-import { ROOM, MAP_ON } from './chamber.js?v=1797987108';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797987108';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797987108';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797987108';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797987108';
+import { deskLamp } from './desklamp.js?v=1797988329';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797988329';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797988329';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797988329';
+import { viewReady } from './outdoor.js?v=1797988329';
+import { mountsReady } from './mounts.js?v=1797988329';
+import { galleryReady } from './chamber.js?v=1797988329';
+import { ROOM, MAP_ON } from './chamber.js?v=1797988329';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797988329';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797988329';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797988329';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797988329';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797987108';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797987108';
-import { deskWatch } from './deskwatch.js?v=1797987108';
-import { makePost } from './post.js?v=1797987108';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797987108';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797988329';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797988329';
+import { deskWatch } from './deskwatch.js?v=1797988329';
+import { makePost } from './post.js?v=1797988329';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797988329';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -2715,7 +2715,7 @@ function frame(region = null, crop = null) {
   } else if (pk > 0) {
     eyes().render(R.gl, R.scene, R.cam, { k: pk, unit: 1 / LU.roomOrg.value.w, roomOrg: LU.roomOrg.value, outY: ROOM.wall + ROOM.deep,
       win: ROOM.win, winY: ROOM.wall, dofK: smooth(.35, 1, u) * (coming ? coming.k : 1), steady: u > .999, region, low: coming ? 2 : mounted || browsing, astir: !!cur && cam.k < 1,
-      at: lookedAt(), dof: dofOn, night: along(ph, 1, .35, 0), glass: shelf?.crystals?.glass?.(), pages: ['q0o', 'q0a', 'q0b', 'q1o', 'q1a', 'q1b'].map((k) => LU[k].value) });
+      at: lookedAt(), dof: dofOn, night: along(ph, 1, .35, 0), glass: shelf?.crystals?.glass?.(), reach: shelf?.crystals?.reach?.(), pages: ['q0o', 'q0a', 'q0b', 'q1o', 'q1a', 'q1b'].map((k) => LU[k].value) });
   } else R.gl.render(R.scene, R.cam);
   if (study) shelf.crystals.glare(R.gl, R.cam, lit ? 1 : smooth(.8, 1, u), crop?.out, crop ? innerWidth / crop.side : 1);   // (their flashes, spread by the eye)
   if (crop) { project(R.cam, view.zoom, projK(), view.eye, view.D); closer(); }
@@ -6299,7 +6299,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797987108')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797988329')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
