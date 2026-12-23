@@ -18,6 +18,7 @@ const [BOOK, PAGE] = (process.env.BOOK || 'der-zauberberg-0be246:12').split(':')
 const OTHER = process.env.OTHER || 'ad1-6b3666';
 const DECK2 = process.env.DECK2 || '2021-0d640a-print';        // (a second deck, for the desk while the first is read)
 const [DECK, DECKP] = (process.env.DECK || '1011-84a533-print:3').split(':');
+const SHELVED = process.env.SHELVED || '1907-rudyard-kipling-kim-447355-print';   // (a book of the cases, its pages on this machine)
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const W = 1511, H = 900;
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/stressprof.`);
@@ -52,17 +53,23 @@ try {
     await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); localStorage.setItem('deskPile', ${JSON.stringify(JSON.stringify({ max: 8, list: [DECK, OTHER, DECK2].map((id) => ({ id, s: 0 })) }))}); 1`);
     await send('Page.navigate', { url: `${BASE}/#book=${book}&page=${page}` });
     await sleep(9000);
-    for (let i = 0; i < 100 && (await ev('S.turn.state')) !== 'idle'; i++) await sleep(200);
+    // (the opening itself over too: on a busy machine it lasts longer than those 9 s, and a key pressed meanwhile does nothing)
+    for (let i = 0; i < 150 && (await ev('S.turn.state !== "idle" || S.opening || !!window.BookAnim?.busy()')) !== false; i++) await sleep(200);
+  };
+  // (up into the study: a case that never got there tests nothing)
+  const up = async () => {
+    await key('s', 83);
+    for (let i = 0; i < 150 && !(await ev('!!window.__bkState?.().browsing')); i++) await sleep(100);
+    if (!(await ev('!!window.__bkState?.().browsing'))) throw new Error('the study did not open');
   };
   // the lifecycle's state, and what is left over of the turn
   const state = () => ev(`JSON.stringify({ st: S.turn.state, pend: S.turn.pend.size, turning: document.querySelectorAll(".row.turning").length, id: S.book.id, ui: S.ui, units: S.units.length, quiet: Sched.quiet(),
-    sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, browsing: !!window.__bkState?.().browsing,
+    held: !!window.__bkDbg?.shelf()?.items.some((i) => i.way?.hand), sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, browsing: !!window.__bkState?.().browsing,
     left: ['bk-hide', 'shelf-going', 'shelf', 'bk-wait'].filter((c) => document.body.classList.contains(c)) })`);
   // (the study: opened from what is read, a deck of the pile or of a case picked out of what lies in it, and asked for)
   const picked = { id: null };
   const study = (where, ms = 0) => async () => {
-    await key('s', 83);
-    for (let i = 0; i < 150 && !(await ev('!!window.__bkState?.().browsing')); i++) await sleep(100);
+    await up();
     for (let i = 0; i < 120 && !(await ev('!!window.__studyLook?.()?.settled')); i++) await sleep(100);
     picked.id = await ev(`(() => { const d = new Set(S.books.filter((b) => b.deck && b.pages.length).map((b) => b.id));
       const it = (window.__shelfItems?.() || []).filter((i) => d.has(i.id) && !i.gone && i.id !== S.book.id);
@@ -104,11 +111,20 @@ try {
     'study-deck-case-resize-mid': { book: [BOOK, PAGE], go: study('case'), wait: 8600, then: () => size(1180, 760), after: () => size(W, H), expect: () => picked.id },
     'study-deck-from-deck-resize-mid': { book: [DECK, DECKP], go: study('case'), wait: 3500, then: () => size(1180, 760), after: () => size(W, H), expect: () => picked.id },
     'study-deck-reduced-motion': { book: [BOOK, PAGE], go: async () => { await reduced(true); await study('pile')(); }, wait: 200, then: () => {}, after: () => reduced(false), expect: () => picked.id },
+    // (a book taken from a case while another lies open: brought along in the hand, book.js bringAlong. Asked for another, the window changed,
+    // hurried: as it is drawn out, on its way down, laid down while the other is put away, lying there while its pages are set)
+    ...Object.fromEntries([['', 200], ['-other-600', 600, 'other'], ['-other-2500', 2500, 'other'], ['-other-4600', 4600, 'other'], ['-other-6000', 6000, 'other'],
+      ['-resize-600', 600, 'size'], ['-resize-2500', 2500, 'size'], ['-resize-4600', 4600, 'size'], ['-resize-5800', 5800, 'size'], ['-escape-2500', 2500, 'esc'],
+    ].map(([n, wait, what]) => [`study-book${n}`, { book: [BOOK, PAGE], go: async () => {
+      await up();
+      if (!(await ev(`BookAnim.choose(${JSON.stringify(SHELVED)})`))) throw new Error('the book is not on the shelf');
+      for (let i = 0; i < 200 && (await ev('!!window.__bkState?.().browsing')); i++) await sleep(50);
+    }, wait, then: () => (what === 'other' ? ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`) : what === 'size' ? size(1180, 760) : what === 'esc' ? key('Escape', 27) : 0),
+      after: () => size(W, H), expect: what === 'other' ? OTHER : SHELVED }])),
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');
-      await key('s', 83);
-      for (let i = 0; i < 150 && !(await ev('!!window.__bkState?.().browsing')); i++) await sleep(100);
+      await up();
       for (let i = 0; i < 120 && !(await ev('!!window.__studyLook?.()?.settled')); i++) await sleep(100);
       picked.id = await ev(`(() => { const d = new Set(S.books.filter((b) => b.deck && b.pages.length).map((b) => b.id));
         return ((window.__shelfItems?.() || []).find((i) => d.has(i.id) && i.desk >= 0 && !i.gone) || {}).id || null; })()`);
@@ -127,7 +143,7 @@ try {
     await c.then();
     const took = await settle();
     await sleep(1500);                                   // (the book switch and its animations out of the way before the end state is read)
-    for (let i = 0; i < 100 && (await ev('!!(window.BookAnim && BookAnim.busy()) || S.opening')); i++) await sleep(200);
+    for (let i = 0; i < 100 && (await ev('!!(window.BookAnim && BookAnim.busy()) || S.opening || !!opening')); i++) await sleep(200);
     const s = JSON.parse(await state());
     await c.after?.();
     await sleep(800);
@@ -137,6 +153,7 @@ try {
     const want = typeof c.expect === 'function' ? c.expect() : c.expect;
     if (want && s.id !== want) why.push(`book is ${s.id}, not ${want}`);
     if (s.sheets) why.push('sheets left in the scene');
+    if (s.held) why.push('a book left in the hand');
     if (s.left.length) why.push(`classes left: ${s.left.join(' ')}`);
     if (s.busy || s.browsing) why.push(`still on the move: busy ${s.busy}, browsing ${s.browsing}`);
     if (s.ui >= s.units) why.push(`page ${s.ui} of ${s.units}`);

@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798040272';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798040272';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798040272';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798040272';
-import { viewReady } from './outdoor.js?v=1798040272';
-import { mountsReady } from './mounts.js?v=1798040272';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798040272';
-import { ROOM, MAP_ON } from './chamber.js?v=1798040272';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798040272';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798040272';
-import { outOf } from './cull.js?v=1798040272';
-import { letGo } from './letgo.js?v=1798040272';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798040272';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798040272';
+import { deskLamp } from './desklamp.js?v=1798042390';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798042390';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798042390';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798042390';
+import { viewReady } from './outdoor.js?v=1798042390';
+import { mountsReady } from './mounts.js?v=1798042390';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798042390';
+import { ROOM, MAP_ON } from './chamber.js?v=1798042390';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798042390';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798042390';
+import { outOf } from './cull.js?v=1798042390';
+import { letGo } from './letgo.js?v=1798042390';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798042390';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798042390';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798040272';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798040272';
-import { deskWatch } from './deskwatch.js?v=1798040272';
-import { makePost } from './post.js?v=1798040272';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798040272';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798042390';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798042390';
+import { deskWatch } from './deskwatch.js?v=1798042390';
+import { makePost } from './post.js?v=1798042390';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798042390';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1185,7 +1185,9 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
   // tone curve colour by colour, print came out paler here than there and the paper darker)
   if (relative > 0.5 && roomOff < 0.5) {
     const vec3 blank = vec3(${PAPER.map((v) => (v / 255).toFixed(5)).join(', ')});
-    shown = tx.rgb * max(studyTone(blank * shown / max(tx.rgb, vec3(0.002))) / blank, vec3(${DIMMEST.toFixed(3)}));
+    // (as dim as it gets, in the colour of what light there is where the lamp's does not reach: a plain grey there was a cold blue beside the lit page)
+    vec3 least = lampS.w > 0.5 ? mix(roomTint / max(dot(roomTint, vec3(0.299, 0.587, 0.114)), 0.01), vec3(1.0), camK) : vec3(1.0);
+    shown = tx.rgb * max(studyTone(blank * shown / max(tx.rgb, vec3(0.002))) / blank, ${DIMMEST.toFixed(3)} * least);
   } else {
     // (metal keeps its colour as it brightens: toned channel by channel, and its glints laid most on the channels with
     // room left, gilding under a candle turned from gold to a pale green)
@@ -2153,13 +2155,15 @@ function bookmark(g, book, cs, zt, rv) {
     for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + bw / 2) / bw, (bl / 2 - p.getY(i)) / bl);
     uv.needsUpdate = true; }
   const edge = solidTex(silk ? MARK_EDGE : ribbonHue(book.title).map((v) => v * .45));
-  const card = new THREE.Mesh(geo, [litMat(tex, { k: .6, lo: .3, side: THREE.DoubleSide }), litMat(edge, { k: .6, lo: .3, opaque: true })]);
+  // (occ: in the shade of the front board as it stands up between it and the lamp, as the page under it is; sheet: pale as a whole however dim it
+  // lies, or in that shade it was given all the room's candles and shone there of itself)
+  const card = new THREE.Mesh(geo, [litMat(tex, { k: .6, lo: .3, side: THREE.DoubleSide, occ: [0, 1], sheet: .72 }), litMat(edge, { k: .6, lo: .3, opaque: true, occ: [0, 1] })]);
   // (the tassel: its picture laid up in sheets, one over another, as deep as its threads lie: from above it is the picture, from aside it has a thickness)
   if (silk) {
     const n = 6, P = [], U = [], I = [], y0 = -bl / 2 + bw * MARK_UP, y1 = y0 - tl;
     for (let i = 0; i < n; i++) { const z = th * (.12 + 1.25 * i / (n - 1)), b = P.length / 3; P.push(-bw / 2, y0, z, bw / 2, y0, z, bw / 2, y1, z, -bw / 2, y1, z); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(b, b + 2, b + 1, b, b + 3, b + 2); }
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); tg.setIndex(I); tg.computeVertexNormals();
-    const tm = litMat(texOf(once(`mt|${bw.toFixed(1)}`, () => markTassel(bw, tl))), { k: .6, lo: .3 }); tm.depthWrite = false;
+    const tm = litMat(texOf(once(`mt|${bw.toFixed(1)}`, () => markTassel(bw, tl))), { k: .6, lo: .3, occ: [0, 1], sheet: .72 }); tm.depthWrite = false;
     const ta = new THREE.Mesh(tg, tm); ta.frustumCulled = false; ta.renderOrder = 21; card.add(ta); card.userData.more = tm;
   }
   card.frustumCulled = false; card.renderOrder = 20;
@@ -2764,6 +2768,7 @@ const DAY_EYE = .36;                                 // (irrEye by day, wherever
 const VIGNETTE = .7;                                  // (the light gathered a little off the middle)
 // the room's light for a frame at u of the way up to the study, at the hour ph (the room lit: all of
 // it wherever the camera is)
+const _warm = new THREE.Vector3();
 function studyLights(u, ph, lampOn, now, glimpse = false) {   // (glimpse: the stars' look about them, the cases' books not waited for)
   const L = roomLit() ? 1 : u;
   const study = !!shelf?.grp.parent;
@@ -2792,7 +2797,10 @@ function studyLights(u, ph, lampOn, now, glimpse = false) {   // (glimpse: the s
   LU.shelfFold.value.set(...(study ? shelf.fold() : [0, 0]));
   lampUniforms(scene);
   if (lampOn && L > 0) {                              // (by day the window fills the room, lamp or no)
-    LU.roomTint.value.multiply(LU.studyTint.value);
+    // (by night all that lights the room burns, candles, shaded lamps, and is warm: what the desk lamp does not reach is a dim brown,
+    // not the cool grey that the light of a window makes beside a lamp's)
+    const rt = LU.roomTint.value.multiply(LU.studyTint.value), lum = rt.x * .299 + rt.y * .587 + rt.z * .114, n = L * along(ph, 1, .35, 0) * .85;
+    rt.lerp(_warm.set(1.13 * lum, .99 * lum, .76 * lum), n);
     const k = LU.lampK.value;
     k.w += (Math.max(k.w, .8) - k.w) * L * along(ph, 0, .3, 1);
   }
@@ -4488,7 +4496,7 @@ async function close(next, plan, stale) {
   if (cur?.shelf && scene && mounted) { cur.skip = true; for (let i = 0; i < 90 && cur?.shelf; i++) await new Promise((r) => requestAnimationFrame(r)); }
   // (a book being brought that is not on the table yet, its pictures still awaited: not brought.
   // The table stays as it is, empty, for the next one)
-  if (cur && !scene) { const was = cur; cur = null; return was.shelf && shelf?.grp.parent ? 'shelf' : mounted; }
+  if (cur && !scene) { const was = cur; handBack(); cur = null; return was.shelf && shelf?.grp.parent ? 'shelf' : mounted; }
   const fromShelf = browsing;
   if (browsing) stopBrowsing(true);
   if (fromShelf && !scene) return sheets ? leaveSheets(next, plan, stale) : 'shelf';
@@ -4531,6 +4539,8 @@ async function close(next, plan, stale) {
   const fromDesk = !!(nx && plan?.fromPile && nx.desk);                // the next from among them
   const fromCase = !!(nx && !fromDesk && nx.type === 'book' && nx.e.done > 0);   // or from the case
   const away = fromDesk ? 'pile' : fromCase ? 'shelf' : true;
+  // (chosen standing before the cases: taken along, one way down to the desk)
+  if (fromShelf && fromCase && toDesk && !S.books.find((b) => b.id === next)?.deck) return bringAlong(sc, it, nx, plan, run, L);
   if (!fromShelf) {
     setPlace(sc); setPhi(sc, 0, L); markMove(sc, 1);                  // (as the reader lays it)
     cam.zoom = 1; cam.k = 1; cam.u = 0; cam.p = 0;
@@ -4540,8 +4550,12 @@ async function close(next, plan, stale) {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     hide(true);
     if (shelves) { attachShelf(); present(bookId); }
+    // (the bookmark taken up while the camera still rises, the book let fall shut as it goes in)
     stg(run, 'c-rise');
-    await tween(900, (t) => { const e = inout(t); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, t); }, run);
+    await tween(1800, (t) => {
+      const ms = t * 1800, e = inout(clamp01(ms / 900)); cam.zoom = 1 + (ZOOM - 1) * e; cam.k = 1 - smooth(0, .55, ms / 900);
+      if (ms >= 450) { if (run.stage === 'c-rise') stg(run, 'c-mark'); markMove(sc, 1 - clamp01((ms - 450) / 1350)); }
+    }, run);
   } else {
     // down from the study to the book lying open on the desk
     present(bookId);
@@ -4550,8 +4564,7 @@ async function close(next, plan, stale) {
   }
   cam.zoom = ZOOM; cam.k = 0; cam.u = 0;
   // the bookmark taken up from beside it and put back in, then the book shut on it
-  stg(run, 'c-mark');
-  await tween(1350, (t) => markMove(sc, 1 - t), run);
+  if (fromShelf) { stg(run, 'c-mark'); await tween(1350, (t) => markMove(sc, 1 - t), run); }
   stg(run, 'c-shut');
   await tween(1100, (t) => setPhi(sc, Math.PI * fall(t, 1100), L), run);
   if (toDesk) {
@@ -4611,7 +4624,8 @@ function deskFlight(sc, to, inn = null) {
 // the shut book before the reader (sc) laid on those on the desk, the camera glancing there; those
 // that then have no room (plan.over) carried back to their places on the case; up: the next one to
 // come from the case, the camera going up there after them
-async function putDown(sc, plan, run, up) {
+// by: { ms, at(ms) }: the next one, in the hand already, laid down before the reader meanwhile (bringAlong)
+async function putDown(sc, plan, run, up, by = null) {
   const it = shelf.byId.get(sc.book.id);
   // (as the desk will be, with it on top: those then to go back still there)
   const mine = plan.after.find((b) => b.id === plan.prev) || { id: plan.prev, s: 0 };
@@ -4621,7 +4635,8 @@ async function putDown(sc, plan, run, up) {
   // (in the book slide the books close up and the end draws out for it first; open: s till the gap is there)
   const open = spot.rack ? shelf.setDesk(lay, { animate: true, reserve: plan.prev }) : 0;
   stg(run, 'p-put');
-  await tween(Math.max(1150, (open + .25) * 1400), (t) => { way.at(inout(clamp01(t / .95))); cam.p = smooth(0, .55, t); }, run);
+  const ms = Math.max(1150, (open + .25) * 1400);
+  await tween(ms, (t) => { way.at(inout(clamp01(t / .95))); cam.p = smooth(0, .55, t); by?.at(t * ms); }, run);
   way.at(1);
   sc.shadow.visible = sc.cast.visible = false;
   scene = null;
@@ -4640,9 +4655,119 @@ async function putDown(sc, plan, run, up) {
     return;                                            // (the camera stays with them: the next from among them)
   } else {
     stg(run, 'p-rest');
-    await tween(back ? 1100 : 380, (t) => { cam.p = 1 - smooth(.2, 1, t); }, run);
+    const rest = Math.max(back ? 1100 : 380, by ? by.ms - ms : 0);
+    await tween(rest, (t) => { cam.p = 1 - (by ? smooth(0, .75, t) : smooth(.2, 1, t)); by?.at(ms + t * rest); }, run);
   }
   cam.p = 0; frame();
+}
+
+// The next book chosen standing before the cases: drawn out of its place and taken along down to the desk; the open one has its bookmark put
+// back and falls shut as one comes to it, and is put among those on the desk while the new one, in the hand till then, is laid down before the
+// reader. There it lies shut while its pages are set (app.js openNow), and open('hand') opens it. One way from the case to the desk: before,
+// the camera went down to put the one away, up again for the other, and down with it, sixteen seconds of it.
+// it, nx: the two books on the shelf (its own models: the new one goes by its, as the desk's pile does)
+let inHand = null;                                    // ({ it, run }: the one lying there, not the reader's yet)
+function handBack() {
+  if (!inHand) return;
+  const { it, run } = inHand; inHand = null;
+  shelf?.unhold(it); shelf?.drawOut(it, 0, 0);
+  if (cur === run) cur = null;
+}
+// where the shelf's model of a book has to be to be just where the shut book's own (sc) lies on the desk: slotPose undone
+function restBase(sc, it) {
+  const cs = sc.cs, bulge = .17 * (sc.right.Tz + sc.left.Tz + 2 * sc.B), k = it.m.H / (cs.YS - cs.Y0);
+  const M = new THREE.Matrix4().set(0, 0, k, k * (sc.right.Tz + sc.B), k, 0, 0, k * bulge, 0, k, 0, k * cs.YS, 0, 0, 0, 1);
+  const was = sc.place, W = (setPlace(sc), new THREE.Matrix4().compose(sc.root.position, sc.root.quaternion, sc.root.scale));
+  setPlace(sc, was);
+  return sc.fr.matrix.clone().multiply(W).multiply(M.invert());
+}
+// something held before the eye, as the camera is now: where in the world it is seen at x, y of the window with px window px to one of the
+// world's, turned as the camera is; and how many px to one there are at a point as the camera is, risen over the desk
+function handAt(x, y, px) {
+  const at = pose(), M = _v.clone(), Wv = innerWidth, Hv = innerHeight, e = M.elements;
+  const w = Math.hypot(e[0], e[1], e[2]) / px, ax = 2 * at.eye[0] / Wv - 1, ay = 1 - 2 * at.eye[1] / Hv;      // (project's own, undone)
+  const c = new THREE.Vector3(Wv / 2 * ((2 * x / Wv - 1 - ax) * w + ax + 1), Hv / 2 * ((1 - 2 * y / Hv - ay) * w - 1 + ay), (at.zoom - w) * at.D).applyMatrix4(M.invert());
+  const q = new THREE.Quaternion(); M.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+  return { c, q };
+}
+function seenAs(p) {
+  const was = { ...cam }; Object.assign(cam, { zoom: ZOOM, k: 0, u: 0, p: 0 });
+  const at = pose(), e = _v.elements, z = p.clone().applyMatrix4(_v).z;
+  Object.assign(cam, was);
+  return Math.hypot(e[0], e[1], e[2]) / (at.zoom - z / at.D);
+}
+async function bringAlong(sc, it, nx, plan, run, L) {
+  present(it.e.id);
+  shelf.fine(nx);                                     // (before anything moves)
+  await drawFromCase(nx, run);
+  if (cur !== run) { shelf.drawOut(nx, 0, 0); return 'shelf'; }
+  // (where it will lie: as the one there now does, its spine where that one's is; where exactly, once its pages are laid out: openFromHand)
+  const lies = shelf.poseOf(it, restBase(sc, it)), from = shelf.poseOf(nx, shelf.worldOf(nx)), S_ = lies.s, H = nx.m.H * S_;
+  const end = { c: lies.c.clone().add(new THREE.Vector3((nx.m.D - it.m.D) * S_ / 2, 0, (nx.m.T - it.m.T) * S_ / 2)), q: lies.q, s: S_ };
+  // (in the right hand meanwhile, going with the eye: seen low at the window's right all the way, a little larger than it will lie, and
+  // drawn aside as the open book is come to, clear of its cover as it falls)
+  const px = 1.2 * seenAs(end.c), tip = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.1, -.12, -.1)).multiply(end.q);
+  const held = (away) => { const h = handAt(innerWidth * (.86 + .13 * away), innerHeight * (.7 + .05 * away), px); h.q.multiply(tip); return h; };
+  const v = (x, y, z) => new THREE.Vector3(x, y, z), C = new THREE.CubicBezierCurve3();
+  // (from a to b, u of the way, by way of what is given off each)
+  const go = (a, off, b, over, u, k) => {
+    C.v0.copy(a.c); C.v1.copy(a.c).add(off); C.v2.copy(b.c).add(over); C.v3.copy(b.c);
+    const w = smooth(.06, .94, u); shelf.hold(nx, shelf.matrixOf(nx, C.getPoint(u), a.q.clone().slerp(b.q, w), a.s + (b.s - a.s) * w), k);
+  };
+  stg(run, 's-down');
+  const MS = 2850;
+  await tween(MS, (t) => {
+    const ms = t * MS, f = inout(clamp01(ms / 1000));
+    cam.u = 1 - inout(clamp01((ms - 120) / 1780)); cam.zoom = ZOOM; cam.k = 0; cam.p = 0;
+    go(from, shelf.out.clone().multiplyScalar(.7 * H), { ...held(smooth(1350, 2250, ms)), s: S_ }, v(0, 0, -.15 * H), f, 1 - f);
+    if (ms >= 850) { if (run.stage === 's-down') stg(run, 'c-mark'); markMove(sc, 1 - clamp01((ms - 850) / 1050)); }
+    if (ms >= 1800) { if (run.stage === 'c-mark') stg(run, 'c-shut'); setPhi(sc, Math.PI * fall(clamp01((ms - 1800) / 1050), 1050), L); }
+  }, run);
+  const back = () => { shelf.unhold(nx); shelf.drawOut(nx, 0, 0); return 'shelf'; };
+  if (cur !== run) return back();
+  attachShelf();
+  const LAY = 1250, WAIT = 420;
+  await putDown(sc, plan, run, false, { ms: WAIT + LAY, at: (ms) => go({ ...held(1), s: S_ }, v(-.2 * H, 0, .05 * H), end, v(.06 * H, 0, .4 * H), inout(clamp01((ms - WAIT) / LAY)), 0) });
+  if (cur !== run) return back();
+  run.shelf = true;
+  inHand = { it: nx, run };                           // (cur stays this one: its pages are being set, it is on its way still)
+  return 'hand';
+}
+// the book now set in the reader lies there shut, as the shelf's model of it: its own put in its place as soon as its pages' pictures are had,
+// and opened
+async function openFromHand() {
+  sheetsFade();
+  const { it, run } = inHand, g = spread(), p = S.units[S.ui][0];
+  holdModel(10);
+  EYE.x = g.X; EYE.y = innerHeight * .6;
+  starsPlace(700);                                    // (to their places beside this one)
+  const hint = setTimeout(() => document.body.classList.add('bk-wait'), 350);
+  let made = null;
+  try { made = await readied(Faces.need(p, 90000, SIDES, undefined, () => cur === run), g, p, run); } finally { clearTimeout(hint); document.body.classList.remove('bk-wait'); }
+  if (cur !== run) { if (made?.sc) dispose(made.sc); handBack(); return; }
+  if (!made?.sc) { handBack(); await closeShelfNow(true); await done(); return; }
+  holdModel(10);
+  // (moved the hair's breadth to where the reader has its page, and as thick as its own model is there: the shelf's, thicker by the hollow
+  // of its spine, had its front board a millimetre and more higher, and it went down with a start as the one took the other's place)
+  const sc = made.sc, a = shelf.poseOf(it, it.way.M), b = shelf.poseOf(it, restBase(sc, it)), c = new THREE.Vector3();
+  const thick = (sc.right.Tz + sc.left.Tz + 2 * sc.B) * it.m.H / (sc.cs.YS - sc.cs.Y0) / it.m.T, thin = new THREE.Matrix4();
+  stg(run, 'h-set');
+  await tween(260, (t) => {
+    const e = inout(t);
+    shelf.hold(it, shelf.matrixOf(it, c.lerpVectors(a.c, b.c, e), a.q.clone().slerp(b.q, e), a.s + (b.s - a.s) * e).multiply(thin.makeScale(1 + (thick - 1) * e, 1, 1)), 0);
+  }, run);
+  if (cur !== run) { dispose(sc); handBack(); return; }
+  const L = light();
+  sceneIn(sc);
+  sc.inside = !it.card;
+  markMove(sc, 0); setPhi(sc, Math.PI, L); setPlace(sc);
+  inHand = null;
+  shelf.hide(S.book.id);                              // (the same book, now this one)
+  shelf.drawOut(it, 0, 0);
+  cam.zoom = ZOOM; cam.k = 0; cam.u = 0; cam.p = 0;
+  run.shelf = false;
+  frame();
+  await laid(sc, run, L);
 }
 
 // the book now set in the reader (openUnit done, hidden: bk-hide): taken up and laid on the table,
@@ -4651,6 +4776,10 @@ async function putDown(sc, plan, run, up) {
 async function open(from) {
   watchRelay = false;                                  // (its pages just laid out, with its room)
   if (deckUp()) { await (from === 'shelf' || from === 'pile' ? openDeck(from) : done()); return; }
+  if (from === 'hand') {
+    if (ok() && spread() && shelf?.grp.parent && mounted && inHand && cur === inHand.run && shelf.byId.get(S.book?.id) === inHand.it && inHand.it.way?.hand) { await openFromHand(); return; }
+    handBack(); from = 'shelf';                         // (the shelf made anew meanwhile, or not a book after all)
+  }
   if (from === 'shelf') {
     if (ok() && spread() && shelf?.grp.parent && mounted && shelf.byId.get(S.book?.id)) { await openFromShelf(); return; }
     await closeShelfNow(true);
@@ -4842,16 +4971,21 @@ async function laid(sc, run, L) {
   stg(run, 'cover');
   await tween(1400, (t) => setPhi(sc, Math.PI * (1 - fall(t, 1400)), L), run);
   setPhi(sc, 0, L);
-  await wait(100, run);
-  // the bookmark taken out and laid beside it
-  stg(run, 'mark');
-  await tween(1450, (t) => markMove(sc, t), run);
-  sc.inside = false; markMove(sc, 1);
-  if (TB) trueLens(sc);
-  stg(run, 'zoom');
-  // the camera down onto it (the leaves by the gutter as they lie, the stacks' slopes there from
+  if (TB) trueLens(sc);                                // (as it lies open and nothing moves: a few frames' work)
+  await wait(60, run);
+  // the bookmark taken out and laid beside it, and the camera, as it is let down, on its way down onto the page
+  // (the leaves by the gutter as they lie, the stacks' slopes there from
   // its opening: nothing pressed, nothing straightened; the reader shows them so too)
-  await tween(1100, (t) => { const e = inout(t); cam.zoom = ZOOM + (1 - ZOOM) * e; cam.k = smooth(.45, 1, t); }, run);
+  stg(run, 'mark');
+  const MS = 2000, MARK = 1450, DOWN = 1100;
+  await tween(MS, (t) => {
+    const ms = t * MS; markMove(sc, clamp01(ms / MARK));
+    if (ms >= MS - DOWN) {
+      if (run.stage === 'mark') stg(run, 'zoom');
+      const k = clamp01((ms - MS + DOWN) / DOWN), e = inout(k); cam.zoom = ZOOM + (1 - ZOOM) * e; cam.k = smooth(.45, 1, k);
+    }
+  }, run);
+  sc.inside = false; markMove(sc, 1);
   cam.zoom = 1; cam.k = 1; frame();
   if (cur !== run) return;
   shoot(sc);
@@ -4992,6 +5126,7 @@ function attachShelf() {
   }
 }
 function detachShelf() {
+  handBack();
   if (shelved) {                                       // (the one put back: the case's own book again)
     const id = shelved.book.id;
     dispose(shelved); shelved = null;
@@ -6342,7 +6477,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798040272')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798042390')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
@@ -6420,7 +6555,7 @@ window.BookAnim = { deskSeen, deskMove, deskDepth, readerView, open, close, reac
 window.__bkState = () => ({ busy: !!cur, browsing, sheets: !!sheets, u: cam.u, shelf: !!shelf?.grp.parent, stage: cur?.stage, mounted, scene: !!scene, phi: scene?.phi, pr: scene?.pr, place: scene?.place,
   pos: scene?.root.position.toArray(), nan: scene && (() => { const o = []; scene.root.traverse((m) => { const a = m.geometry?.attributes?.position?.array; if (a && a.some((v) => !Number.isFinite(v))) o.push(m.renderOrder + ':' + a.length); }); return o; })(), quat: scene?.root.quaternion.toArray(), cam: { ...cam }, Tz: scene && [scene.left.Tz, scene.right.Tz], B });
 // (for tests: the leaf turning, simulated, as it is now; the scene's renderer and a frame drawn on demand, for timing the parts of one)
-window.__bkDbg = { R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
+window.__bkDbg = { stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
 window.__tbLeaf = () => {
   if (!tl) return null;
   // (every leaf of the turn, a jump's six as the one: how far each is under the page it is over — the one it left or the one it comes to —, how far its rows are

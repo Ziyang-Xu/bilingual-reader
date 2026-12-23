@@ -2,20 +2,23 @@
 """The study's walnut from veneer scans of true size (Poly Haven, CC0, 1 m x 1 m each; ours is kept out of git).
 
   walnut/       european_walnut_veneer_04: plain straight grain, for stiles, rails, mouldings and the cases
-  walnut_fine/  walnut_veneer_02: figured, for panels and the desk's top
+  walnut_fine/  walnut_veneer_02: figured, for panels and the bands about the desk's top
+  walnut_top/   smoked_walnut_veneer: the flowing figure of European walnut, one leaf of it 310 mm wide and 1 m long, for the desk's
+                top: laid front to back and matched as an open book is (book.js, tableFS)
 
-Both run their grain across the picture. The scans are raw sheets, pale and flat; polish wets them: every channel is
+All run their grain across the picture. The scans are raw sheets, pale and flat; polish wets them: every channel is
 stretched about its own slow mean (so a board's figure stays and its blotches do not) and set to the depth of oiled walnut.
 The page gives them their tone (pbr.js, pbrCanvas).
 
-  build_walnut.py SRC_DIR     SRC_DIR: <name>_{diff,rough,nor_gl}.jpg at 2k; missing ones are downloaded there
+  build_walnut.py SRC_DIR [KEY …]     SRC_DIR: <name>_{diff,rough,nor_gl}.jpg at 2k; missing ones are downloaded there
 """
 import json, os, subprocess, sys
 import numpy as np
 from PIL import Image
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../web/assets/pbr')
-WOODS = {'walnut': ('european_walnut_veneer_04', .17, 2048), 'walnut_fine': ('walnut_veneer_02', .24, 2048)}
+WOODS = {'walnut': ('european_walnut_veneer_04', .17, 2048), 'walnut_fine': ('walnut_veneer_02', .24, 2048), 'walnut_top': ('smoked_walnut_veneer', .2, 2048)}
+BAND = {'walnut_top': (.03, .34)}                             # (of the sheet's width, the leaf cut from it: only its colours are kept)
 
 def slow(a, r):
     """a blurred by r px, wrapping (three box passes by running sums)"""
@@ -27,11 +30,12 @@ def slow(a, r):
             a = (np.take(s, range(2 * r, 2 * r + n), ax) - np.take(s, range(0, n), ax) + np.take(p, range(0, n), ax)) / (2 * r + 1)
     return a
 
-def main(src):
+def main(src, only=None):
     os.makedirs(src, exist_ok=True)
     meta = json.load(open(os.path.join(OUT, 'pbr.json')))
     for key, (name, spread, size) in WOODS.items():
-        for t in ('diff', 'rough', 'nor_gl'):
+        if only and key not in only: continue
+        for t in ('diff',) if key in BAND else ('diff', 'rough', 'nor_gl'):
             f = os.path.join(src, f'{name}_{t}.jpg')
             if not os.path.exists(f):
                 subprocess.run(['curl', '-sf', '-m', '120', '-o', f, f'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/{name}/{name}_{t}_2k.jpg'], check=True)
@@ -44,6 +48,11 @@ def main(src):
         k /= k.mean((0, 1))
         out = np.clip(np.array([118, 80, 54]) * k, 0, 255).astype(np.uint8)
         d = os.path.join(OUT, key); os.makedirs(d, exist_ok=True)
+        if key in BAND:
+            out = out[round(BAND[key][0] * size):round(BAND[key][1] * size)]
+            Image.fromarray(out).save(os.path.join(d, 'diff.jpg'), quality=92)
+            meta[key] = {'files': {'diff.jpg': f'{key}/diff.jpg'}, 'credit': f'Poly Haven: {name} (CC0)', 'mm': 1000}
+            print(key, name, out.shape); continue
         Image.fromarray(out).save(os.path.join(d, 'diff.jpg'), quality=90)
         for t, o in (('rough', 'rough.jpg'), ('nor_gl', 'nor.jpg')):
             Image.open(os.path.join(src, f'{name}_{t}.jpg')).convert('RGB').resize((1024, 1024), Image.LANCZOS).save(os.path.join(d, o), quality=88)
@@ -52,4 +61,4 @@ def main(src):
     json.dump(meta, open(os.path.join(OUT, 'pbr.json'), 'w'), indent=1)
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2:])

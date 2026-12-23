@@ -70,7 +70,8 @@ if (!process.env.NOPINCH) {
   await sleep(2500);
   fs.writeFileSync(`${OUT}/unzoomed.png`, await stable());
   if (process.env.PRE) await ev2(process.env.PRE);   // (a test of the test: the page put back as it was)
-  await send2('Input.synthesizePinchGesture', { x: W * .27, y: H * .47, scaleFactor: 2.5, relativeSpeed: 300, gestureSourceType: 'touch' });
+  // (on the bare velvet over the book: begun on the watch, as where a narrow book lets it lie further in, it is a tap that turns the watch over)
+  await send2('Input.synthesizePinchGesture', { x: W * .5, y: H * .2, scaleFactor: 2.5, relativeSpeed: 300, gestureSourceType: 'touch' });
   await sleep(2000);
   fs.writeFileSync(`${OUT}/zoom.png`, await stable());
   const vv = JSON.parse(await ev2('JSON.stringify({ x: visualViewport.pageLeft, y: visualViewport.pageTop, w: visualViewport.width, h: visualViewport.height, s: visualViewport.scale })'));
