@@ -26,6 +26,8 @@ vec3 viewAt(vec2 uv) {
 // how much of the room's light gets to each point (r), how near it is, in dioptres (g; 0 out of the
 // window, as far as can be), and how much of the window is hidden from it (b: the shadows daylight
 // casts toward the reader)
+// the view itself, not the balcony before it: the box it is drawn on (chamber.js), mm
+const AWAY = `bool away(vec3 r, float outY) { return r.y > outY + 1440.0 || (r.y > outY + 20.0 && (abs(r.x) > 2600.0 || r.z > 2600.0 || r.z < -2600.0)); }`;
 const AO_FS = `
 ${VIEW}
 uniform sampler2D tGlass;                          // (the crystals: they neither take shade nor cast it here)
@@ -80,6 +82,7 @@ float windowShadow(vec3 P, vec3 n, vec3 r, vec2 c4) {
   }
   return 0.0;
 }
+${AWAY}
 void main() {
   vec3 P = viewAt(vUv);
   float d = (eyeZ - P.z) / unit;
@@ -87,8 +90,8 @@ void main() {
   vec3 W = (invView * vec4(P, 1.0)).xyz;
   vec3 r = (W - roomOrg.xyz) * roomOrg.w;
   // (the view; and the balcony before it, near enough to go by its own place as the eye moves)
-  if (r.y > outY + 180.0) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
-  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, iD, 0.0, r.y > outY + 40.0 ? 0.0 : 1.0); return; }   // (alpha 0: the balcony's iron)
+  if (away(r, outY)) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+  if (r.y > outY - 9.0) { gl_FragColor = vec4(1.0, iD, 0.0, r.y > outY + 50.0 ? 0.0 : 1.0); return; }   // (alpha 0: the balcony and its iron)
   if (texture2D(tGlass, vUv).r > 0.5) { gl_FragColor = vec4(1.0, iD, 0.0, 1.0); return; }
   float R = radius * unit;
   float ruv = R * p11 / max(pw3 * P.z + pw4, 1e-4) * 0.5;
@@ -293,6 +296,7 @@ vec3 sharp(vec2 uv) {
     + texture2D(tHist, b).rgb * (w12.x * w12.y) + texture2D(tHist, vec2(d.x, b.y)).rgb * (w3.x * w12.y) + texture2D(tHist, vec2(b.x, d.y)).rgb * (w12.x * w3.y);
   return max(vec3(0.0), sum / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y));
 }
+${AWAY}
 void main() {
   vec4 c = texture2D(tCur, vUv);
   // (at an edge, by what is nearer: a rail against the sky goes with the rail, its soft edge with it)
@@ -302,7 +306,7 @@ void main() {
   w /= w.w;
   // (what is seen out of the window, marked so by the shade's pass, is as far off as can be: where it
   // then was goes by the way one looks, not by where the pane is)
-  bool outdoors = (w.y - roomOrg.y) * roomOrg.w > outY + 180.0;
+  bool outdoors = away((w.xyz - roomOrg.xyz) * roomOrg.w, outY);
   vec4 p = outdoors ? prevVP * vec4(normalize(w.xyz - eye), 0.0) : prevVP * w;
   vec2 uv = p.xy / p.w * 0.5 + 0.5;
   // how near it then was (dioptres), against what then stood there and round about

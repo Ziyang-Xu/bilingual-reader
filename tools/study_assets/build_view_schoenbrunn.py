@@ -3,7 +3,8 @@
 
   python3 tools/study_assets/build_view_schoenbrunn.py [--keep]   (the composite left in cache/view/schoenbrunn.png)
 
-Photograph: Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de ("Schloss Schönbrunn Wien 2014 (Zuschnitt 2)", Wikimedia Commons).
+Photograph: Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de ("Schloss Schönbrunn Wien 2014", Wikimedia Commons), whole:
+seen from the balcony one looks round to the woods on either side.
 Sky: "Kloofendal 48d Partly Cloudy (Pure Sky)", Greg Zaal, Poly Haven, CC0.
 Taken out of it: the visitors, a digger, a van (the gravel and the bed's other half laid over them). The tall arched window
 sees far more sky than a photograph has: a real one is laid over it, as it stands in that perspective, down to the haze over the
@@ -25,16 +26,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fetch  # noqa: E402
 
-PHOTO = "https://upload.wikimedia.org/wikipedia/commons/4/41/Schloss_Sch%C3%B6nbrunn_Wien_2014_%28Zuschnitt_2%29.jpg"
+PHOTO = "https://commons.wikimedia.org/wiki/Special:FilePath/Schloss%20Sch%C3%B6nbrunn%20Wien%202014.jpg"
 SKY = "https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/kloofendal_48d_partly_cloudy_puresky.jpg"
-W = 2560
-LAND = 1604                                 # the photograph's height at that width
+MID, FULL = 5892, 10347                     # the middle of the photograph the places below are given on, and the whole (its own px)
+MW = 2560                                   # the middle, here
+W = round(MW * FULL / MID / 16) * 16        # the whole
+LAND = 1604                                 # its height
 OVER = 1540                                 # sky laid on above it
 H = OVER + LAND
-K = W / 2000                                # (places below are given on the photograph 2000 wide)
+K = MW / 2000                                # (places below are given on the middle 2000 wide)
+MIDDLE_X = 2228                             # where the middle begins in the whole (its own px)
+CRANES = 232                                # the sky laid down to here over the cranes (the middle's px)
 SKYLINE, EYE = 230, 400                     # the town's skyline; the row at the level of the reader's eye (a little under it:
 #                                             so the gardens come into the window too)
-SPAN = .64                                  # how wide the photograph stands (x over y, from the desk)
+SPAN = .64 * W / MW                                  # how wide the photograph stands (x over y, from the desk)
 
 
 def got(url, name):
@@ -108,9 +113,14 @@ def sky_of():
     ph, pw = p.shape[:2]
     h = OVER + int((SKYLINE + 60) * K)
     y, x = np.mgrid[0:h, 0:W].astype(np.float32)
-    s = 1.35 / W                                 # (a wider field than the land's: smaller, finer clouds)
+    s = 1.35 / MW                                 # (a wider field than the land's: smaller, finer clouds)
     a, b = (x - W / 2) * s, (OVER + SKYLINE * K - y) * s + .012
-    az, el = np.arctan(a), np.arctan2(b, np.sqrt(1 + a * a))
+    return graded_sky(p, np.arctan(a), np.arctan2(b, np.sqrt(1 + a * a)), b)
+
+
+def graded_sky(p, az, el, b):
+    """that sky along azimuth and elevation, brought to Vienna's light; b: how high over the roofs"""
+    ph, pw = p.shape[:2]
     u = ((.205 + az / (2 * math.pi)) % 1) * pw
     v = np.clip((.5 - el / math.pi) * ph, 0, ph / 2 - 2)
     u0, v0 = np.floor(u).astype(int), np.floor(v).astype(int)
@@ -128,11 +138,19 @@ def sky_of():
     return np.clip(c, 0, 1) * 255
 
 
+def middle_at(full):
+    """where the middle begins in the whole (px of the whole as it is here): the palace's axis in the middle of both"""
+    return round(MIDDLE_X * W / FULL)
+
+
 def skyline_mask(a):
     """1 where the photograph's own sky is, down each column to the first roof."""
     lum = a.mean(-1)
     sky = (a[..., 2] > a[..., 0] + 6) & (lum > 163)
     sky[int(262 * K):] = False
+    # (the cranes by the great church taken out: the sky behind them down to the roofs)
+    x0, x1 = int(W * .772), int(W * .884)
+    sky[:int(CRANES * K), x0:x1] = True
     run = np.cumprod(sky, 0).astype(np.float32)[..., None]
     run = np.minimum(run, np.asarray(Image.fromarray((run[..., 0] * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3)), np.float32)[..., None] / 255)
     return blur(run, .8)
@@ -195,9 +213,132 @@ def lit_of(land):
     return np.maximum(b, spire * 95), glow
 
 
+def town_of(land):
+    """the town's lamps over the whole width: as many to a stretch of it as in the middle"""
+    r = np.random.default_rng(1741)
+    lum = land.mean(-1) / 255
+    glow = np.zeros(lum.shape, np.float32)
+    ys, xs = np.nonzero((lum > .5) & (np.arange(lum.shape[0])[:, None] > 238 * K) & (np.arange(lum.shape[0])[:, None] < 400 * K))
+    for i in r.choice(len(ys), min(len(ys), int(900 * W / MW)), replace=False):
+        y0, x0 = ys[i] // 2 * 2, xs[i] // 2 * 2
+        glow[y0:y0 + 2, x0:x0 + 2] = 180 + 65 * r.random() ** 2
+    return glow
+
+
+def grounds(land, dst):
+    """What lies nearer than the photograph's foot, seen looking down over the balcony's rail: the lawn and the gravel walk under the
+    house, from Poly Haven's leafy_grass and gravel_floor_02 (CC0), brought to the photograph's own green and gravel. ground.jpg: the two side by side"""
+    lawn = land[-40:, :].reshape(-1, 3).mean(0)
+    walk = land[int(870 * K):int(900 * K), W // 2 - 60:W // 2 + 60].reshape(-1, 3).mean(0)
+    out = []
+    for name, want, k in (("leafy_grass", lawn, .75), ("gravel_floor_02", walk, .55)):
+        u = json.loads(fetch_bytes(f"https://api.polyhaven.com/files/{name}"))["Diffuse"]["2k"]["jpg"]["url"]
+        a = np.asarray(Image.open(got(u, name + ".jpg")).convert("RGB").resize((1024, 1024), Image.LANCZOS), np.float32)
+        lum = a.mean(-1, keepdims=True)
+        out.append(want * (1 + (lum / lum.mean() - 1) * k))
+    Image.fromarray(np.clip(np.concatenate(out, 1), 0, 255).astype(np.uint8)).save(os.path.join(dst, "ground.jpg"), quality=88)
+
+
+ROUND = math.radians(47)                     # how much further round than the photograph's edge one can look
+
+
+def sides(land, pic, dst):
+    """The woods and the town on past the photograph's two edges, for whoever looks round from the balcony: sides.jpg, the left side and
+    the right, each going outward from its edge on a round horizon (outdoor.js); sides_sky.png: where its sky is, the town's lamps.
+    Laid of the photograph's own two wings, each piece run into the next, never one beside its own mirror; the sky is the real one going on."""
+    edge = math.atan(.5 * SPAN)
+    n = round(ROUND / (math.cos(edge) ** 2 * SPAN) * W)           # as wide as that is, in px of the picture
+    wing = int(.235 * W)
+    m = skyline_mask(land)[..., 0]
+    full = np.zeros((LAND, W))
+    full[:m.shape[0]] = m
+    # (the hills taken for sky in the pieces: they stand only at the left, and are laid there whole, below)
+    foot = int(262 * K)
+    top = land[:foot]
+    hill = blur(((top[..., 2] > top[..., 0] + 9) & (top.mean(-1) < 175)).astype(np.float32)[..., None], 2)[..., 0]
+    ridge = np.zeros((foot, W), np.float32)
+    ridge[:] = np.clip(1 - full[:foot], 0, 1) * np.clip((hill - .3) / .4, 0, 1)
+    full[:foot] = np.maximum(full[:foot], np.clip((hill - .3) / .4, 0, 1))
+    left, right = (land[:, :wing], full[:, :wing]), (land[:, W - wing:], full[:, W - wing:])
+    flip = lambda q: (q[0][:, ::-1], q[1][:, ::-1])
+    p = np.asarray(Image.open(got(SKY, "kloofendal_48d_puresky.jpg")).convert("RGB"), np.float32)
+    lap, out, sky, seen = 260, [], [], np.asarray(pic, np.float32)
+    for s, order in ((-1, (right, flip(left), flip(right), left, right, flip(left))), (1, (left, flip(right), flip(left), right, left, flip(right)))):
+        # (x: outward from `lap` px inside the photograph's edge)
+        a = np.zeros((LAND, n + lap, 3), np.float32)
+        k = np.zeros((LAND, n + lap), np.float32)
+        at = 0
+        for i, q in enumerate(order):
+            c, g = (q[0][:, ::-1], q[1][:, ::-1]) if s < 0 else q        # (outward: leftward on the left)
+            w = min(wing, n + lap - at)
+            if w <= 0:
+                break
+            f = np.ones(w, np.float32)
+            if i:
+                f[:min(lap, w)] = np.linspace(0, 1, lap)[:w]
+                f = f * f * (3 - 2 * f)
+            a[:, at:at + w] = a[:, at:at + w] * (1 - f[None, :, None]) + c[:, :w] * f[None, :, None]
+            k[:, at:at + w] = k[:, at:at + w] * (1 - f[None]) + g[:, :w] * f[None]
+            at += wing - lap
+        # the sky going on: from where the picture's own leaves off
+        y, x = np.mgrid[0:H, 0:n + lap].astype(np.float32)
+        e = (W / 2) * 1.35 / MW
+        az = s * (math.atan(e) + (x - lap) * (1.35 / MW) / (1 + e * e))
+        el = np.arctan2((OVER + SKYLINE * K - y) * 1.35 / MW + .012, math.sqrt(1 + e * e))
+        c = graded_sky(p, az, el, (OVER + SKYLINE * K - y) * 1.35 / MW + .012)
+        if s < 0:                                   # (their range going on past the edge as it came to it, down to the plain)
+            w = min(int(.36 * W), n)
+            g = ridge[:, :w, None]
+            f = c[OVER:OVER + foot, lap:lap + w]
+            c[OVER:OVER + foot, lap:lap + w] = f * (1 - g) + top[:, :w] * g
+        t = np.ones((H, n + lap), np.float32)
+        t[OVER:] = np.clip(k, 0, 1)
+        whole = c * t[..., None]
+        whole[OVER:] += a * (1 - t[OVER:, :, None])
+        # (run into the photograph itself over its last `lap` px)
+        f = np.linspace(0, 1, lap, dtype=np.float32)
+        f = (f * f * (3 - 2 * f))[None, :, None] * np.ones((H, 1, 1), np.float32)
+        f[:OVER + foot - 30] = 0                  # (sky and hills its own to the edge)
+        f[OVER + foot - 30:OVER + foot] *= np.linspace(0, 1, 30, dtype=np.float32)[:, None, None]
+        edge_ = seen[:, :lap][:, ::-1] if s < 0 else seen[:, W - lap:]
+        mixed = edge_ * (1 - f) + whole[:, :lap] * f
+        if s < 0:
+            seen = seen.copy()
+            seen[:, :lap] = mixed[:, ::-1]
+        else:
+            seen = seen.copy()
+            seen[:, W - lap:] = mixed
+        if s < 0:                                   # (the range is land, not sky)
+            t[OVER:OVER + foot, lap:lap + w] *= 1 - ridge[:, :w]
+        out.append(whole[:, lap:])
+        sky.append(t[:, lap:])
+    size = (2048, round(H * 2048 / n))
+    Image.fromarray(np.concatenate([np.asarray(Image.fromarray(np.clip(o, 0, 255).astype(np.uint8)).resize(size, Image.LANCZOS)) for o in out], 1)).save(os.path.join(dst, "sides.jpg"), quality=90)
+    masks = []
+    for i, t in enumerate(sky):
+        lamps = np.zeros((H, n), np.float32)
+        r = np.random.default_rng(1850 + i)
+        lum = out[i].mean(-1) / 255
+        ys, xs = np.nonzero((lum[OVER:OVER + int(400 * K)] > .5) & (t[OVER:OVER + int(400 * K)] < .05) & (np.arange(int(400 * K))[:, None] > 238 * K))
+        for j in r.choice(len(ys), min(len(ys), 260), replace=False):
+            lamps[OVER + ys[j]:OVER + ys[j] + 4, xs[j]:xs[j] + 4] = 70 + 130 * r.random() ** 3
+        q = lambda v: np.asarray(Image.fromarray(v.astype(np.uint8)).resize((1024, size[1] // 2), Image.BOX))
+        masks.append(np.dstack([q(t * 255), np.clip(q(lamps).astype(np.float32) * 1.8, 0, 255).astype(np.uint8), np.zeros((size[1] // 2, 1024), np.uint8)]))
+    Image.fromarray(np.concatenate(masks, 1)).save(os.path.join(dst, "sides_sky.png"))
+    Image.fromarray(np.clip(seen, 0, 255).astype(np.uint8)).save(os.path.join(dst, "view.jpg"), quality=92, subsampling=0)
+
+
+def fetch_bytes(url):
+    return subprocess.run(["curl", "-sfL", "-m", "60", "-A", "study-assets-fetch/1.0", url], capture_output=True, check=True).stdout
+
+
 def main():
-    im = Image.open(got(PHOTO, "schoenbrunn_wolf.jpg")).convert("RGB").resize((W, LAND), Image.LANCZOS)
-    land = cleaned(im)
+    whole = Image.open(got(PHOTO, "schoenbrunn_wolf_full.jpg")).convert("RGB").resize((W, LAND), Image.LANCZOS)
+    x0 = middle_at(whole)
+    land = np.asarray(whole, np.float32).copy()
+    raw = land
+    land = land.copy()
+    land[:, x0:x0 + MW] = cleaned(whole.crop((x0, 0, x0 + MW, LAND)))
     sky = sky_of()
     out = np.zeros((H, W, 3), np.float32)
     out[OVER:] = land
@@ -208,28 +349,32 @@ def main():
     pic = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
     keep = os.path.join(fetch.CACHE, "view", "schoenbrunn.png")
     pic.save(keep)
-    dst = os.path.join(fetch.ASSETS, "view")
+    dst = os.environ.get("VIEW_OUT") or os.path.join(fetch.ASSETS, "view")
     os.makedirs(dst, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=fetch.CACHE) as tmp:
-        subprocess.run([fetch.tool(), fetch.model(), keep, tmp, "--width", str(W)], check=True, capture_output=True)
-        d = np.asarray(Image.open(os.path.join(tmp, "depth.png")).convert("RGB")).copy()
-        assert d.shape[:2] == (H // 2, W // 2), d.shape
+        subprocess.run([fetch.tool(), fetch.model(), keep, tmp, "--width", str(MW)], check=True, capture_output=True)
+        d = np.asarray(Image.open(os.path.join(tmp, "depth.png")).convert("RGB").resize((W // 2, H // 2), Image.BILINEAR)).copy()   # (the network's own is no wider than 1280)
         half = lambda q: q.reshape(H // 2, 2, W // 2, 2).mean((1, 3))
         s = np.zeros((H, W), np.float32)
         s[:h] = m[..., 0]
         d[..., 1] = np.clip(half(s) * 255, 0, 255)             # (the sky as it was laid, not as the network guessed it)
         lit, glow = np.zeros((H, W), np.float32), np.zeros((H, W), np.float32)
-        lit[OVER:], glow[OVER:] = (np.clip(q, 0, 255) for q in lit_of(land))
+        lit[OVER:, x0:x0 + MW], glow[OVER:, x0:x0 + MW] = (np.clip(q, 0, 255) for q in lit_of(land[:, x0:x0 + MW]))
+        rest = town_of(land)                                   # (the town goes on to either side, its lights too)
+        rest[:, x0:x0 + MW] = 0
+        glow[OVER:] = np.maximum(glow[OVER:], rest)
         d[..., 2] = half(lit)
         a = 255 - half(glow) * .8                              # (never quite clear: what is clear may lose its colour on the way)
         Image.fromarray(np.dstack([d, a.astype(np.uint8)])).save(os.path.join(tmp, "d.png"))
         pic.save(os.path.join(tmp, "v.jpg"), quality=92, subsampling=0)
         os.replace(os.path.join(tmp, "v.jpg"), os.path.join(dst, "view.jpg"))
         os.replace(os.path.join(tmp, "d.png"), os.path.join(dst, "depth.png"))
+    grounds(land, dst)
+    sides(raw, pic, dst)
     meta = {"credit": "Schönbrunn from the Gloriette. Photograph by Thomas Wolf, www.foto-tw.de, CC BY-SA 3.0 de, via Wikimedia Commons, visitors taken out; "
                       "sky by Greg Zaal, Poly Haven, CC0.",
             "horizon": (OVER + EYE * K) / H, "center": .5, "span": SPAN, "lights": [], "shore": 0, "water": 0, "moon": [.64, .30], "lit": 1,
-            "foot": [.30, .971, .30, .024], "footAt": .985, "photo": "view.jpg", "depth": "depth.png", "aspect": W / H, "made": int(time.time())}
+            "foot": [.30, .971, .30, .024], "footAt": .986, "photo": "view.jpg", "ground": "ground.jpg", "sides": "sides.jpg", "sidesSky": "sides_sky.png", "round": ROUND, "depth": "depth.png", "aspect": W / H, "made": int(time.time())}
     with open(os.path.join(dst, "view.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
     if "--keep" not in sys.argv:

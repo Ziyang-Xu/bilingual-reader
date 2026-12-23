@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../web/assets')
-NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'horse_statue_01', 'ClassicConsole_01']
+NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'horse_statue_01', 'ClassicConsole_01', 'side_table_tall_01', 'round_wooden_table_01']
 FINER = {('vintage_grandfather_clock_01', 'diff'), ('ClassicConsole_01', 'diff')}
 # (part of a mirror's metal left in what is silvered and in what is gilt: a silvered chapter ring is matt and white, and
 # lacquered brass is not a mirror; as pure metals they showed only the dark they faced)
@@ -148,8 +148,21 @@ def parquet(src):
     m['parquet'] = {'files': {'diff.jpg': 'parquet/diff.jpg'}, 'credit': 'Poly Haven: herringbone_parquet (CC0)', 'mm': 3400}
     json.dump(m, open(j, 'w'), indent=1)
 
+def terrace(src):
+    """the balcony's paving: Poly Haven large_grey_tiles (CC0), a warmer limestone, 2 m of it"""
+    f = os.path.join(src, 'terrace.jpg')
+    if not os.path.exists(f): get(json.loads(get('https://api.polyhaven.com/files/large_grey_tiles'))['Diffuse']['2k']['jpg']['url'], f)
+    a = np.asarray(Image.open(f).convert('RGB')).astype(np.float32)
+    a = np.array([158, 149, 132]) * (1 + (a / a.mean((0, 1)) - 1) * .8)
+    d = os.path.join(ASSETS, 'pbr/terrace'); os.makedirs(d, exist_ok=True)
+    Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(os.path.join(d, 'diff.jpg'), quality=86)
+    j = os.path.join(ASSETS, 'pbr/pbr.json'); m = json.load(open(j))
+    m['terrace'] = {'files': {'diff.jpg': 'terrace/diff.jpg'}, 'credit': 'Poly Haven: large_grey_tiles (CC0)', 'mm': 2000}
+    json.dump(m, open(j, 'w'), indent=1)
+
 if __name__ == '__main__':
     src = sys.argv[1]; os.makedirs(src, exist_ok=True)
-    for n in [n for n in sys.argv[2:] if n != 'parquet'] or (NAMES if not sys.argv[2:] else []): glb(src, n)
+    for n in [n for n in sys.argv[2:] if n not in ('parquet', 'terrace')] or (NAMES if not sys.argv[2:] else []): glb(src, n)
     if not sys.argv[2:]: carpet(src)
     if not sys.argv[2:] or 'parquet' in sys.argv[2:]: parquet(src)
+    if not sys.argv[2:] or 'terrace' in sys.argv[2:]: terrace(src)

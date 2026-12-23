@@ -20,24 +20,24 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1797988329';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797988329';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797988329';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797988329';
-import { viewReady } from './outdoor.js?v=1797988329';
-import { mountsReady } from './mounts.js?v=1797988329';
-import { galleryReady } from './chamber.js?v=1797988329';
-import { ROOM, MAP_ON } from './chamber.js?v=1797988329';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797988329';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797988329';
-import { pbrReady, pbrCanvas } from './pbr.js?v=1797988329';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797988329';
+import { deskLamp } from './desklamp.js?v=1797991219';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1797991219';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1797991219';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1797991219';
+import { viewReady } from './outdoor.js?v=1797991219';
+import { mountsReady } from './mounts.js?v=1797991219';
+import { galleryReady } from './chamber.js?v=1797991219';
+import { ROOM, MAP_ON } from './chamber.js?v=1797991219';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1797991219';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1797991219';
+import { pbrReady, pbrCanvas } from './pbr.js?v=1797991219';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1797991219';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797988329';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797988329';
-import { deskWatch } from './deskwatch.js?v=1797988329';
-import { makePost } from './post.js?v=1797988329';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797988329';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1797991219';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1797991219';
+import { deskWatch } from './deskwatch.js?v=1797991219';
+import { makePost } from './post.js?v=1797991219';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1797991219';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -5524,13 +5524,13 @@ function ambient() {
   clearTimeout(ambT);
   if (!browsing || document.hidden || reduce() || !shelf?.grp.parent) return;
   const v = shelf.view(), ph = phase(performance.now());
-  const every = v === 'hearth' ? (ph < .75 ? 55 : 220) : v === 'desk' || v === 'room' ? (ph < .68 ? 50 : 90) : 1000;   // (candles lit: their flames)
+  const every = v === 'hearth' ? (ph < .75 ? 55 : 220) : v === 'desk' || v === 'room' || v === 'balcony' ? (ph < .68 ? 50 : 90) : 1000;   // (candles lit: their flames)
   ambT = setTimeout(() => { if (browsing && !raf && !cur) frame(); ambient(); }, every);
 }
 document.addEventListener('visibilitychange', () => { if (browsing && !document.hidden) { wake(); ambient(); } });
 // the places one looks to, left to right: the fire, the window across the desk, the cases
 // (-1: stood back, the whole room)
-const placeNow = () => ({ room: -1, hearth: 0, desk: 1, notes: 1 })[shelf.view()] ?? 2 + shelf.bay();
+const placeNow = () => ({ balcony: -2, room: -1, hearth: 0, desk: 1, notes: 1 })[shelf.view()] ?? 2 + shelf.bay();
 // the study's eye leant over the desk to its notes (notepaper.js; s: the window's px to a mm of a
 // sheet), or back up (on false); what it sees of the desk; and where the pile of note sheets lies
 function notesView(on, s) {
@@ -5546,20 +5546,20 @@ function notesDesk() {
   const cam_ = shelf.camera(), pile = shelf.deskThings.get('notes');
   return { view: shelf.view(), y: shelf.NOTES_Y, pile: pile && { X: pile.X, Y: pile.Y, yaw: pile.yaw }, seen: (X, Y, Z) => shelf.seen(X, Y, Z, cam_) };
 }
-const placeName = (i) => (i < 0 ? '书房全景' : i === 0 ? '世界地图' : i === 1 ? '书桌' : shelf.bays > 1 ? `书架 ${roman(i - 1)}` : '书架');
+const placeName = (i) => (i === -2 ? '阳台' : i < 0 ? '书房全景' : i === 0 ? '世界地图' : i === 1 ? '书桌' : shelf.bays > 1 ? `书架 ${roman(i - 1)}` : '书架');
 function turnTo(i) {
   if (!browsing || !shelf) return;
-  if (i !== -1) i = Math.max(worldMap ? 0 : 1, Math.min(1 + shelf.bays, i));
+  if (i !== -1 && i !== -2) i = Math.max(worldMap ? 0 : 1, Math.min(1 + shelf.bays, i));
   point(null);
   if (look.z > 1.01) easeLook();
   if (i !== 0) worldMap?.hide?.();
   let moved;
-  if (i < 2) moved = shelf.go(i < 0 ? 'room' : i ? 'desk' : 'hearth');
+  if (i < 2) moved = shelf.go(i === -2 ? 'balcony' : i < 0 ? 'room' : i ? 'desk' : 'hearth');
   else { moved = shelf.slideTo(i - 2); moved = shelf.go('case') || moved; }
   if (moved) { hudWhere(); wake(); ambient(); }
 }
 // (what is next that way: left of the desk the map where there is one, then a step back)
-const beside = (d) => { const i = placeNow() + d; return i === 0 && !worldMap ? d < 0 ? -1 : 1 : i < -1 || i > 1 + shelf.bays ? null : i; };
+const beside = (d) => { if (placeNow() === -2) return 1; const i = placeNow() + d; return i === 0 && !worldMap ? d < 0 ? -1 : 1 : i < -1 || i > 1 + shelf.bays ? null : i; };
 const turn = (d) => { const i = shelf ? beside(d) : null; if (i !== null) turnTo(i); };
 // the book lying open on the desk under a point of the window (its case's outline, at its pages)
 function openAt(x, y) {
@@ -5578,6 +5578,7 @@ function roomAt(x, y) {
   if (!shelf?.grp.parent) return null;
   if (openAt(x, y)) return { go: leaveShelf, tip: '回到阅读（Esc）' };
   const [a, d] = ray(x, y), v = shelf.view();
+  if (v === 'balcony') return { go: () => turnTo(1), tip: '回到书桌（Esc）' };
   if (v === 'case') {
     const pl = shelf.pickPlaque?.(a, d);
     if (pl) return { go: () => { focusShelfZone(`col:${pl.bay}:${pl.col}`); }, tip: `${pl.name}（点一下走近，再点一下退回）` };
@@ -5597,7 +5598,7 @@ function roomAt(x, y) {
     }
     if (w?.at === 'case') return { go: () => turnTo(2 + w.bay), tip: placeName(2 + w.bay) };
     if (w?.at === 'hearth') return { go: () => turnTo(0), tip: '世界地图' };
-    if (w?.at === 'window') return { go: nextSky, tip: '换窗外的时辰（现在：' + SKY_NAMES[skyMode()] + '）' };
+    if (w?.at === 'window') return { go: () => turnTo(-2), tip: '到阳台上去' };
   } else if (v === 'room') { if (w?.at === 'case') return { go: () => turnTo(2 + w.bay), tip: placeName(2 + w.bay) }; return { go: () => turnTo(1), tip: '书桌' }; }
   else if (w?.at === 'window') return { go: () => turnTo(1), tip: '书桌' };
   return null;
@@ -5710,6 +5711,7 @@ function shelfKey(e) {
   if (k === 'Escape' && window.closeCatalog?.()) return true;
   if ((k === 'Escape' || k === '0') && look.z > 1) { easeLook(); return true; }
   if ((k === 'Escape' || k === '0') && shelf.view() === 'case' && shelf.focused()) { focusShelfZone(null); return true; }
+  if (k === 'Escape' && shelf.view() === 'balcony') { turnTo(1); return true; }
   if (k === 'c' || k === 'C' || k === '/') window.openCatalog?.();
   else if (k === 'Escape' || k === 's' || k === 'S') leaveShelf();
   else if (k === 'PageDown' || k === 'PageUp') turn(k === 'PageDown' ? 1 : -1);
@@ -5717,7 +5719,7 @@ function shelfKey(e) {
     // (along the books; past the last, or with none there, to the next place that way)
     const sideways = k === 'ArrowLeft' || k === 'ArrowRight', own = S.book && shelf.byId.get(S.book.id);
     const from = shelf.hovered || (shelf.view() === 'case' && own && !own.desk && own.bay === shelf.bay() ? own : null);
-    const it = shelf.view() === 'hearth' ? null : shelf.neighbour(from, k);
+    const it = shelf.view() === 'hearth' || shelf.view() === 'balcony' ? null : shelf.neighbour(from, k);
     if (!it) { if (sideways) turn(k === 'ArrowRight' ? 1 : -1); }
     else { point(it); if (shelf.show(it)) { hudWhere(); wake(); ambient(); } }
   } else if (k === 'Enter' || k === ' ') take(shelf.hovered);
@@ -5839,7 +5841,7 @@ function hudWhere() {
   const cases = n < 2 ? tab(2, '书架') : n <= 12
     ? '<span>书架</span>' + Array.from({ length: n }, (_, k) => tab(2 + k, roman(k + 1), shelf.bayName(k) || '空着')).join('')
     : `<span>书架</span><button data-d="-1" class="step">‹</button>${tab(2 + shelf.bay(), `${roman(shelf.bay() + 1)} / ${roman(n)}`)}<button data-d="1" class="step">›</button>`;
-  el.innerHTML = tab(-1, '全景', '退后几步，看整间书房') + (worldMap ? tab(0, '世界地图') : '') + tab(1, '书桌') + cases;
+  el.innerHTML = tab(-1, '全景', '退后几步，看整间书房') + (worldMap ? tab(0, '世界地图') : '') + tab(1, '书桌') + tab(-2, '阳台', '推开落地窗，到阳台上坐一会儿：指针往两边看四周，往下探身看花园') + cases;
   const catEl = hudEl.querySelector('.sh-cats');
   if (catEl) {
     const zones = shelf.focusZones?.() || [];
@@ -6299,7 +6301,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797988329')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1797991219')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

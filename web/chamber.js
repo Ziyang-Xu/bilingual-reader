@@ -16,20 +16,20 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1797988329';
-import { pbrCanvas, pbrTextures } from './pbr.js?v=1797988329';
-import { roseFace } from './mounts.js?v=1797988329';
-import { furnish } from './furnish.js?v=1797988329';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1797988329';
-import { makeOutdoor, crown } from './outdoor.js?v=1797988329';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797988329';
-import { along, windowLight } from './daytime.js?v=1797988329';
-import { loadGLB } from './glb.js?v=1797988329';
-import { makeCrest } from './crest.js?v=1797988329';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797988329';
-import { makeFlame, flicker } from './flame.js?v=1797988329';
+import { ROOM_GLSL } from './room.js?v=1797991219';
+import { pbrCanvas, pbrTextures } from './pbr.js?v=1797991219';
+import { roseFace } from './mounts.js?v=1797991219';
+import { furnish } from './furnish.js?v=1797991219';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1797991219';
+import { makeOutdoor, crown } from './outdoor.js?v=1797991219';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1797991219';
+import { along, windowLight } from './daytime.js?v=1797991219';
+import { loadGLB } from './glb.js?v=1797991219';
+import { makeCrest } from './crest.js?v=1797991219';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1797991219';
+import { makeFlame, flicker } from './flame.js?v=1797991219';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797988329';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1797991219';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -86,8 +86,9 @@ export const ROOM = {
   left: -1420,                                  // the wall to the left, X (full wall for the historical world map)
   floor: -750, ceil: 1920,
   desk: { x0: -920, x1: 920, y0: -520, y1: 480 },
-  win: { x0: -690, x1: 690, z0: 105, z1: 1740, spring: 1050 },  // one sheet of plate glass under a round arch, its crown just below the cornice
+  win: { x0: -690, x1: 690, z0: -728, z1: 1740, spring: 1050 },  // a French window down to the floor under a round arch, its crown just below the cornice
   deep: 185,                                    // the window's reveal
+  balcony: { deep: 1300, half: 1591 },          // before it: how far out, how wide to either side; the view out of the window from FAR beyond the pane (post.js)
   hearth: 420,                                  // center Y of the left-wall world map
   map: { y0: -480, y1: 1180, z0: 170, z1: 1170 },
   sconces: [-796, 796],                         // wall candle sconces flanking the window (§7.5)
@@ -161,6 +162,25 @@ void main() {
   gl_FragColor = vec4(studyTone(c.rgb) * c.a, c.a) * opacity;
 }`;
 // glass of the window: the room faintly in it, the lamp's bulb mirrored in it at night
+// what stands on the balcony, in the open shade of the house (the sun is behind it, on the garden): the sky's light, more on what
+// looks up; at dusk warmer and less; by night what comes out at the window and a little of the moon's
+const openMaterial = (tex, { cut = 0, tint = [1, 1, 1], gloss = 0 } = {}) => new THREE.ShaderMaterial({
+  uniforms: { map: { value: tex }, phase: { value: 1 }, cut: { value: cut }, tint: { value: new THREE.Vector3(...tint) }, gloss: { value: gloss } }, side: THREE.DoubleSide,
+  vertexShader: 'varying vec2 vU; varying vec3 vN, vE; void main() { vU = uv; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vE = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+  fragmentShader: `uniform sampler2D map; uniform float phase, cut, gloss; uniform vec3 tint; varying vec2 vU; varying vec3 vN, vE;
+    void main() {
+      vec4 t = texture2D(map, vU); if (t.a < cut) discard;
+      vec3 n = normalize(vN), e = normalize(vE); if (dot(n, e) < 0.0) n = -n;
+      vec3 c = pow(t.rgb, vec3(1.0)) * tint;
+      float up = 0.5 + 0.5 * n.z, out_ = 0.5 + 0.5 * n.y;
+      vec3 day = vec3(0.86, 0.9, 0.96) * (0.42 + 0.5 * up + 0.14 * out_);
+      vec3 dusk = vec3(0.62, 0.46, 0.42) * (0.4 + 0.5 * up + 0.2 * out_);
+      vec3 night = vec3(0.1, 0.13, 0.2) * (0.5 + 0.5 * up) + vec3(0.42, 0.27, 0.14) * (0.25 + 0.75 * (1.0 - out_)) * 0.7;
+      vec3 l = phase > 0.5 ? mix(dusk, day, phase * 2.0 - 1.0) : mix(night, dusk, phase * 2.0);
+      float sheen = gloss * pow(1.0 - max(dot(n, e), 0.0), 3.0);
+      gl_FragColor = vec4(c * l + l * sheen * 0.5, 1.0);
+    }`,
+});
 const GLASS_FS = (lampGLSL) => `
 uniform float opacity, unit, dayK;
 varying vec2 vUv; varying vec3 vN, vP;
@@ -500,7 +520,7 @@ export function makeChamber(kit) {
   }
   // the wainscot under the chair rail, joined as a joiner makes it (wainscot, below)
   wainscot([
-    [[Xl, Yw], [win.x0, Yw], RAIL, [90, 46]], [[win.x0, Yw], [win.x1, Yw], win.z0 - 20, [46, 46]], [[win.x1, Yw], [Xr, Yw], RAIL, [46, 90]],
+    [[Xl, Yw], [win.x0, Yw], RAIL, [90, 46]], [[win.x1, Yw], [Xr, Yw], RAIL, [46, 90]],
     [[Xl, Yb], [Xl, Yw], RAIL, [90, 90]], [[Xr, Yw], [Xr, Yb], RAIL, [90, 90]],
   ]);
   into = behind;
@@ -612,7 +632,10 @@ export function makeChamber(kit) {
 
   // ---------------------------------------------------------------- the window
   const out = makeOutdoor({ texOf: (src, o) => T(src, o), camPos: LU.camPos, org: W(0, 0, 0), unitM: S * 1000 },
-    [[-3600, 3400], [3600, 3400], [3600, -1500], [-3600, -1500]].map(([x, z]) => [x, Yw + ROOM.deep + 260, z]).map((p) => W(...p).toArray()),
+    // (all about the balcony, a box open toward the house: only the way one looks at it counts)
+    ((X, y0, y1, z0, z1) => [[[-X, y1, z1], [X, y1, z1], [X, y1, z0], [-X, y1, z0]], [[-X, y0, z1], [-X, y1, z1], [-X, y1, z0], [-X, y0, z0]], [[X, y1, z1], [X, y0, z1], [X, y0, z0], [X, y1, z0]],
+      [[-X, y1, z0], [X, y1, z0], [X, y0, z0], [-X, y0, z0]], [[-X, y0, z1], [X, y0, z1], [X, y1, z1], [-X, y1, z1]]])(3600, Yw + ROOM.deep + 30, Yw + ROOM.deep + ROOM.balcony.deep + 160, -3600, 3400)
+      .map((q) => q.map((p) => W(...p).toArray())),
     { eye0: kit.eye0.map((v) => v / 1000), yw: Yw / 1000, win: [win.x0, win.x1, win.z0, win.z1].map((v) => v / 1000) });
   grp.add(out.mesh); own(out.material);
   {
@@ -633,56 +656,96 @@ export function makeChamber(kit) {
     const inTo = back - 46;
     wainscot([[[x0, Yw], [x0, inTo], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }],
       [[x1, inTo], [x1, Yw], spring, [24, 24], { base: z0, n: 1, drawers: [[z0 + 44, z0 + 330], [z0 + 366, spring - 44]] }]], { around: false });
-    const sill = profile([0, z0 - 22], [14, z0 - 20], 0, bead([14, z0 - 20], [14, z0 - 4], 7), 0, [10, z0 - 2], 0, [0, z0]);
-    box([x0 - 60, x1 + 60], [Yw - 38, back], [z0 - 22, z0], mahog, -12);
-    add(moulding([[x0 - 60, Yw - 38], [x1 + 60, Yw - 38]], sill, (x, y, o, h, m) => [x - o * m[0], y - o * m[1], h]), mahog, -12);
-    // (unobstructed single sheet of plate glass in a slim walnut perimeter frame — no mullions,
-    // transom, meeting rails or curtains, §7.1)
-    const fy = [back - 46, back - 18], frames = Quads();
-    const bar = (xa, xb, za, zb, ya = fy[0]) => frames.box([xa, xb], [ya, fy[1]], [za, zb], ['x0', 'x1', 'y0', 'z0', 'z1'], (f, p) => p.map(([px, , pz]) => [px / 300, pz / 900]));
-    bar(x0, x0 + 20, z0, spring); bar(x1 - 20, x1, z0, spring); bar(x0, x1, z0, z0 + 24);
-    add(frames.geo(), sashM, -12);
-    // (what runs round the arch: a section standing toward the room from the plane y, o out from the opening's edge)
-    const round_ = (pr, y) => moulding(archPts, pr, (x, z, o, h, m) => [x - o * m[0], y - h, z - o * m[1]]);
-    add(round_(profile([-20, fy[0] - fy[1]], 0, [-20, 0], 0, [0, 0]), fy[0]), sashM, -12);
+    // (down to the floor, a French window: over a low threshold of oak one steps out on to the balcony, ISSUE-61)
+    box([x0, x1], [Yw - 6, back + 40], [Zf, z0], mahog, -12);
+    // Two leaves, each one sheet of plate glass in a slim walnut frame round its outer side and its half of the arch, the glass
+    // of the two meeting bare in the middle: no mullions, transom, meeting rails or curtains (§7.1). Opened outward, back to the wall
+    const fy = [back - 46, back - 18];
+    const round_ = (pts, pr, y) => moulding(pts, pr, (x, z, o, h, m) => [x - o * m[0], y - h, z - o * m[1]]);
+    // (quiet chamfered satin-bronze glazing rebate, 6.5 mm wide with high roughness so it never shimmers
+    // at sub-pixel width during head lean, ISSUE-07)
+    const glazeFillet = mat(flatTex('glazeBronze', '118,92,54'), { k: .45, lo: .44, gloss: .22, rough: .58, metal: .45, opaque: true });
+    const glass = own(new THREE.ShaderMaterial({ uniforms: { ...LU, unit: shared.unit, opacity: { value: 1 }, dayK: { value: 1 } },
+      vertexShader: VS, fragmentShader: GLASS_FS(lamp), transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+    const mid = (x0 + x1) / 2, inv = toW.clone().invert(), leaves = [];
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group(); g.matrixAutoUpdate = false; grp.add(g); into = g;
+      const jx = s < 0 ? x0 : x1, side = (d, w) => (s < 0 ? [jx + d, jx + d + w] : [jx - d - w, jx - d]), half = s < 0 ? [x0, mid] : [mid, x1];
+      const pts = s < 0 ? archPts.slice(0, ARCH / 2 + 1) : archPts.slice(ARCH / 2), bars = Quads();
+      const bar = (xs, zs) => bars.box(xs, fy, zs, ['x0', 'x1', 'y0', 'y1', 'z0', 'z1'], (f, p) => p.map(([px, , pz]) => [px / 300, pz / 900]));
+      bar(side(0, 20), [z0, spring]); bar(half, [z0, z0 + 24]);
+      add(bars.geo(), sashM, -12);
+      // (what runs round the arch: a section standing toward the room from the plane y, o out from the opening's edge)
+      add(round_(pts, profile([-20, fy[0] - fy[1]], 0, [-20, 0], 0, [0, 0]), fy[0]), sashM, -12);
+      box(side(18, 6.5), [fy[0] - 1, fy[0] + 4], [z0 + 22, spring], glazeFillet, -12);
+      add(round_(pts, profile([-24.5, -4], 0, [-24.5, 1], 0, [-18, 1]), fy[0]), glazeFillet, -12);
+      box([Math.max(half[0], x0 + 18), Math.min(half[1], x1 - 18)], [fy[0] - 1, fy[0] + 4], [z0 + 22, z0 + 28.5], glazeFillet, -12);
+      // (a small lever of bronze where they meet)
+      const hx = mid - s * -26;
+      box([hx - 5, hx + 5], [fy[0] - 26, fy[0]], [z0 + 1000, z0 + 1010], glazeFillet, -12); box(s < 0 ? [hx - 80, hx + 5] : [hx - 5, hx + 80], [fy[0] - 32, fy[0] - 24], [z0 + 999, z0 + 1011], glazeFillet, -12);
+      const gx = [Math.max(half[0], x0 + 20), Math.min(half[1], x1 - 20)], u = (x) => (x - x0) / (x1 - x0);
+      add(quad([[gx[0], fy[1] - 4, z1 - 20], [gx[1], fy[1] - 4, z1 - 20], [gx[1], fy[1] - 4, z0 + 24], [gx[0], fy[1] - 4, z0 + 24]], [[u(gx[0]), 1], [u(gx[1]), 1], [u(gx[1]), 0], [u(gx[0]), 0]]), glass, -11);
+      leaves.push([g, s, jx]);
+    }
+    into = grp;
+    out.glass = glass;
+    // k: 0 shut, 1 stood open against the wall outside
+    let ajar = -1;
+    out.doors = (k) => {
+      if (k === ajar) return; ajar = k;
+      for (const [g, s, jx] of leaves) {
+        g.matrix.copy(toW).multiply(new THREE.Matrix4().makeTranslation(jx, fy[1], 0)).multiply(new THREE.Matrix4().makeRotationZ(-s * k * 3.05))
+          .multiply(new THREE.Matrix4().makeTranslation(-jx, -fy[1], 0)).multiply(inv);
+        g.matrixWorldNeedsUpdate = true;
+      }
+      glass.uniforms.opacity.value = 1 - Math.min(1, k * 4);
+    };
+    out.doors(0);
     // (an impost where the arch springs, along each jamb from the architrave to the frame)
     const impost = profile([0, spring - 26], [4, spring - 24], 0, bead([4, spring - 24], [4, spring - 15], 4), 0, ogee([4, spring - 15], [15, spring - 2]), 0, [15, spring + 5], 0, [0, spring + 9]);
     add(moulding([[x0, Yw - 14], [x0, fy[0]]], impost, (x, y, o, h, m) => [x + o * Math.abs(m[0]), y, h]), mahog, -12);
     add(moulding([[x1, fy[0]], [x1, Yw - 14]], impost, (x, y, o, h, m) => [x - o * Math.abs(m[0]), y, h]), mahog, -12);
     // (the soffit's panel: a bead along each edge of it, as on the shutters under it)
     for (const y of [Yw + 26, inTo - 26]) add(moulding(archPts, profile([y - 5, 0], bead([y - 5, 0], [y + 5, 0], 5)), (x, z, o, h, m) => [x + h * m[0], o, z + h * m[1]]), jambM, -12);
-    // (quiet chamfered satin-bronze glazing rebate, 6.5 mm wide with high roughness so it never shimmers
-    // at sub-pixel width during head lean, ISSUE-07)
-    const glazeFillet = mat(flatTex('glazeBronze', '118,92,54'), { k: .45, lo: .44, gloss: .22, rough: .58, metal: .45, opaque: true });
-    box([x0 + 18, x0 + 24.5], [fy[0] - 1, fy[0] + 4], [z0 + 22, spring], glazeFillet, -12);
-    box([x1 - 24.5, x1 - 18], [fy[0] - 1, fy[0] + 4], [z0 + 22, spring], glazeFillet, -12);
-    add(round_(profile([-24.5, -4], 0, [-24.5, 1], 0, [-18, 1]), fy[0]), glazeFillet, -12);
-    box([x0 + 18, x1 - 18], [fy[0] - 1, fy[0] + 4], [z0 + 22, z0 + 28.5], glazeFillet, -12);
-    // (the single uninterrupted glass sheet)
-    const glass = own(new THREE.ShaderMaterial({ uniforms: { ...LU, unit: shared.unit, opacity: { value: 1 }, dayK: { value: 1 } },
-      vertexShader: VS, fragmentShader: GLASS_FS(lamp), transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
-    add(quad([[x0 + 20, fy[1] - 4, z1 - 20], [x1 - 20, fy[1] - 4, z1 - 20], [x1 - 20, fy[1] - 4, z0 + 24], [x0 + 20, fy[1] - 4, z0 + 24]]), glass, -11);
-    out.glass = glass;
     // (slim refined walnut architrave with a delicate brass outer bead)
     const arch = profile([0, 0], [0, 10], 0, bead([3, 10], [11, 10], 4.5), 0, [14, 7], ogee([14, 7], [30, 14]), 0, [34, 12], [38, 0]);
     add(moulding([[x0, z0], ...archPts, [x1, z0]], arch, (x, z, o, h, m) => [x + o * m[0] * -1, Yw - h, z + o * m[1] * -1]), mahog, -12);
   }
 
   // ---------------------------------------------------------------- the balcony before it
-  // a Baroque balustrade beyond the glass: three panels side by side, each a few layers deep (ironwork.js)
-  const railM = [];
+  // Out of doors, so none of the room's light on it: paved, a grille of wrought iron round it (ironwork.js), each side of it a few
+  // layers deep; a small round table with the fern on it. (Its own group: the light bake leaves it out, tools/bake/export.mjs)
+  const railM = [], openM = [], terraceG = new THREE.Group(); terraceG.userData.outside = true; grp.add(terraceG);
+  const openAir = (tex, o = {}) => { const m = own(openMaterial(tex, o)); openM.push(m); return m; };
   {
-    const Y = Yw + ROOM.deep + 96, Z = 97, N = 3, W = 462, H = W / GRILLE.ratio, x0 = -N * W / 2;
+    into = terraceG;
+    const B = ROOM.balcony, back = Yw + ROOM.deep, Y = back + B.deep, X = B.half, W = X, H = W / GRILLE.ratio, Z = Zf + 120;
     const tex = own(grilleTexture(() => document.dispatchEvent(new Event('parrotchange'))));
+    const sides = [];
+    // (a whole one before one, half of one on either hand: nothing standing up in the middle of the view)
+    for (const [a, b, ua, ub] of [[-X, -X / 2, .5, 1], [-X / 2, X / 2, 0, 1], [X / 2, X, 0, .5]]) sides.push([[a, Y], [b, Y], [0, 1], ua, ub]);
+    const u1 = (B.deep - 40) / W;
+    sides.push([[-X, back + 40], [-X, Y], [-1, 0], 0, u1], [[X, Y], [X, back + 40], [1, 0], 1 - u1, 1]);
     for (let l = 5; l >= 0; l--) {                       // (from the back to the face)
       const m = own(grilleMaterial(tex, l > 0)), Q = Quads(); railM.push(m);
-      for (let i = 0; i < N; i++) { const a = x0 + i * W, b = a + W, y = Y + l * 2.4; Q.add([[a, y, Z + H], [b, y, Z + H], [b, y, Z], [a, y, Z]], [[0, 1], [1, 1], [1, 0], [0, 0]]); }
+      for (const [a, b, n, ua, ub] of sides) { const p = ([x, y], z) => [x + n[0] * l * 3, y + n[1] * l * 3, z]; Q.add([p(a, Z + H), p(b, Z + H), p(b, Z), p(a, Z)], [[ua, 1], [ub, 1], [ub, 0], [ua, 0]]); }
       add(Q.geo(), m, -11.2 + (5 - l) * .01);
       // (every layer's depth, not the face's alone: the ones behind it, taken for the city seen through them, went with the city as the head moved)
       add(Q.geo(), own(grilleDepth(tex)), -11.1);
     }
+    // (its hand rail and foot rail, and the posts at its corners)
+    const iron = openAir(flatTex('railIron', '46,41,38'), {});
+    for (const [zs, r] of [[[Z + H, Z + H + 24], 21], [[Z - 16, Z], 12]]) {
+      box([-X - r, X + r], [Y + 6 - r, Y + 6 + r], zs, iron, -11.3); for (const x of [-X, X]) box([x - r, x + r], [back + 4, Y], zs, iron, -11.3);
+    }
+    for (const x of [-X, -X / 2, X / 2, X]) box([x - 13, x + 13], [Y - 5, Y + 21], [Zf - 20, Z + H], iron, -11.3);
+    // (the paving, its stone edge past the rail, nothing under it but the garden far below)
+    const stone = openAir(pbrCanvas('terrace', { w: 2048, h: 2048, contrast: 1 }) ? once('terrace', () => { const t = T(pbrCanvas('terrace', { w: 2048, h: 2048, contrast: 1 }), { repeat: true }); t.anisotropy = 16; return t; }) : flatTex('terraceFlat', '158,149,132'), {});
+    const E = 70, zf = Zf - 20;
+    add(quad([[-X - E, Y + E, zf], [X + E, Y + E, zf], [X + E, back - 20, zf], [-X - E, back - 20, zf]], [[(-X - E) / 2000, (Y + E) / 2000], [(X + E) / 2000, (Y + E) / 2000], [(X + E) / 2000, back / 2000], [(-X - E) / 2000, back / 2000]]), stone, -11.4);
   }
+  into = grp;
 
   // ---------------------------------------------------------------- pictures in gilt frames
   const frameGold = profile([0, 0], [0, 9], 0, [1.2, 10.4], 0, hump([1.2, 10.4], [3.6, 10.4], 1.5), 0, [4, 9.4], 0, ogee([4, 9.4], [7.4, 13.8]), ogee([7.4, 13.8], [11.2, 6.8]), 0, [11.8, 6.8], 0, hump([11.8, 6.8], [13, 6.8], .9), 0, [13, 4.4]);
@@ -1057,13 +1120,14 @@ export function makeChamber(kit) {
 
   // ---------------------------------------------------------------- a fern on the sill, in its pot
   {
-    const [px, py, pz] = [565, Yw + 52, win.z0];
+    const [px, py, pz] = [1090, Yw + ROOM.deep + 720, Zf - 20 + 543];     // (on the balcony's table)
+    into = terraceG;
     // (its pot glazed dark green, a lighter band about it)
-    const clay = surf(once('glaze', () => T(keep('glaze', () => { const [cc, x] = canvas(256, 128, 1), r = rng(63); x.fillStyle = 'rgb(38,66,56)'; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .5 ? `rgba(8,24,18,${.08 + r() * .2})` : `rgba(130,170,140,${.04 + r() * .12})`; x.beginPath(); x.ellipse(r() * 256, r() * 128, 1 + r() * 7, 1 + r() * 4, r() * 3, 0, 7); x.fill(); } x.fillStyle = 'rgba(206,176,112,.75)'; x.fillRect(0, 22, 256, 2.4); x.fillRect(0, 30, 256, 1.2); grain(x, 256, 128, 9); return cc; }), { repeat: true })), { amb: .6, gloss: .8, rough: .14, winK: .45 });
+    const clay = openAir(once('glaze', () => T(keep('glaze', () => { const [cc, x] = canvas(256, 128, 1), r = rng(63); x.fillStyle = 'rgb(38,66,56)'; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 500; i++) { x.fillStyle = r() < .5 ? `rgba(8,24,18,${.08 + r() * .2})` : `rgba(130,170,140,${.04 + r() * .12})`; x.beginPath(); x.ellipse(r() * 256, r() * 128, 1 + r() * 7, 1 + r() * 4, r() * 3, 0, 7); x.fill(); } x.fillStyle = 'rgba(206,176,112,.75)'; x.fillRect(0, 22, 256, 2.4); x.fillRect(0, 30, 256, 1.2); grain(x, 256, 128, 9); return cc; }), { repeat: true })), { gloss: .3 });
     const pot = new THREE.LatheGeometry([[0, 0], [40, 0], [43, 4], [56, 72], [62, 73], [63, 86], [57, 87], [55, 80], [0, 80]].map(([r, h]) => new THREE.Vector2(r, h)), 36);
     add(pot.rotateX(Math.PI / 2).translate(px, py, pz), clay, -10);
     add(new THREE.LatheGeometry([[0, 0], [58, 0], [66, 9], [63, 10], [54, 4], [0, 4]].map(([r, h]) => new THREE.Vector2(r, h)), 36).rotateX(Math.PI / 2).translate(px, py, pz - 1), clay, -10);
-    add(new THREE.CircleGeometry(54, 32).translate(px, py, pz + 81), surf(flatTex('soil', '44,30,20'), { amb: .5 }), -10);
+    add(new THREE.CircleGeometry(54, 32).translate(px, py, pz + 81), openAir(flatTex('soil', '44,30,20')), -10);
     // (its fronds: each a spray of leaflets, painted, arched out of the pot and hanging)
     const frond = once('frond', () => T(keep('frond', () => {
       const [cc, x] = canvas(96, 320, 2), r = rng(97);
@@ -1084,7 +1148,7 @@ export function makeChamber(kit) {
       x.strokeStyle = 'rgb(96,110,50)'; x.lineWidth = 2.6; x.beginPath(); x.moveTo(48, 0); x.lineTo(48, 316); x.stroke();
       return cc;
     })), {});
-    const leafM = surf(frond, { amb: .55, gloss: .18, rough: .45, winK: .5, cut: .45 });
+    const leafM = openAir(frond, { cut: .45 });
     const r = rng(205), sprays = Quads();
     for (let i = 0; i < 17; i++) {
       const a = i / 17 * Math.PI * 2 + r() * .5, L = 120 + r() * 105, up = .5 + r() * .5, back = Math.sin(a);
@@ -1101,20 +1165,21 @@ export function makeChamber(kit) {
       });
     }
     add(sprays.geo(), leafM, -9);
+    into = grp;
   }
   // ---------------------------------------------------------------- what stands about the room (furnish.js)
   const floorShade = once('floorShade', () => { const [c, x] = canvas(64, 64, 1), g = x.createRadialGradient(32, 32, 4, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.72)'); g.addColorStop(.55, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return T(c); });
   const things = furnish({ LU, own, toW, ROOM, ROSE,
     shade: (xa, ya, xb, yb, z = Zf + 8) => add(quad([[xa, yb, z], [xb, yb, z], [xb, ya, z], [xa, ya, z]]), surf(floorShade, { depthWrite: false, painted: 1 }), -16) });
   grp.add(things.grp);
-  things.sill();
+  things.sill(); things.terrace(terraceG, openAir);
   // ---------------------------------------------------------------- what moves with the hours
   const winBox = new THREE.Box3().setFromPoints([W(win.x0, Yw, win.z0), W(win.x1, Yw + 40, win.z1)]);
   const mapBox = new THREE.Box3().setFromPoints([W(Xl, ROOM.map.y0, ROOM.map.z0), W(Xl + 60, ROOM.map.y1, ROOM.map.z1)]);
   const _ray = new THREE.Ray(), _hit = new THREE.Vector3();
   return {
     grp,
-    furnish: things.load, hang: things.hang, back: Yb, behind,
+    furnish: things.load, hang: things.hang, back: Yb, behind, doors: out.doors,
     // swap the left-wall world map texture whenever historical year / annotations update (§7.3)
     setMapTexture(tex) {
       if (mapMat && tex) { mapMat.uniforms.map.value = tex; mapMat.needsUpdate = true; }
@@ -1128,7 +1193,7 @@ export function makeChamber(kit) {
     },
     // set to the hour: p the sky's phase (daytime.js), t seconds (for the candles' flames)
     update(p, t) {
-      out.set(p, t); for (const m of railM) m.uniforms.phase.value = p; things.tick();
+      out.set(p, t); for (const m of railM) m.uniforms.phase.value = p; for (const m of openM) m.uniforms.phase.value = p; things.tick();
       out.glass.uniforms.dayK.value = along(p, 0, .5, 1);
       const w = windowLight(p), dusk = clamp((.68 - p) / .32, 0, 1);
       // each flame in its own air (flame.js), the light it throws going up and down with it

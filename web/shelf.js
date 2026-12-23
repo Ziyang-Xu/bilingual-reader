@@ -14,21 +14,21 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1797988329';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797988329';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1797991219';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1797991219';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1797988329';
-import { deskProps } from './props.js?v=1797988329';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797988329';
-import { makeChamber, ROOM } from './chamber.js?v=1797988329';
-import { flicker } from './flame.js?v=1797988329';
-import { makeCrystals } from './crystal.js?v=1797988329';
-import { pbrCanvas } from './pbr.js?v=1797988329';
-import { make3DNoteStack } from './notepaper.js?v=1797988329';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797988329';
-import { noteCovers } from './binding.js?v=1797988329';
-import { makeParrot } from './parrot.js?v=1797988329';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797988329';
+import { LEATHER } from './room.js?v=1797991219';
+import { deskProps } from './props.js?v=1797991219';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1797991219';
+import { makeChamber, ROOM } from './chamber.js?v=1797991219';
+import { flicker } from './flame.js?v=1797991219';
+import { makeCrystals } from './crystal.js?v=1797991219';
+import { pbrCanvas } from './pbr.js?v=1797991219';
+import { make3DNoteStack } from './notepaper.js?v=1797991219';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1797991219';
+import { noteCovers } from './binding.js?v=1797991219';
+import { makeParrot } from './parrot.js?v=1797991219';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1797991219';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -1891,6 +1891,12 @@ export function makeShelf(kit, es, win) {
     // (stood back against the far wall: the whole of the room, the desk before its window)
     if (v === 'room') return { eye: mm(330, chamber.back + 210, 960), h: -.03, c: [Wv / 2, Hv * .47], f: Math.min(F, Hv * .82) };
     if (v === 'hearth') return { eye: mm(ROOM.left + F / hearthS, (ROOM.map.y0 + ROOM.map.y1) / 2, (ROOM.map.z0 + ROOM.map.z1) / 2), h: -Math.PI / 2, c: [Wv / 2, Hv * .5], f: F };
+    // (out on the balcony, sat by its table: looking round after the pointer; toward the window's foot one gets up and leans over the rail)
+    if (v === 'balcony') {
+      const up = Math.max(0, -gaze.v), down = Math.max(0, gaze.v), lean_ = down * down * (3 - 2 * down), y0 = ROOM.wall + ROOM.deep;
+      const h = gaze.h * .58, tilt = up * .55 - lean_ * 1.05;
+      return { eye: mm(-120 + 380 * gaze.h * lean_, y0 + 200 + (ROOM.balcony.deep + 30 - 200) * lean_, ROOM.floor + 1200 + 370 * lean_), h, c: [Wv / 2, Hv * .43 + F * tilt], f: F };
+    }
     // (the window across the desk; the book lying open on it near the window's foot, clear of the
     // places named along it)
     return { eye: mm(...deskEye(Wv, Hv)), h: 0, c: [Wv / 2, Math.min(Hv * .34, Hv - 58 - F * .505)], f: F };
@@ -1899,7 +1905,23 @@ export function makeShelf(kit, es, win) {
   // shifted so that the desk and the book on it stay where they are: what lies beyond moves against the
   // window, the view out of it most, as it would (brought about without a jerk, critically damped)
   const head = { x: 0, z: 0, vx: 0, vz: 0, tx: 0, tz: 0 }, HEAD = [55, 34];      // (mm, across and up)
-  function lean(nx, ny) { head.tx = clamp(nx, -1, 1) * HEAD[0]; head.tz = clamp(-ny, -1, 1) * HEAD[1]; }
+  // (on the balcony the same turns one's look instead: h round, v up (-) and down)
+  const gaze = { h: 0, v: 0, vh: 0, vv: 0, th: 0, tv: 0 };
+  function lean(nx, ny) {
+    const past = (q, a) => Math.sign(q) * Math.max(0, (Math.abs(q) - a) / (1 - a));
+    gaze.th = past(clamp(nx, -1, 1), .12); gaze.tv = past(clamp(ny, -1, 1), .14); leanHead(nx, ny);
+  }
+  function gazeStep(dt) {
+    const gh = view === 'balcony' ? gaze.th : 0, gv = view === 'balcony' ? gaze.tv : 0, w = 2.6;
+    if (Math.abs(gh - gaze.h) < 5e-4 && Math.abs(gv - gaze.v) < 5e-4 && Math.abs(gaze.vh) + Math.abs(gaze.vv) < 4e-3) { gaze.h = gh; gaze.v = gv; gaze.vh = gaze.vv = 0; return false; }
+    for (let left = dt; left > 0; left -= .008) {
+      const q = Math.min(.008, left);
+      gaze.vh += (w * w * (gh - gaze.h) - 2 * w * gaze.vh) * q; gaze.h += gaze.vh * q;
+      gaze.vv += (w * w * (gv - gaze.v) - 2 * w * gaze.vv) * q; gaze.v += gaze.vv * q;
+    }
+    return true;
+  }
+  function leanHead(nx, ny) { head.tx = clamp(nx, -1, 1) * HEAD[0]; head.tz = clamp(-ny, -1, 1) * HEAD[1]; }
   function leaned(p) {
     if (Math.abs(head.x) < .01 && Math.abs(head.z) < .01) return p;
     const eye = p.eye.clone(), r = [Math.cos(p.h), -Math.sin(p.h)], f = [Math.sin(p.h), Math.cos(p.h)], pivot = mm(0, 0, 20);
@@ -2125,7 +2147,7 @@ export function makeShelf(kit, es, win) {
     return true;
   }
 
-  let hovered = null, last = 0;
+  let hovered = null, last = 0, ajar = 0;
   function hover(it) {
     if (hovered === it) return;
     if (hovered) hovered.want = 0;
@@ -2155,6 +2177,10 @@ export function makeShelf(kit, es, win) {
       placeBays();
     }
     if (headStep(dt)) busy = true;
+    if (gazeStep(dt)) busy = true;
+    // (the window's leaves thrown open as one goes to it, drawn to again behind one)
+    const open_ = view === 'balcony' ? 1 : vt < .45 ? ajar : 0;
+    if (open_ !== ajar) { ajar = open_ > ajar ? Math.min(1, ajar + dt / .8) : Math.max(0, ajar - dt / .7); chamber.doors?.(easeIO(ajar)); busy = true; }
     if (crystals.step(dt)) busy = true;
     if (rackStep(dt)) busy = true;
     for (const it of items) {

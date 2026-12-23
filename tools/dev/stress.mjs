@@ -22,7 +22,9 @@ const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const W = 1511, H = 900;
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/stressprof.`);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`,
-  '--force-device-scale-factor=1', `--user-data-dir=${prof}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  '--force-device-scale-factor=1', `--user-data-dir=${prof}`, '--no-first-run',
+  '--disable-features=BackForwardCache',                  // (each case navigates away and back: the page left, its 2 GB of textures kept, swapped the machine to a halt)
+  'about:blank'], { stdio: 'ignore' });
 const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));

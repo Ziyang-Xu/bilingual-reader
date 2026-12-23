@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1797988329';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797988329';
+import { loadGLB } from './glb.js?v=1797991219';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1797991219';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -24,7 +24,8 @@ const GLOW_FS = 'uniform float k; varying vec3 vN, vE; void main() { float f = a
 const HALO_VS = 'attribute vec2 off; varying vec2 vO; void main() { vO = off; vec4 e = modelViewMatrix * vec4(position, 1.0); e.xy += off * SIZE * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * e; }'.replace('SIZE', '95.0');
 const HALO_FS = 'uniform float k; varying vec2 vO; void main() { float r = length(vO); float a = 0.34 * exp(-r * r * 26.0) + 0.10 * exp(-r * r * 7.0); gl_FragColor = vec4(vec3(1.0, 0.70, 0.36) * a * k * (1.0 - smoothstep(0.7, 1.0, r)), 0.0); }';
 
-const SILL_HORSE = { at: (ROOM) => [-430, ROOM.wall + 22, ROOM.win.z0], yaw: 0, k: .95 };
+// (a slender stand by the window, left of it, for the horse that stood on the sill before the window went down to the floor)
+const STAND = { at: (ROOM) => [-1215, ROOM.wall - 330, ROOM.floor], k: 1.02 };
 const UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);       // (glTF's Y up -> the room's Z up)
 
 // kit: { LU, own, W: toW (mm -> world), ROOM, ROSE, shade(x0, y0, x1, y1): a soft shadow laid on the floor }
@@ -118,9 +119,21 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     for (const r of all) if (r.status === 'rejected') console.warn('furnish', r.reason);
     grp.updateMatrixWorld(true); redraw();
   })());
-  // (on the sill, across from the fern: a white porcelain horse in the levade, the Augarten manufactory's subject from
+  // (by the window, on its stand: a white porcelain horse in the levade, the Augarten manufactory's subject from
   // Vienna's riding school. In sight from the desk, so not with the rest)
-  const sill = () => { const [x, y, z] = SILL_HORSE.at(ROOM); shade(x - 95, y - 50, x + 95, y + 62, z + 1); return piece('horse_statue_01', SILL_HORSE.at(ROOM), SILL_HORSE.yaw, ['horse_statue_01'].map((n) => pbr(n, { tint: [.95, .93, .89] })), SILL_HORSE.k)
+  const sill = () => { const [x, y, z] = STAND.at(ROOM); shade(x - 240, y - 240, x + 240, y + 240);
+    return Promise.all([piece('side_table_tall_01', [x, y, z], .3, [pbr('side_table_tall_01', { tint: [.95, .85, .78] })], STAND.k),
+      piece('horse_statue_01', [x, y, z + 761 * STAND.k], .25, [pbr('horse_statue_01', { tint: [.95, .93, .89] })], .95)])
     .then(() => { grp.updateMatrixWorld(true); redraw(); }).catch((e) => console.warn('furnish', e)); };
-  return { grp, load, sill, tick, hang, burn };
+  // (the small round table on the balcony; out: the material of what stands out of doors, chamber.js)
+  const terrace = (to, out) => loadGLB('assets/models/round_wooden_table_01.glb').then(({ parts }) => {
+    const at = [1090, ROOM.wall + ROOM.deep + 720, ROOM.floor - 20], k = 540;
+    const m = out(loadPbrTex('assets/models/textures/round_wooden_table_01_diff.jpg', { repeat: true, onLoad: redraw }), { gloss: .5, tint: [1.25, 1.12, 1] });
+    for (const { geo } of parts) {
+      const o = new THREE.Mesh(geo, m); o.matrixAutoUpdate = false; o.renderOrder = -10;
+      o.matrix.copy(toW).multiply(new THREE.Matrix4().makeTranslation(...at)).multiply(new THREE.Matrix4().makeScale(k, k, k)).multiply(UP); to.add(o);
+    }
+    to.updateMatrixWorld(true); redraw();
+  }).catch((e) => console.warn('furnish', e));
+  return { grp, load, sill, tick, hang, burn, terrace };
 }

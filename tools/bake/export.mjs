@@ -115,7 +115,7 @@ async function pageExport() {
 
   const [caseG, , chG] = sh.grp.children;
   // --- the room
-  for (const c of chG.children) walk(c, 'room', (o) => !onDesk(o));
+  for (const c of chG.children) if (!c.userData.outside) walk(c, 'room', (o) => !onDesk(o));   // (the balcony is out of doors)
   // --- the cases (everything but the books, which are blocks below)
   for (const c of caseG.children) walk(c, 'case');
 
