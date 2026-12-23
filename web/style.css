@@ -174,6 +174,7 @@ body.snap .sheet { transition: none; }
   font-family: var(--zh-font, "KingHwaOldSong", "Songti SC", serif);
 }
 .tbox.overflow { overflow: visible; }
+.wj::before { content: "\2060"; }           /* (no line begins with what follows: app.js dotted) */
 .tbox .tp.indent { text-indent: 2em; }
 .tbox.head { font-weight: var(--head-weight, 900); -webkit-text-stroke: calc(var(--head-stroke, 0em) + var(--bold-stroke, 0em)) currentColor; white-space: nowrap; }
 /* an enlarged heading grows upward (into the blank space above it), not over the text below */

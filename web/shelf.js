@@ -14,22 +14,22 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798051648';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798051648';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798053447';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798053447';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798051648';
-import { deskProps } from './props.js?v=1798051648';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798051648';
-import { makeChamber, ROOM } from './chamber.js?v=1798051648';
-import { flicker } from './flame.js?v=1798051648';
-import { makeCrystals } from './crystal.js?v=1798051648';
-import { pbrCanvas } from './pbr.js?v=1798051648';
-import { letGo, forever } from './letgo.js?v=1798051648';
-import { make3DNoteStack } from './notepaper.js?v=1798051648';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798051648';
-import { noteCovers } from './binding.js?v=1798051648';
-import { makeParrot } from './parrot.js?v=1798051648';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798051648';
+import { LEATHER } from './room.js?v=1798053447';
+import { deskProps } from './props.js?v=1798053447';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798053447';
+import { makeChamber, ROOM } from './chamber.js?v=1798053447';
+import { flicker } from './flame.js?v=1798053447';
+import { makeCrystals } from './crystal.js?v=1798053447';
+import { pbrCanvas } from './pbr.js?v=1798053447';
+import { letGo, forever } from './letgo.js?v=1798053447';
+import { make3DNoteStack } from './notepaper.js?v=1798053447';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798053447';
+import { noteCovers } from './binding.js?v=1798053447';
+import { makeParrot } from './parrot.js?v=1798053447';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798053447';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -1577,9 +1577,10 @@ export function makeShelf(kit, es, win) {
   let goal = clamp(byId.get(kit.focus)?.bay ?? 0, 0, cases.length - 1), shown = goal, vel = 0, dead = false;
   // 'desk': across the desk to the window; 'case': at a case of the run; 'hearth': across to the fire.
   // vt: how far the turn from where one looked before has gone
-  let view = 'desk', left = null, vfrom = null, vt = 1, hung = 0;   // (left: where one looked before)
+  let view = 'desk', left = null, vfrom = null, vt = 1, hung = false;   // (left: where one looked before)
   const lifting = () => view === 'glass' || (left === 'glass' && vt < 1);
   const settled = () => shown === goal && vt >= 1;
+  const nearly = () => Math.abs(shown - goal) < .04 && vt >= 1;
   function inView(k) {
     if (!multi || view === 'room') return true;
     // (by where the lens is over the run; a hand's breadth more, for what the crown and the lamps stand out)
@@ -1587,7 +1588,32 @@ export function makeShelf(kit, es, win) {
     if (vt < 1) return off <= Math.max(alongRun(shown)[0], alongRun(goal)[0], W / 2) + reach;      // (turning: those the look passes)
     return Math.abs(off - (view === 'case' ? alongRun(shown)[0] : W / 2)) < reach;
   }
-  function placeBays() { bays.forEach((g, k) => { g.visible = inView(k); }); }
+  // (a box in the picture as one looks from p: not wholly to one side of it, nor behind)
+  const _v = new THREE.Vector3();
+  function inSight(p, b, more = 0) {
+    const s = Math.sin(p.h), c = Math.cos(p.h), out_ = [1, 1, 1, 1, 1];
+    for (let i = 0; i < 8; i++) {
+      _v.set(i & 1 ? b.max.x + more : b.min.x - more, i & 2 ? b.max.y + more : b.min.y - more, i & 4 ? b.max.z + more : b.min.z - more).sub(p.eye);
+      const x = (_v.x * c - _v.y * s) * p.f, y = -_v.z * p.f, d = _v.x * s + _v.y * c;
+      if (d > 0) out_[0] = 0;
+      if (x > -p.c[0] * d) out_[1] = 0;
+      if (x < (Wv - p.c[0]) * d) out_[2] = 0;
+      if (y > -p.c[1] * d) out_[3] = 0;
+      if (y < (Hv - p.c[1]) * d) out_[4] = 0;
+    }
+    return !out_.some(Boolean);
+  }
+  // (a case is there as long as any of it is seen: going from the room to the first, the last was gone at the first step, bare wall in its
+  // place. And the clock, where one stands before the middle case, put aside and set back while it is out of the picture)
+  const clockBox = chamber.clockAt && new THREE.Box3().setFromPoints(chamber.clockAt.map((q) => mm(...q)));
+  function placeBays() {
+    const p = camera();
+    bays.forEach((g, k) => { g.visible = inView(k) || (multi && inSight(p, bayBox(k), 170 * S)); });
+    if (!clockBox) return;
+    const near = (g) => p.eye.x < clockBox.max.x + Math.min(g, 90) * S && p.eye.y > clockBox.min.y - g * S && p.eye.y < clockBox.max.y + g * S;
+    if (near(60) || (near(480) && !inSight(p, clockBox))) chamber.aside(true);
+    else if (!near(480)) chamber.aside(false);
+  }
   // the books of the cases about one made (and the desk's); what was made now, to be put on the card
   function stock(k, reach = 0) {
     const made = [];
@@ -1633,7 +1659,8 @@ export function makeShelf(kit, es, win) {
     if (hovered && !hovered.desk && hovered.bay !== k) { hovered.want = 0; hovered = null; }
     goal = k;
     if (instant) { shown = k; vel = 0; }
-    else if (Math.abs(k - shown) > 1.5) { shown = k - Math.sign(k - shown); vel = 0; }
+    else if (Math.abs(k - shown) > 2.5) {                 // (a long run of cases: the middle of it passed over)
+      shown = k - Math.sign(k - shown); vel = 0; }
     const made = stock(goal, 0).concat(instant ? [] : stock(Math.round(shown), 0));
     if (made.length) kit.prime?.(made);
     placeBays();
@@ -2286,10 +2313,8 @@ export function makeShelf(kit, es, win) {
       if (vt >= 1) { vfrom = left = null; attend(); neighboursSoon(); } else busy = true;
       placeBays();
     }
-    // (the chandelier hangs between the eye and the middle case: gone at once as one turns to the cases, back when one has
-    // stepped far enough away; from the desk it is behind the eye)
-    const lit = view === 'case' ? Math.max(0, hung - dt / .22) : vt >= 1 ? (view === 'room' ? Math.min(1, hung + dt / .35) : 1) : vt > .62 ? Math.min(1, hung + dt / .35) : hung;
-    if (lit !== hung) { hung = lit; chamber.hang?.(hung); if (hung > 0 && hung < 1) busy = true; }
+    // (what else furnishes the room: from the desk none of it is seen, so there once the desk is reached, or on the way to anywhere else)
+    if (!hung && (view !== 'desk' || vt >= 1)) { hung = true; chamber.hang?.(true); }
     if (multi && shown !== goal) {
       // (moved along the cases: under way and brought up again without a jerk, critically damped)
       const w = 10.5;
@@ -2478,7 +2503,7 @@ export function makeShelf(kit, es, win) {
   fillSoon();
   placeBays();
   const api = {
-    grp, items, byId, byKey, uniforms, scale, pick, pickBay, pickPlaque, whereAt, hover, step, neighbour, topOf, anchor, dispose, boxAt,
+    nearly, grp, items, byId, byKey, uniforms, scale, pick, pickBay, pickPlaque, whereAt, hover, step, neighbour, topOf, anchor, dispose, boxAt,
     focusZones, focusOn, focused: () => focus,
     get hovered() { return hovered; },
     // where one looks, and looking elsewhere ('desk', 'case', 'hearth'); the head gone after the

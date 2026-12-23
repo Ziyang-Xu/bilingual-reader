@@ -1135,7 +1135,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798051648';
+    el.src = 'pagecurl.js?v=1798053447';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -2370,6 +2370,16 @@ function dress(el, stressed = [], groups = []) {
     el.append(node);
   });
 }
+// (a line of Chinese never begins with the dot between a foreigner's names: a word joiner before it, drawn by the style sheet, so that the
+// text itself, which the marks and the word pairs count along, is as it was)
+function dotted(zh) {
+  const it = document.createTreeWalker(zh, NodeFilter.SHOW_TEXT), at = [];
+  for (let n; (n = it.nextNode());) for (let i = n.data.lastIndexOf('·'); i >= 0; i = i ? n.data.lastIndexOf('·', i - 1) : -1) at.push([n, i]);
+  for (const [n, i] of at) {
+    const j = document.createElement('span'); j.className = 'wj';
+    if (i) n.splitText(i).before(j); else n.before(j);
+  }
+}
 function sentSpan(s, p) {
   const f = fid(p, s.id);
   const span = document.createElement('span');
@@ -2381,6 +2391,7 @@ function sentSpan(s, p) {
   if (bullet) span.classList.add('blt');
   const zh = document.createElement('span'); zh.className = 'zh'; zh.textContent = bullet ? '\u27a2\u00a0' : listed(s) ? zhOut(s.zh || s.en).replace(/[?？]/g, '\u27a2') : zhOut(s.zh || s.en);
   if ((s.em || s.g) && s.zh) dress(zh, s.em, s.g);
+  if (zh.textContent.includes('·')) dotted(zh);
   const en = document.createElement('span'); en.className = 'en'; en.textContent = bullet ? '\u27a2\u00a0' : listed(s) ? s.en.replace(/\?/g, '\u27a2') : s.en;
   span.append(zh, en);                                // (pointed at by region: hitTrans)
   if (!S.zh.has(f)) S.zh.set(f, []);
@@ -2465,6 +2476,7 @@ function regionsOf(para, p) {
 // each paragraph starts on a new line with a first-line indent.
 function flowsOf(paras, p) {
   const flows = [];
+  const setIn = (d, lh) => d > 0.4 * lh && d < 3.2 * lh, many = (F) => F.parts.some((P) => P.lines.length > 1);
   for (const para of paras) for (const R of regionsOf(para, p)) {
     const F = flows[flows.length - 1];
     R.head = R.sents.every((s) => s.h);                     // headings get their own box
@@ -2475,13 +2487,24 @@ function flowsOf(paras, p) {
     // paragraph is part of it if it is centred on the same line
     const centredWith = F && centred(F.parts.flatMap((P) => P.lines), F.lh)
       && Math.abs((R.x0 + R.x1) / 2 - (F.x0 + F.x1) / 2) < 0.6 * F.lh;
+    // (talk: a paragraph of one line, ending short, is of the same column all the same, where it is set in as paragraphs are; each such
+    // line had a box and a size of its own, 34 px between 37 and 40, and the pages of a novel full of them were all set small)
+    const talk = F && many(F) && setIn(R.lines[0].x - F.x0, F.lh) && R.x0 >= F.x0 - 0.3 * F.lh && R.x1 <= F.x1 + 0.5 * F.lh;
     const same = F && !R.head && !F.head && !R.list && !F.list && Math.abs(R.lh - F.lh) < 0.15 * F.lh
-      && (centredWith || (Math.abs(R.x0 - F.x0) < 1.5 * F.lh && Math.abs(R.x1 - F.x1) < 3 * F.lh))
+      && (centredWith || talk || (Math.abs(R.x0 - F.x0) < 1.5 * F.lh && Math.abs(R.x1 - F.x1) < 3 * F.lh))
       && R.y0 >= F.y1 - 0.6 * F.lh && R.y0 - F.y1 < 1.6 * F.lh;
     if (same) {
       F.x0 = Math.min(F.x0, R.x0); F.x1 = Math.max(F.x1, R.x1); F.y1 = Math.max(F.y1, R.y1);
       F.parts.push(R);
     } else flows.push({ x0: R.x0, y0: R.y0, x1: R.x1, y1: R.y1, lh: R.lh, parts: [R], head: R.head, list: R.list });
+  }
+  // (and the lines over the first longer paragraph: talk, or the end of what the page before broke off)
+  for (let k = flows.length - 2; k >= 0; k--) {
+    const A = flows[k], B = flows[k + 1], lh = B.lh, x = B.parts[0].lines[0].x;
+    if (A.head || B.head || A.list || B.list || many(A) || !many(B) || Math.abs(A.lh - lh) >= 0.15 * lh) continue;
+    if (B.y0 < A.y1 - 0.6 * lh || B.y0 - A.y1 >= 1.6 * lh || A.x1 > B.x1 + 0.5 * lh || !setIn(x - B.x0, lh)) continue;
+    if (Math.abs(A.x0 - x) > 0.35 * lh && Math.abs(A.x0 - B.x0) > 0.3 * lh) continue;
+    flows.splice(k, 2, { ...B, x0: Math.min(A.x0, B.x0), y0: A.y0, parts: [...A.parts, ...B.parts] });
   }
   for (const F of flows) F.centred = !F.head && !F.list && centred(F.parts.flatMap((P) => P.lines), F.lh);
   return flows;
@@ -2540,10 +2563,11 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
     if (F.centred) el.style.textAlign = 'center';
     else if (!F.head && !F.list) contour(el, F, padX, dropped);
     F.parts.forEach((R, i) => {
-      // indent a paragraph's first line, except a lone block (heading, caption) and the
-      // first paragraph of a column (books don't indent those either)
+      // indent a paragraph's first line, except a lone block (heading, caption) and the first paragraph
+      // of a column, unless the book itself sets that in from its other lines
+      const own0 = R.lines[0].x - F.x0 > 0.4 * F.lh && R.lines[0].x - F.x0 < 3.2 * F.lh && F.parts.some((P) => P.lines.length > 1 && P.lines.slice(1).every((l) => l.x - F.x0 < 0.3 * F.lh));
       let tp = document.createElement('div');
-      tp.className = 'tp' + (R.first && i > 0 && !F.centred ? ' indent' : '');
+      tp.className = 'tp' + (R.first && (i > 0 || own0) && !F.head && !F.centred ? ' indent' : '');
       for (const s of R.sents) {
         // (a bulleted item: its own paragraph, the bullet hung out in the margin as the page prints it)
         if (isBullet(s) && !F.centred) {

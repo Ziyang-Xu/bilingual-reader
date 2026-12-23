@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798051648';
-import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798051648';
+import { loadGLB } from './glb.js?v=1798053447';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798053447';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -63,16 +63,18 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       o.matrixWorldNeedsUpdate = true;
     }
   }
-  // (what stands along the wall across from the cases is where one stands to look at them: gone with the chandelier)
   const standing = [];
-  // (k: how much of the chandelier is seen. It hangs between the middle case and one who stands before it: when the
-  // look goes there it is let go on the way, and comes back as one steps back)
-  function hang(k) {
-    lightK = k;
-    for (const m of lit) { m.material.uniforms.k.value = burnK * k; m.visible = burnK * k > .01; }
+  // (on: once anyone is up in the study. Nothing here thins away before one's eyes: what stands or hangs about the room stays, and
+  // goes out of the picture as one walks past it. The clock alone stands where one stands to look at the middle case: aside, it is
+  // put away while it is out of sight, shelf.js)
+  let clock = [], away = false;
+  function hang(on) {
+    lightK = on ? 1 : 0;
+    for (const m of lit) { m.material.uniforms.k.value = burnK * lightK; m.visible = burnK * lightK > .01; }
     if (light) light[1].material.uniforms.k.value = burnK;
-    for (const o of [...(light || []), ...standing]) { o.visible = k > .01; const m = o.material, u = m.uniforms.opacity; m.userData.full ??= u.value; u.value = m.userData.full * k; }
+    for (const o of [...(light || []), ...standing]) o.visible = lightK > 0 && !(away && clock.includes(o));
   }
+  function aside(on) { if (away !== on) { away = on; for (const o of clock) o.visible = lightK > 0 && !on; } }
   // the crystal dish under each candle, about its bulb's axis: every point's place from that (cutGlass). Drawn as plain thin glass they
   // could not be seen but for a hair of a line here and there, where one looked along their rims
   function dishes(o) {
@@ -117,7 +119,7 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       (async () => {
         const wood = pbr('vintage_grandfather_clock_01', { tint: [.74, .68, .62], aoStr: .9 });
         const got = await piece('vintage_grandfather_clock_01', [L + 205, -1080, F], EAST, [wood, glass(), wood, wood], .96);
-        hands = got.slice(-2); hands.M = hands[0].matrix.clone(); tick();
+        clock = got; hands = got.slice(-2); hands.M = hands[0].matrix.clone(); tick();
         shade(L + 10, -1440, L + 520, -720);
       })(),
       (async () => { await piece('ArmChair_01', [-480, -1340, F + 6], EAST - .3, [pbr('ArmChair_01', { sheen: .25 })], 1); shade(-980, -1840, 20, -840); })(),
@@ -185,5 +187,5 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     for (const o of fieldGlass.parts) fieldGlass.box.expandByObject(o);
     redraw();
   }).catch((e) => console.warn('furnish', e));
-  return { grp, load, sill, tick, hang, burn, terrace, lens, fieldGlass };
+  return { grp, load, sill, tick, hang, aside, clockAt: [[ROOM.left + 20, -1384, ROOM.floor], [ROOM.left + 440, -776, 1360]], burn, terrace, lens, fieldGlass };
 }
