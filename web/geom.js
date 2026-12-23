@@ -1,7 +1,7 @@
 // Shapes shared by the study's woodwork (shelf.js, chamber.js): planks grown once, mouldings swept
 // along paths, quads gathered into one geometry.
 import * as THREE from './vendor/three.module.js';
-import { woodCanvas } from './room.js?v=1798033121';
+import { woodCanvas } from './room.js?v=1798035074';
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 

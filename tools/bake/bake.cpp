@@ -222,6 +222,27 @@ static float neeLamp(const Scene& S, V x, V n, Rng& r) {
   return S.lampL * hood(l, wi) * cx * cl * l.len * l.wid / d2 / pk;
 }
 
+// (the same summed over the lamps, each by so many points along its tube as it counts there, one in each part of it: the wide soft edge of a
+// hood's shadow on the wall beside it was a coarse sand of lit and unlit texels, a dozen points at random between nine lamps)
+static float lampsAt(const Scene& S, V x, V n, Rng& r) {
+  int N = std::min((int)S.lamps.size(), 256); static thread_local float wt[256]; float sum = 0, E = 0;
+  for (int i = 0; i < N; i++) {
+    const Lamp& l = S.lamps[i]; V d = l.c - x; float d2 = dot(d, d), D = std::sqrt(d2), cl = -dot(l.n, d) / D + .3f, cx = dot(n, d) / D + .3f;
+    wt[i] = cl > 0 && cx > 0 ? cl * cx / (d2 + 2500.f) : 0.f; sum += wt[i];
+  }
+  for (int i = 0; i < N; i++) if (wt[i] > 0) {
+    const Lamp& l = S.lamps[i]; const int m = std::min(16, 1 + (int)(24 * wt[i] / sum)); float e = 0;
+    for (int k = 0; k < m; k++) {
+      V d = l.c + l.a * (((k + r.next()) / m - .5f) * l.len) + l.b * ((r.next() - .5f) * l.wid) - x; float d2 = dot(d, d), D = std::sqrt(d2); V wi = d / D;
+      float cx = dot(n, wi), cl = -dot(l.n, wi);
+      if (cx <= 0 || cl <= 0 || occluded(S, x + n * EPS, wi, D * .9999f - EPS)) continue;
+      e += hood(l, wi) * cx * cl / d2;
+    }
+    E += e / m * l.len * l.wid;
+  }
+  return S.lampL * E;
+}
+
 struct SH { float r0 = 0; V r1 = {0, 0, 0}; };
 struct ProbeOut { SH sky[3], sc, lamp, fill; };
 static inline void faceForward(const Scene& S, int tri, V d, V& n) { n = norm(cross(S.tris[tri].e1, S.tris[tri].e2)); if (dot(n, d) > 0) n = n * -1.f; }
@@ -564,7 +585,7 @@ static std::vector<Flat> flatsOf(const Scene& S, int& AW, int& AH) {
 }
 static void traceFlats(const Scene& S, const Cache& C, const std::string& out, std::ostream& js, uint64_t seed, int threads) {
   int AW, AH; std::vector<Flat> F = flatsOf(S, AW, AH);
-  std::vector<float> A((size_t)AW * AH * 4, 0.f); std::vector<uint8_t> ok((size_t)AW * AH, 0);
+  std::vector<float> A((size_t)AW * AH * 4, 0.f), Q2 = A; std::vector<uint8_t> ok((size_t)AW * AH, 0);   // (Q2: how unsure each is, the variance of its mean)
   auto side = [&](const Flat& f, float a, float b, V& p, V& n, Rng&) {   // the face at (a, b) mm of the flat, false where there is none (or something lies on it)
     V q = f.o + f.u * a + f.v * b; Hit h; float top = f.deep + 1;
     if (!closest(S, q + f.n * top, f.n * -1.f, top + 1.5f, h)) return false;
@@ -576,10 +597,10 @@ static void traceFlats(const Scene& S, const Cache& C, const std::string& out, s
     std::atomic<int> nx{0}; std::vector<std::thread> th;
     for (int t = 0; t < threads; t++) th.emplace_back([&]() { for (int j; (j = nx++) < f.H;) for (int i = 0; i < f.W; i++) {
       size_t id = (size_t)(f.Y + j) * AW + f.X + i; Rng r(mix64(seed * 77 + id), mix64(id ^ 0x5151) | 1);
-      float s[4] = {0, 0, 0, 0}; int got = 0; const int Q = 4;
+      float s[4] = {0, 0, 0, 0}, sq[4] = {0, 0, 0, 0}; int got = 0; const int Q = 4;
       for (int q = 0; q < Q; q++) {                       // (four points of the texel: the edge of a shadow smooth)
         V p, n; if (!side(f, (i + ((q & 1) + r.next()) * .5f) * f.w / f.W, (j + ((q >> 1) + r.next()) * .5f) * f.h / f.H, p, n, r)) continue;
-        got++;
+        got++; const float was[4] = {s[0], s[1], s[2], s[3]};
         const Rect& w = S.win; const float area = (w.x1 - w.x0) * (w.z1 - w.z0); const int g = 5; float a = 0;
         for (int k = 0; k < g * g; k++) {
           V d = V{w.x0 + (w.x1 - w.x0) * (k % g + r.next()) / g, w.y, w.z0 + (w.z1 - w.z0) * (k / g + r.next()) / g} - p; float d2 = dot(d, d), D = std::sqrt(d2); V wi = d / D; float cx = dot(n, wi);
@@ -589,8 +610,7 @@ static void traceFlats(const Scene& S, const Cache& C, const std::string& out, s
         s[0] += a * area / (g * g) / PI;
         float c = 0; const int NS = 14; for (int k = 0; k < NS; k++) c += std::min(neeSconce(S, p, n, r), SC_CAP * 4);
         s[1] += c / NS / PI;
-        float l = 0; const int NL = 12; for (int k = 0; k < NL; k++) l += neeLamp(S, p, n, r);
-        s[2] += l / NL / PI;
+        s[2] += lampsAt(S, p, n, r) / PI;
         const int M = 72; V tt, bb; frame(n, tt, bb); float ph0 = r.next();
         for (int k = 0; k < M; k++) {
           float u1 = (k + r.next()) / M, ph = 2 * PI * (k * 0.6180339887f + ph0), rr = std::sqrt(u1); V d = norm(tt * (rr * std::cos(ph)) + bb * (rr * std::sin(ph)) + n * std::sqrt(std::max(0.f, 1 - u1)));
@@ -600,9 +620,10 @@ static void traceFlats(const Scene& S, const Cache& C, const std::string& out, s
           int c2 = C.find(x, m); if (c2 < 0) continue; const float* E = &C.E[(size_t)c2 * NG];
           s[0] += al * (E[0] * .2126f + E[1] * .7152f + E[2] * .0722f) / PI / M; s[1] += al * std::min(E[3], SC_CAP) / PI / M; s[2] += al * std::min(E[4], LAMP_CAP) / PI / M; s[3] += al * E[5] / PI / M;
         }
+        for (int k = 0; k < 4; k++) { float d = s[k] - was[k]; sq[k] += d * d; }
       }
       if (got < 2) continue;
-      ok[id] = 1; for (int k = 0; k < 4; k++) A[id * 4 + k] = s[k] / got;
+      ok[id] = 1; for (int k = 0; k < 4; k++) { float m = s[k] / got; A[id * 4 + k] = m; Q2[id * 4 + k] = std::max(0.f, sq[k] / got - m * m) / (got - 1); }
     } });
     for (auto& t : th) t.join();
   }
@@ -619,11 +640,17 @@ static void traceFlats(const Scene& S, const Cache& C, const std::string& out, s
           for (int dj = -2; dj <= 2; dj++) for (int di = -2; di <= 2; di++) { int I = i + di, J = j + dj; if ((!di && !dj) || I < 0 || J < 0 || I >= f.W || J >= f.H) continue; size_t q = (size_t)(f.Y + J) * AW + f.X + I; if (ok[q]) near[c++] = B[q * 4 + k]; }
           if (c < 10) continue; std::sort(near, near + c); A[id * 4 + k] = std::min(std::max(B[id * 4 + k], near[3]), near[c - 4]); } } });
       for (auto& t : th) t.join(); }
-    for (int pass = 0; pass < 4; pass++) { B = A; int st = 1 << pass; const float tol = (pass == 0 ? .2f : pass == 1 ? .1f : pass == 2 ? .055f : .035f);
+    // (how unlike it another may be and still be mixed in: by its own brightness, and by how unsure the texels there are — by the first alone the
+    // dim side of a wide soft shadow, all sand, kept every grain of it)
+    std::vector<float> U = Q2;
+    for (int j = 0; j < f.H; j++) for (int i = 0; i < f.W; i++) { size_t id = (size_t)(f.Y + j) * AW + f.X + i; if (!ok[id]) continue; float v[4] = {0, 0, 0, 0}; int c = 0;
+      for (int dj = -3; dj <= 3; dj++) for (int di = -3; di <= 3; di++) { int I = i + di, J = j + dj; if (I < 0 || J < 0 || I >= f.W || J >= f.H) continue; size_t q = (size_t)(f.Y + J) * AW + f.X + I; if (!ok[q]) continue; c++; for (int k = 0; k < 4; k++) v[k] += Q2[q * 4 + k]; }
+      for (int k = 0; k < 4; k++) U[id * 4 + k] = std::sqrt(v[k] / c); }
+    for (int pass = 0; pass < 4; pass++) { B = A; int st = 1 << pass; const float tol = (pass == 0 ? .2f : pass == 1 ? .1f : pass == 2 ? .055f : .035f), unsure = (pass == 0 ? 2.2f : pass == 1 ? 1.2f : pass == 2 ? .6f : .3f);
       std::atomic<int> nx{0}; std::vector<std::thread> th;
       for (int t = 0; t < threads; t++) th.emplace_back([&]() { for (int j; (j = nx++) < f.H;) for (int i = 0; i < f.W; i++) {
         size_t id = (size_t)(f.Y + j) * AW + f.X + i; if (!ok[id]) continue;
-        for (int k = 0; k < 4; k++) { float v = B[id * 4 + k], sd = tol * std::max(v, 1e-4f), sum = 0, ws = 0;
+        for (int k = 0; k < 4; k++) { float v = B[id * 4 + k], sd = std::max(tol * std::max(v, 1e-4f), unsure * U[id * 4 + k]), sum = 0, ws = 0;
           for (int dj = -2; dj <= 2; dj++) for (int di = -2; di <= 2; di++) { int I = i + di * st, J = j + dj * st; if (I < 0 || J < 0 || I >= f.W || J >= f.H) continue; size_t q = (size_t)(f.Y + J) * AW + f.X + I; if (!ok[q]) continue;
             static const float K[3] = {.375f, .25f, .0625f}; float d = (B[q * 4 + k] - v) / sd, w = K[std::abs(di)] * K[std::abs(dj)] * std::exp(-.5f * d * d); sum += w * B[q * 4 + k]; ws += w; }
           A[id * 4 + k] = sum / ws; } } });

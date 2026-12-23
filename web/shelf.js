@@ -14,22 +14,22 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798033121';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798033121';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798035074';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798035074';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798033121';
-import { deskProps } from './props.js?v=1798033121';
-import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798033121';
-import { makeChamber, ROOM } from './chamber.js?v=1798033121';
-import { flicker } from './flame.js?v=1798033121';
-import { makeCrystals } from './crystal.js?v=1798033121';
-import { pbrCanvas } from './pbr.js?v=1798033121';
-import { letGo, forever } from './letgo.js?v=1798033121';
-import { make3DNoteStack } from './notepaper.js?v=1798033121';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798033121';
-import { noteCovers } from './binding.js?v=1798033121';
-import { makeParrot } from './parrot.js?v=1798033121';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798033121';
+import { LEATHER } from './room.js?v=1798035074';
+import { deskProps } from './props.js?v=1798035074';
+import { Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798035074';
+import { makeChamber, ROOM } from './chamber.js?v=1798035074';
+import { flicker } from './flame.js?v=1798035074';
+import { makeCrystals } from './crystal.js?v=1798035074';
+import { pbrCanvas } from './pbr.js?v=1798035074';
+import { letGo, forever } from './letgo.js?v=1798035074';
+import { make3DNoteStack } from './notepaper.js?v=1798035074';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798035074';
+import { noteCovers } from './binding.js?v=1798035074';
+import { makeParrot } from './parrot.js?v=1798035074';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798035074';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -915,7 +915,8 @@ export function makeShelf(kit, es, win) {
   // a brass plate at the head of each bay for what stands in it (their pictures on shared pages, so that those alike are one draw)
   const plaques = [], plates = pager(2048, 512);
   const plate = (pc, geo, o, order, k) => { const c = plates.add(pc); add(inCell(geo, c), mat(c.page.tex, o), order, bays[k]); };
-  const plaqueLook = { k: .28, lo: .52, metal: .75, gloss: .85, rough: .32 }, labelLook = { k: .3, lo: .5, metal: .7, gloss: .8, rough: .36 };
+  // (lacquered brass, a little dull: with the window mirrored in it bright, its letters could not be read)
+  const plaqueLook = { k: .36, lo: .5, metal: .6, gloss: .42, rough: .46 }, labelLook = { k: .38, lo: .48, metal: .6, gloss: .36, rough: .5 };
   cases.forEach((c, k) => {
     c.plaques = [];
     for (const sec of c.sections) {
@@ -927,7 +928,7 @@ export function makeShelf(kit, es, win) {
       px.fillStyle = sec.catColor; px.beginPath(); px.arc(8.5, hmm / 2, 3.2, 0, 7); px.fill();
       px.strokeStyle = 'rgba(255,240,196,.65)'; px.lineWidth = .5; px.stroke();
       px.fillStyle = 'rgba(30,16,3,.95)'; px.textAlign = 'center'; px.textBaseline = 'middle';
-      px.font = '600 8.2px Baskerville, "Songti SC", serif';
+      px.font = '700 8.2px Baskerville, "Songti SC", serif';
       px.fillText(label.toUpperCase(), wmm / 2 + 3, hmm / 2 + .4, wmm - 24);
       px.beginPath(); px.arc(wmm - 6, hmm / 2, 1.1, 0, 7); px.fillStyle = 'rgba(55,34,8,.82)'; px.fill();
       const zc = top - hmm / 2 - 2, cx = sec.x0 + sec.w / 2;
@@ -954,8 +955,8 @@ export function makeShelf(kit, es, win) {
       x.fillStyle = gold(x, 0, 0, wmm, hmm); x.fillRect(0, 0, wmm, hmm);
       x.strokeStyle = 'rgba(40,24,6,.75)'; x.lineWidth = .5; x.strokeRect(1, 1, wmm - 2, hmm - 2);
       if (l.catColor) { x.fillStyle = l.catColor; x.fillRect(2.6, 2.6, 2.2, hmm - 5.2); }
-      x.fillStyle = 'rgba(32,18,4,.92)'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.font = '7.2px Baskerville, "Songti SC", serif'; x.fillText(text.toUpperCase(), wmm / 2 + 1, hmm / 2 + .3, wmm - 10);
+      x.fillStyle = 'rgba(20,10,2,.98)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = '700 7.2px Baskerville, "Songti SC", serif'; x.fillText(text.toUpperCase(), wmm / 2 + 1, hmm / 2 + .3, wmm - 10);
       for (const sx of [wmm - 3]) { x.beginPath(); x.arc(sx, hmm / 2, .8, 0, 7); x.fillStyle = 'rgba(60,40,10,.8)'; x.fill(); }
       const z0 = r.floor - BOARD + 4.2;
       plate(cc, Quads().add([[x0, -5.2, z0 + hmm], [x0 + wmm, -5.2, z0 + hmm], [x0 + wmm, -5.2, z0], [x0, -5.2, z0]]).geo(), labelLook, 3, k);
@@ -1076,9 +1077,10 @@ export function makeShelf(kit, es, win) {
   const cardEdge = (title) => mat(cardT(title), { k: .6 });
   // (drawn in the reader's px for a page of its height, as the desk's book is, at the case's scale)
   const readerPx = (m) => pageH / m.h;                 // a mm of it, in the reader's px
-  function spineCanvas(e, m) {
+  // (res: its px to a mm; as the whole case is seen, or finer, closer)
+  function spineCanvas(e, m, res = S) {
     const k = readerPx(m), arc = Math.max(8, m.T * k * 1.09);      // (the leather round its rounded back)
-    return spineArt(arc, m.H * k, e.title, { s: S / k, code: e.code, catColor: e.catColor, progress: e.total && e.done < e.total ? e.done / e.total : null });
+    return spineArt(arc, m.H * k, e.title, { s: res / k, code: e.code, catColor: e.catColor, progress: e.total && e.done < e.total ? e.done / e.total : null });
   }
   // across a book, where its bookmark lies: between the leaves read and those still to read
   const cardX = (e, m, pos) => m.B + m.paper * (1 - clamp((pos - 1) / Math.max(2, e.pages), 0, 1));
@@ -1292,7 +1294,7 @@ export function makeShelf(kit, es, win) {
     if (it.parts) return false;
     const own = { tex: [], mat: [] };
     owner = own;
-    try { it.parts = it.type === 'book' ? bookParts(it.e, it.m, alone ? null : merged[it.bay]?.cells.get(it)) : bundleParts(it.e, it.m); } finally { owner = null; }
+    try { it.parts = it.type === 'book' ? bookParts(it.e, it.m, alone ? null : close?.cells.get(it) || merged[it.bay]?.cells.get(it)) : bundleParts(it.e, it.m); } finally { owner = null; }
     it.own = own; it.dressed = 0; it.g.add(it.parts.g);
     it.lit = own.mat; it.k = -1; light(it); tint(it);
     if (it.dressRes) dress(it, it.dressRes);             // (its front board as it was, made again)
@@ -1331,8 +1333,8 @@ export function makeShelf(kit, es, win) {
     return hbRows.get(key);
   };
   const cellOf = new Map(), cell = (pages, key, src) => cellOf.get(key) || cellOf.set(key, pages.add(src())).get(key);
-  const spineSize = (it) => {                              // (as spineArt makes its canvas)
-    const k = readerPx(it.m), s_ = S / k;
+  const spineSize = (it, res = S) => {                     // (as spineArt makes its canvas)
+    const k = readerPx(it.m), s_ = res / k;
     return [Math.max(1, Math.round(Math.max(8, it.m.T * k * 1.09) * s_)), Math.max(1, Math.round(it.m.H * k * s_))];
   };
   // a book's bookmark into the bay's mesh of them (its face and its edges' cloth on a page)
@@ -1380,7 +1382,7 @@ export function makeShelf(kit, es, win) {
     const books = items.filter((it) => it.type === 'book' && it.bay === k);
     const spinePages = pager(4096, 2048);
     const order_ = [...books].sort((a, b) => b.m.H - a.m.H);
-    const cells = spinePages.lay(order_.map(spineSize));
+    const cells = spinePages.lay(order_.map((it) => spineSize(it)));
     const lists = new Map();                               // (kind and page -> [[book, geometry]])
     const put = (kind, page, it, geo) => {
       const key = kind + '|' + page.tex.uuid;
@@ -1444,8 +1446,10 @@ export function makeShelf(kit, es, win) {
       const off = own || !!it.gone;                      // (a boolean: gone unset compared unequal to has(), and every book was copied back every picture)
       if (off === b.off.has(it)) continue;
       if (off) b.off.add(it); else b.off.delete(it);
-      for (const p of b.parts) fold(p, it, off);
+      const fine = close?.cells.has(it);                 // (its spine drawn finer, below: that one folded away and back, the bay's own away all along)
+      for (const p of b.parts) fold(p, it, off || (fine && p.mesh.userData.kind === 'spine'));
       for (const p of b.cards) fold(p, it, off);
+      if (fine) for (const p of close.parts) fold(p, it, off);
     }
   }
   for (const it of items) if (it.type === 'book') {
@@ -1456,13 +1460,89 @@ export function makeShelf(kit, es, win) {
   function unbuild(k) {
     const b = merged[k];
     if (jobs[k]) jobs[k] = null;
-    if (!b || b.books.some((it) => it.parts)) return;
+    if (!b || close?.bay === k || b.books.some((it) => it.parts)) return;
     for (const p of [...b.parts, ...b.cards]) {
       bays[k].remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); materials.delete(p.mesh.material);
       const t = p.mesh.material.uniforms.map.value;
       if (p.mesh.userData.kind === 'spine') { t.dispose(); textures.delete(t); }
     }
     merged[k] = null;
+  }
+
+  // ---------------------------------------------------------------- the books looked at closely
+  // A bay's spines are drawn as fine as they are seen with the whole case in the picture. A folder brought near (framing) had them
+  // enlarged, twice over at the most, their titles soft. So those in the picture then have their spines drawn once more, as fine as
+  // they are seen, on pages of their own, and these stand for theirs on the bay's until one looks elsewhere
+  let close = null, closing = null;                      // ({ id, bay, parts, cells }; the one being drawn: { id, job })
+  function* closer(id) {
+    const z = zoneOf(id), k = z?.bay;
+    if (!z || !merged[k]) return null;
+    const [cx, cz, s] = framing(k), hx = Wv / 2 / s + 60, hz = Hv / 2 / s + 60;
+    const books = merged[k].books.filter((it) => { const [x0, x1, f0, f1] = spanOf(it); return x0 < cx + hx && x1 > cx - hx && f0 < cz + hz && f1 > cz - hz; }).sort((a, b) => b.m.H - a.m.H);
+    if (!books.length) return null;
+    // (no finer than a page 4096 square holds them all with a third of it to spare, the tallest upright on it)
+    const area = books.reduce((n, it) => { const [w, h] = spineSize(it, 4); return n + (w / 4 + 5) * (h / 4 + 5); }, 0);
+    const fine = Math.min(s * Math.min(2, devicePixelRatio || 1), 4000 / books[0].m.H, Math.sqrt(1.1e7 / area));
+    if (fine < S * 1.12) return null;
+    const pages = pager(4096, 4096), lists = new Map();
+    let done = false;
+    try {
+      const cells = pages.lay(books.map((it) => spineSize(it, fine)));
+      for (let i = 0; i < books.length; i++) {
+        const it = books[i], c = cells[i];
+        paint(c, spineCanvas(it.e, it.m, fine));
+        if (!lists.has(c.page.tex)) lists.set(c.page.tex, []);
+        lists.get(c.page.tex).push([it, inCell(bookGeos(it.m).spine, c).applyMatrix4(it.base)]);
+        yield;
+      }
+      for (const pg_ of pages.pages) letGo(pg_.tex);
+      done = true;
+      return { id, bay: k, parts: [...lists].map(([tex, list]) => mergedMesh('spine', tex, list)), cells: new Map(books.map((it, i) => [it, cells[i]])) };
+    } finally { if (!done) for (const pg_ of pages.pages) { pg_.tex.dispose(); textures.delete(pg_.tex); } }
+  }
+  // (its own spine, of a book pointed at or drawn out, pictured from the one page as from the other)
+  function recell(it, a, b) {
+    const m = it.parts?.spineM;
+    if (!m || m.uniforms.map.value !== a.page.tex) return;
+    const mesh = it.parts.g.children.find((o) => o.material === m), uv = mesh.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (b.x + (uv.getX(i) * a.page.W - a.x) / a.w * b.w) / b.page.W, (b.y + (uv.getY(i) * a.page.H - a.y) / a.h * b.h) / b.page.H);
+    uv.needsUpdate = true; m.uniforms.map.value = it.parts.spineT = b.page.tex;
+  }
+  function closeUp(c) {                                   // (c: those drawn finer, or null: the bay's own again)
+    const was = close;
+    close = c;
+    for (const o of [was, c]) if (o) {
+      const b = merged[o.bay];
+      for (const [it, cell_] of o.cells) {
+        const own = b.cells.get(it), now = c?.cells.get(it);
+        if (o === was) recell(it, cell_, now || own); else recell(it, own, cell_);
+        for (const p of b.parts) if (p.mesh.userData.kind === 'spine') fold(p, it, !!now || b.off.has(it));
+        if (now && o === c && b.off.has(it)) for (const p of c.parts) fold(p, it, true);
+      }
+    }
+    if (c) bays[c.bay].add(...c.parts.map((p) => p.mesh));
+    if (was) for (const p of was.parts) {
+      bays[was.bay].remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); materials.delete(p.mesh.material);
+      const t = p.mesh.material.uniforms.map.value; t.dispose(); textures.delete(t);
+    }
+    wake?.();
+  }
+  // (what is looked at now: its spines drawn a few at a time while the camera goes there; let go once it has gone from there)
+  function attend() {
+    const id = view === 'case' ? focus : null;
+    if (closing && closing.id !== id) { closing.job.return(); closing = null; }
+    if (!id) { if (close && vt >= 1) closeUp(null); return; }
+    if (closing || close?.id === id) return;
+    const mine = closing = { id, job: closer(id) };
+    const on = () => {
+      if (dead || closing !== mine) return;
+      const t0 = performance.now(); let r;
+      do r = mine.job.next(); while (!r.done && performance.now() - t0 < 4);
+      if (!r.done) { idle(on); return; }
+      closing = null;
+      if (r.value) { kit.prime?.(r.value.parts.map((p) => p.mesh)); closeUp(r.value); } else if (close && vt >= 1) closeUp(null);
+    };
+    idle(on);
   }
 
   // ---------------------------------------------------------------- the run of cases, where one looks
@@ -1542,6 +1622,7 @@ export function makeShelf(kit, es, win) {
     if (v !== 'case') focus = null;
     if (v === 'room') { chamber.furnish(); const made = cases.flatMap((_, j) => stock(j, 0)); if (made.length) kit.prime?.(made); }
     if (v === 'case') { const made = stock(goal, 0); if (made.length) kit.prime?.(made); }
+    if (instant) attend();
     placeBays();
     return true;
   }
@@ -2145,6 +2226,7 @@ export function makeShelf(kit, es, win) {
     if (zone && zone.bay !== goal) slideTo(zone.bay);
     if (view !== 'case') go('case');
     else if (from) { vfrom = from; vt = 0; }
+    attend();
     return true;
   }
 
@@ -2162,7 +2244,7 @@ export function makeShelf(kit, es, win) {
     let busy = false, deskMoved = false;
     if (vt < 1) {                                         // (turning to look elsewhere)
       vt = Math.min(1, vt + dt / 1.18);
-      if (vt >= 1) { vfrom = null; neighboursSoon(); } else busy = true;
+      if (vt >= 1) { vfrom = null; attend(); neighboursSoon(); } else busy = true;
       placeBays();
     }
     // (the chandelier hangs between the eye and the middle case: gone at once as one turns to the cases, back when one has

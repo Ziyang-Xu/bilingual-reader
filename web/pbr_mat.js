@@ -3,8 +3,8 @@
 // Matches desklamp.js's authentic burnished metal contrast (0% chalky diffuse on metals, deep dark reflection
 // troughs beside crisp window/lamp specular glints) while sharing book.js's exact LU study lighting uniforms!
 import * as THREE from './vendor/three.module.js';
-import { letGo } from './letgo.js?v=1798033121';
-import { ROOM_GLSL } from './room.js?v=1798033121';
+import { letGo } from './letgo.js?v=1798035074';
+import { ROOM_GLSL } from './room.js?v=1798035074';
 
 const PBR_VS = `
 varying vec3 vN, vP;
@@ -276,6 +276,31 @@ float lampShare(vec3 wp) {
   if (candlePos.w > 0.004) rest += deskCandleLight(wp, up) * 0.75;
   return lamp / max(lamp + dot(rest, lu), 1e-3);
 }`;
+
+// Cut crystal: dishes of thick glass, fluted, about upright axes (cup: each point's place from its dish's axis, m, and up from its foot,
+// 0..1). It shows what it mirrors, what it bends through it, most at its edge, where one looks along the glass; k: the lamp in it alight
+export const cutGlass = (LU, flutes = 18) => new THREE.ShaderMaterial({
+  uniforms: { opacity: { value: 1 }, k: { value: 0 }, ...LU },
+  vertexShader: `attribute vec3 cup; varying vec3 vN, vP, vT, vQ;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vQ = cup;
+      vN = mat3(modelMatrix) * normal; vT = mat3(modelMatrix) * vec3(-cup.y, 0.0, cup.x); gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform float opacity, k; varying vec3 vN, vP, vT, vQ;
+    ${window.Lamp.GLSL}
+    ${ROOM_GLSL}
+    void main() {
+      vec3 v = toEye(vP), n = normalize(gl_FrontFacing ? vN : -vN);
+      // (the flutes: each a shallow hollow, meeting its neighbours in an edge; none at the foot; one colour where they are finer than the picture)
+      float a = atan(vQ.y, vQ.x) * ${flutes.toFixed(1)} / 6.2831853, f = fract(a) * 2.0 - 1.0, fine = 1.0 - smoothstep(0.25, 0.7, fwidth(vQ.x) + fwidth(vQ.y) > 0.0 ? length(fwidth(vQ.xy)) / max(length(vQ.xy), 1e-4) * ${(flutes / 6.2831853).toFixed(3)} : 1.0);
+      n = normalize(n + normalize(vT) * f * 0.55 * fine * smoothstep(0.05, 0.3, vQ.z));
+      float g = 1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), F = 0.045 + 0.955 * pow(g, 5.0), edge = smoothstep(0.3, 1.0, g);
+      vec3 c = studyEnv(reflect(-v, n), 0.05) * F * 1.5 + studyEnv(refract(-v, n, 0.66), 0.1) * (0.10 + 0.5 * edge);
+      // (alight: the bulb over it shines down into the glass, which carries the light to its rim and its cut edges)
+      c += vec3(1.0, 0.70, 0.36) * k * (0.05 + 0.4 * edge + 0.18 * abs(f) * abs(f) * fine) * (0.35 + 0.65 * vQ.z);
+      gl_FragColor = vec4(studyTone(c), clamp(0.05 + F + 0.42 * edge, 0.0, 0.85)) * opacity;
+    }`,
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+});
 
 export function makePbrMat(LU, tex, opts = {}) {
   if (!cachedFS) cachedFS = buildPbrFS();

@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798033121';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798033121';
-import { forever } from './letgo.js?v=1798033121';
-import { roseFace } from './mounts.js?v=1798033121';
-import { furnish } from './furnish.js?v=1798033121';
-import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798033121';
-import { makeOutdoor, crown } from './outdoor.js?v=1798033121';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798033121';
-import { along, windowLight } from './daytime.js?v=1798033121';
-import { loadGLB } from './glb.js?v=1798033121';
-import { makeCrest } from './crest.js?v=1798033121';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798033121';
-import { makeFlame, flicker } from './flame.js?v=1798033121';
+import { ROOM_GLSL } from './room.js?v=1798035074';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798035074';
+import { forever } from './letgo.js?v=1798035074';
+import { roseFace } from './mounts.js?v=1798035074';
+import { furnish } from './furnish.js?v=1798035074';
+import { GRILLE, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798035074';
+import { makeOutdoor, crown } from './outdoor.js?v=1798035074';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798035074';
+import { along, windowLight } from './daytime.js?v=1798035074';
+import { loadGLB } from './glb.js?v=1798035074';
+import { makeCrest } from './crest.js?v=1798035074';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798035074';
+import { makeFlame, flicker } from './flame.js?v=1798035074';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798033121';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798035074';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -687,7 +687,7 @@ export function makeChamber(kit) {
       const g = new THREE.Group(); g.matrixAutoUpdate = false; grp.add(g); into = g;
       const jx = s < 0 ? x0 : x1, side = (d, w) => (s < 0 ? [jx + d, jx + d + w] : [jx - d - w, jx - d]), half = s < 0 ? [x0, mid] : [mid, x1];
       const pts = s < 0 ? archPts.slice(0, ARCH / 2 + 1) : archPts.slice(ARCH / 2), bars = Quads();
-      const bar = (xs, zs) => bars.box(xs, fy, zs, ['x0', 'x1', 'y0', 'y1', 'z0', 'z1'], (f, p) => p.map(([px, , pz]) => [px / 300, pz / 900]));
+      const bar = (xs, zs) => bars.box(xs, fy, zs, ['x0', 'x1', 'y0', 'y1', 'z0', 'z1'], (f, p) => p.map(([px, py, pz]) => [(px + py) / 300, pz / 900]));
       bar(side(0, 20), [z0, spring]); bar(half, [z0, z0 + 24]);
       add(bars.geo(), sashM, -12);
       // (what runs round the arch: a section standing toward the room from the plane y, o out from the opening's edge)

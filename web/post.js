@@ -438,7 +438,7 @@ export function makePost() {
           if (b[2] > 0 && b[0] < 1 && b[3] > 0 && b[1] < 1) out.push(b);
           p.set(e);
         }
-      } else p = new Float32Array(e);
+      } else p = Float64Array.from(e);                 // (as exact as its matrix: rounded to halves of that, whatever stood 2,000 px off had “moved” in every frame, and the whole room was never smoothed)
       next.set(o, p);
     });
     places = next;
@@ -557,6 +557,8 @@ export function makePost() {
     // which must be the page's to the pixel)
     settle() { fade = 0; wasLow = false; kept = false; alone = true; },
     converging: () => (still > 0 && still < rest) || (kept && stir < STILL - 1) || wasLow || fade > 0,
+    // (for tests: how long the view has been still, how long nothing large has moved in it, what did)
+    state: () => ({ still, stir, moved: stirred }),
     // whether the last frame's view was the one before it (what is drawn now, if no more has moved, is a still picture)
     rested: () => still > 0,
     // draws `scene` as seen by `cam` to the window. o: k, how far the effects are in (0..1); dofK the

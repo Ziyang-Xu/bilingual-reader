@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798033121';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798033121';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798033121';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798033121';
-import { viewReady } from './outdoor.js?v=1798033121';
-import { mountsReady } from './mounts.js?v=1798033121';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798033121';
-import { ROOM, MAP_ON } from './chamber.js?v=1798033121';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798033121';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798033121';
-import { outOf } from './cull.js?v=1798033121';
-import { letGo } from './letgo.js?v=1798033121';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798033121';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798033121';
+import { deskLamp } from './desklamp.js?v=1798035074';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798035074';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798035074';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798035074';
+import { viewReady } from './outdoor.js?v=1798035074';
+import { mountsReady } from './mounts.js?v=1798035074';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798035074';
+import { ROOM, MAP_ON } from './chamber.js?v=1798035074';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798035074';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798035074';
+import { outOf } from './cull.js?v=1798035074';
+import { letGo } from './letgo.js?v=1798035074';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798035074';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798035074';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798033121';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798033121';
-import { deskWatch } from './deskwatch.js?v=1798033121';
-import { makePost } from './post.js?v=1798033121';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798033121';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798035074';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798035074';
+import { deskWatch } from './deskwatch.js?v=1798035074';
+import { makePost } from './post.js?v=1798035074';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798035074';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1204,10 +1204,12 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
     float luma = dot(base, vec3(0.3, 0.6, 0.1));
     if (bump > 0.0) nn = raised(wp, nn, luma * bump);
     float gold = gild * smoothstep(0.3, 0.55, luma) * smoothstep(0.08, 0.22, base.r - base.b), m = max(metal, gold), away = 1.0 - camK;
-    vec3 add = polish(wp, nn, mix(f0, min(base * 1.35, vec3(1.0)), m), mix(rr, 0.3, gold)) * gloss * shade_ * shade_ * away;
+    // (a metal's own colour in what it mirrors, held to 1 by its brightest channel: channel by channel gold went to a greenish white)
+    vec3 own = base * 1.35; own /= max(1.0, max(own.r, max(own.g, own.b)));
+    vec3 add = polish(wp, nn, mix(f0, own, m), mix(rr, 0.3, gold)) * gloss * shade_ * shade_ * away;
     c.rgb *= 1.0 - 0.4 * m * away;
     // (glass: what it mirrors added to what shows through it)
-    c.rgb += min(add * expo, vec3(1.0)) * (glassy > 0.5 ? vec3(1.0) : max(vec3(c.a) - mix(c.rgb, vec3(max(c.r, max(c.g, c.b))), 0.5 * m), vec3(0.0)));
+    c.rgb += min(add * expo, vec3(1.0)) * (glassy > 0.5 ? vec3(1.0) : max(vec3(c.a) - mix(c.rgb, vec3(max(c.r, max(c.g, c.b))), 0.9 * m), vec3(0.0)));
   }
   return c;
 }
@@ -6325,7 +6327,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798033121')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798035074')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

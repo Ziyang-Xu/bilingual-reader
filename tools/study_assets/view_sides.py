@@ -142,7 +142,8 @@ def planted(out, cover, stand, at, top, scale, flip, light, side=60):
 TOPS = {-1: ((-LAP, 560), (300, 572), (900, 572), (1080, 552), (1520, 556), (1900, 572), (2230, 520), (2420, 385), (2700, 372), (3300, 352), (4400, 338)),
         1: ((-LAP, 712), (900, 722), (1330, 716), (1620, 650), (1980, 560), (2160, 470), (2600, 425), (3300, 402), (4400, 392))}
 # what is laid over again past what it holds (px outward), and the bare trees that stand among its houses (from, to, rows)
-AGAIN = {-1: ((900, 2560), (900, 2560)), 1: ((130, 960), (1200, 2090), (130, 960))}
+# (each comes in over the 130 px before its start: no tower may stand there, half there and half not)
+AGAIN = {-1: ((900, 2560), (900, 2560)), 1: ((130, 960), (1360, 2090), (130, 960))}
 BARE = {-1: ((280, 480, 470, 680), (90, 280, 505, 640), (960, 1560, 520, 680)), 1: ((1660, 2130, 560, 700),)}
 # its spires and its television tower (px from LAP inside the edge); how far down its hills come
 SPIRES = {-1: (), 1: ((548, 592), (745, 785), (1530, 1558), (1742, 1776), (1990, 2045))}

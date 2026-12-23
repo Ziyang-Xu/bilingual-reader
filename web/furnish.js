@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798033121';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1798033121';
+import { loadGLB } from './glb.js?v=1798035074';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798035074';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -46,7 +46,7 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     return parts.map(({ name: n, geo }, i) => {
       const o = new THREE.Mesh(geo, mats[Math.min(i, mats.length - 1)]);
       o.name = n; o.matrixAutoUpdate = false; o.matrix.copy(M); o.matrixWorldNeedsUpdate = true;
-      if (o.material.uniforms?.isGlass?.value) o.renderOrder = 5; else o.renderOrder = -12;
+      if (o.material.transparent) o.renderOrder = 5; else o.renderOrder = -12;
       grp.add(o); if (z < ROOM.floor + 750 && z >= ROOM.floor) { standing.push(o); o.visible = lightK > .01; }
       return o;
     });
@@ -70,7 +70,20 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
   function hang(k) {
     lightK = k;
     for (const m of lit) { m.material.uniforms.k.value = burnK * k; m.visible = burnK * k > .01; }
+    if (light) light[1].material.uniforms.k.value = burnK;
     for (const o of [...(light || []), ...standing]) { o.visible = k > .01; const m = o.material, u = m.uniforms.opacity; m.userData.full ??= u.value; u.value = m.userData.full * k; }
+  }
+  // the crystal dish under each candle, about its bulb's axis: every point's place from that (cutGlass). Drawn as plain thin glass they
+  // could not be seen but for a hair of a line here and there, where one looked along their rims
+  function dishes(o) {
+    const P = o.geometry.attributes.position, at = new Float32Array(P.count * 3), foot = BULBS.map(() => [9, -9]), of = [];
+    for (let i = 0; i < P.count; i++) {
+      let best = 0, d = 9;
+      BULBS.forEach(([x, y, z], j) => { const q = Math.hypot(P.getX(i) - x, P.getZ(i) - z) + (Math.abs(P.getY(i) - y) > .15 ? 1 : 0); if (q < d) { d = q; best = j; } });
+      of.push(best); const f = foot[best]; f[0] = Math.min(f[0], P.getY(i)); f[1] = Math.max(f[1], P.getY(i));
+    }
+    for (let i = 0; i < P.count; i++) { const [x, , z] = BULBS[of[i]], [a, b] = foot[of[i]]; at.set([P.getX(i) - x, P.getZ(i) - z, (P.getY(i) - a) / Math.max(b - a, 1e-4)], i * 3); }
+    o.geometry.setAttribute('cup', new THREE.BufferAttribute(at, 3));
   }
   // (the bulbs alight, k: from dusk; their light on the room is the bake's, with the wall candles')
   function burn(k) { if (Math.abs(k - burnK) > .004) { burnK = k; hang(lightK); } }
@@ -113,7 +126,7 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
         await piece('marble_bust_01', [L + 232, -1920, F + 690], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
         shade(L + 6, -2500, L + 520, -1340);
       })(),
-      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66] }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, glass()], HANG.k); bulbs(); })(),
+      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66], metal: 1.3 }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, own(cutGlass(LU))], HANG.k); dishes(light[1]); bulbs(); })(),
     ];
     const all = await Promise.allSettled(set); hang(lightK);
     for (const r of all) if (r.status === 'rejected') console.warn('furnish', r.reason);
