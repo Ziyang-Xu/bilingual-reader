@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1798062667';
+import { IRR_GLSL } from './irradiance.js?v=1798064179';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}
@@ -59,7 +59,7 @@ float niche(vec3 mm) { return 1.0 - 0.8 * smoothstep(winY + 2.0, winY + 60.0, mm
 // the light on one of the room's great flats, traced for itself (irradiance.js: pane, candles, lamps, fill), a negative x
 // where the point is on none of them. Only in the shaders of the room's own surfaces (FLATS)
 #ifdef FLATS
-uniform sampler2D irrFlat; uniform vec4 irrFl[7]; uniform float irrFlOn;
+uniform sampler2D irrFlat; uniform vec4 irrFl[8]; uniform float irrFlOn;
 vec4 flatAt(vec4 r, vec2 mm) { return texture(irrFlat, r.xy + mm * r.zw); }
 // (the cornice's cove, which the probes behind the plaster left in blotches: between the wall at its foot and the ceiling before
 // it, as it is turned; what the air has, from a little out in the room)
@@ -94,6 +94,14 @@ vec4 flatLight(vec3 mm, vec3 n) {
   return vec4(-1.0);
 }
 #endif
+// (the back boards of the bookcases, as they are lit over the books' heads: the probes there are farther apart than that gap is high, and left them black)
+#ifdef CASEBACK
+#define DIM(e) (0.68 * e)
+uniform sampler2D irrFlat; uniform vec4 irrFl[8]; uniform float irrFlOn;
+vec4 backLight(vec3 mm) { return irrFlOn > 0.5 && irrFl[7].z > 0.0 ? texture(irrFlat, irrFl[7].xy + mm.yz * irrFl[7].zw) : vec4(-1.0); }
+#else
+#define DIM(e) e
+#endif
 // (the window board has fifty times what the desk has: the eye, or a film, bends that over, and does not burn it white)
 vec3 shoulder(vec3 c) { return c / (1.0 + 0.32 * max(c.r, max(c.g, c.b))); }
 vec3 irrRel(vec3 wp, vec3 n) {
@@ -104,6 +112,15 @@ vec3 irrRel(vec3 wp, vec3 n) {
   if (cove) uvw = irrAt(air, nn);
 #else
   vec3 air = mm;
+#endif
+#ifdef CASEBACK
+  vec4 bl = backLight(mm);
+  if (bl.x >= 0.0) {
+    vec3 sky = irrSky(mm - vec3(90.0, 0.0, 0.0), nn);
+    vec3 c = vec3(1.1, 1.05, 0.98) * (irrMix.x * pow(max(bl.w, 0.002), 0.72 * irrMix.y));   // (drawn together a little more than the room: the eye looking into the dark sees the board there)
+    c += shoulder(envSky / max(studyTint, vec3(0.1)) * irrMix.z * bl.x * mix(vec3(1.0), sky / max(dot(sky, vec3(0.2126, 0.7152, 0.0722)), 1e-5), 0.8));
+    return c * (1.0 + irrEye);
+  }
 #endif
   float f = irrEval(texture(irrT5, uvw), nn);
 #ifdef FLATS
@@ -139,11 +156,14 @@ vec3 irrNight(vec3 wp, vec3 n) {
   if (irrFlOn > 0.5 && inCove(irrMm(wp), nn)) uvw = irrAt(offCove(irrMm(wp)), nn);
   on = flatLight(irrMm(wp), nn).yz;
 #endif
+#ifdef CASEBACK
+  on = backLight(irrMm(wp)).yz;
+#endif
   if (studyNight.x > 0.004) {                              // (by the flame itself the eye is not burnt: drawn together there)
-    float q = pow(on.x >= 0.0 ? on.x : irrEval(texture(irrT3, uvw), nn), 0.75);
+    float q = pow(on.x >= 0.0 ? on.x : irrEval(texture(irrT3, uvw), nn), DIM(0.75));
     c += mix(vec3(1.3, 0.98, 0.68), vec3(1.2, 0.95, 0.72), q / (1.0 + q)) * (studyNight.x * 1.05 * q / (1.0 + 0.55 * q));
   }
-  if (studyNight.y > 0.004) c += vec3(1.0, 0.84, 0.62) * (studyNight.y * 1.9 * pow(on.y >= 0.0 ? on.y : irrEval(texture(irrT4, uvw), nn), 0.8));
+  if (studyNight.y > 0.004) c += vec3(1.0, 0.84, 0.62) * (studyNight.y * 1.9 * pow(on.y >= 0.0 ? on.y : irrEval(texture(irrT4, uvw), nn), DIM(0.8)));
   return c * (on.x >= 0.0 ? 1.0 : niche(irrMm(wp)));
 }
 // The sky through the window, as a surface takes light from a bright pane: strongest on what faces it

@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798062667';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798062667';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798062667';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798062667';
-import { viewReady } from './outdoor.js?v=1798062667';
-import { mountsReady } from './mounts.js?v=1798062667';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798062667';
-import { ROOM, MAP_ON } from './chamber.js?v=1798062667';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798062667';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798062667';
-import { outOf } from './cull.js?v=1798062667';
-import { letGo } from './letgo.js?v=1798062667';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798062667';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798062667';
+import { deskLamp } from './desklamp.js?v=1798064179';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798064179';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798064179';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798064179';
+import { viewReady } from './outdoor.js?v=1798064179';
+import { mountsReady } from './mounts.js?v=1798064179';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798064179';
+import { ROOM, MAP_ON } from './chamber.js?v=1798064179';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798064179';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798064179';
+import { outOf } from './cull.js?v=1798064179';
+import { letGo } from './letgo.js?v=1798064179';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798064179';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798064179';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798062667';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798062667';
-import { deskWatch } from './deskwatch.js?v=1798062667';
-import { makePost } from './post.js?v=1798062667';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798062667';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798064179';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798064179';
+import { deskWatch } from './deskwatch.js?v=1798064179';
+import { makePost } from './post.js?v=1798064179';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798064179';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1176,7 +1176,11 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
   } else c.rgb *= mix(vec3(s), rel * (0.45 + 0.55 * s), bkK) * tint * studyTint * (1.0 - 0.22 * hide);
   // (its case's own shade is in the traced light)
   float upK = smoothstep(0.5, 0.9, n.z) * (1.0 - camK), shade_ = shelfShade(wp, upK);
+#ifdef CASEBACK
+  shade_ = mix(shade_, 1.0, bkK);
+#else
   shade_ = mix(shade_, 1.0, bkK * 0.65 * (1.0 - upK));
+#endif
   // (what is already pale, paper above all, takes little of a sunbeam or of the eye's taking to the
   // dimness: with all of both the open page on the desk burnt to white and its print with it)
   // (the book's own faces are paper all over, ink and foxing too: lit as one, as the reader's pages
@@ -1272,7 +1276,7 @@ function litMat(tex, o = {}) {
       gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 }, sunK: { value: o.sunK ?? 1 },
       lqSelf: { value: o.relative ? 1 : 0 }, trans: { value: o.trans || 0 }, amb: { value: o.amb || 0 }, bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) },
       relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...LU },
-    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}) },
+    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}), ...(o.caseBack ? { CASEBACK: 1 } : {}) },
     vertexShader: LIT_VS, fragmentShader: litFS(),
     transparent: !opaque, depthWrite: true, depthTest: true, side: o.side ?? THREE.FrontSide,
     ...(opaque ? { blending: THREE.NoBlending } : {
@@ -6543,7 +6547,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798062667')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798064179')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

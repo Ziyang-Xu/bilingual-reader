@@ -577,6 +577,7 @@ static std::vector<Flat> flatsOf(const Scene& S, int& AW, int& AH) {
     {"floor", {x0, y0, z0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, x1 - x0, y1 - y0, 7, 7},
     {"ceil", {x0, y0, z1}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1}, x1 - x0, y1 - y0, 8, 1.2f},
     {"sill", {S.win.x0 - 60, y1 - 60, S.win.z0 - 12}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, S.win.x1 - S.win.x0 + 120, S.win.y - y1 + 70, 3.5f, 20},
+    {"caseBack", {x1, y0, 0}, {0, 1, 0}, {0, 0, 1}, {-1, 0, 0}, y1 - y0, 1620, 9, 12},   // (the bookcases' back boards: the light that comes in over the books)
   };
   AW = 1100; int x = 1, y = 1, row = 0;
   std::vector<int> ord(F.size()); for (size_t i = 0; i < F.size(); i++) { ord[i] = (int)i; F[i].W = (int)std::ceil(F[i].w / F[i].mm); F[i].H = (int)std::ceil(F[i].h / F[i].mm); AW = std::max(AW, F[i].W + 2); }

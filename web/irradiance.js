@@ -39,13 +39,13 @@ export const irrUniforms = {
   // (the flats: what falls on the walls, wainscot, floor, ceiling and window board, a texel each few mm (bake.cpp, traceFlats);
   // irrFl: where each is in the picture, u v = xy + mm along it * zw)
   irrFlat: { value: (() => { const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); t.needsUpdate = true; return t; })() },
-  irrFl: { value: new Float32Array(28) },
+  irrFl: { value: new Float32Array(32) },
   irrFlOn: { value: 0 },
   irrMix: { value: new THREE.Vector4(.92, .53, 17, 1) },
   irrUp: { value: 0 },                                  // (how far up from the page to the study: the lamp's pool, room.js)
   irrEye: { value: 0 },                                 // (room.js: how far the eye has taken to the dimness of the cases)
 };
-const FLATS = ['front', 'left', 'frontDado', 'leftDado', 'floor', 'ceil', 'sill'];
+const FLATS = ['front', 'left', 'frontDado', 'leftDado', 'floor', 'ceil', 'sill', 'caseBack'];
 export const irrInfo = { key: null, size: null, cell: null, lights: null };
 
 export const IRR_GLSL = `
@@ -117,7 +117,7 @@ export function loadIrradiance(key, base = 'assets/bake/') {
           const t = new THREE.DataTexture(new Uint16Array(fb), j.flat.w, j.flat.h, THREE.RGBAFormat, THREE.HalfFloatType);
           t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
           irrUniforms.irrFlat.value.dispose(); irrUniforms.irrFlat.value = t;
-          FLATS.forEach((k, i) => irrUniforms.irrFl.value.set(j.flat.at[k], i * 4));
+          FLATS.forEach((k, i) => irrUniforms.irrFl.value.set(j.flat.at[k] || [0, 0, 0, 0], i * 4));
           irrUniforms.irrFlOn.value = 1;
         }
       }

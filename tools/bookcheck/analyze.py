@@ -509,10 +509,15 @@ for e in evs:
     trip.paste(Image.fromarray(Bm[y0:y1, x0:x1].astype(np.uint8)), (x1 - x0, 0))
     trip.paste(Image.fromarray(np.clip(D * 6, 0, 255).astype(np.uint8)).convert('RGB'), (2 * (x1 - x0), 0))
     trip.thumbnail((3600, 1400)); trip.save(f'{OUT}/handoff_{len(hand)}.jpg', quality=88)
+    # (on a busy machine the recorder drops the scene's last frames: what is left to compare is of the camera a hair short of its place, which the page
+    # is then said to have jumped to. The probe tells: a gap in the recording, the camera not there yet at the last frame recorded, and there in two or more drawn after it)
+    here = lambda r: abs(r.get('zoom', 1) - last[-1].get('zoom', 1)) < 2e-4 and max(abs(a - b) for a, b in zip(r['box'], last[-1]['box'])) < .5
+    shown = [r for r in last if r['t'] <= ts[i0] - .03]
+    lost = bool(shown) and not here(shown[-1]) and ts[i1] - ts[i0] > .08 and sum(here(r) for r in last if r['t'] > ts[i0] - .03) >= 2
     # (ONLY=jumps, run.sh's slowed second run: the book opened cold, without the pinch tab's run before it that had its pictures made: the scene's last picture
     # is of the low-resolution stand-ins, the page's the finished ones. The opening is checked in the first run, which is warm: noted here, not failed)
-    (info if JUMPS_ONLY else fail if smean > 1.7 or s99 > 14 else warn if smean > 1.2 or mean > 5 else info)(
-        f'交接（三维画面 → 页面）{when(e["t"])}：平均差 {mean:.2f}，99.5% 分位 {p99:.0f}；柔化后 {smean:.2f} / {s99:.0f}（帧 {i0} → {i1}，handoff_{len(hand)}.jpg）' + ('——只跑跳页的冷启动，不判定' if JUMPS_ONLY and (smean > 1.2 or s99 > 14) else ''))
+    (info if JUMPS_ONLY else warn if lost and (smean > 1.7 or s99 > 14) else fail if smean > 1.7 or s99 > 14 else warn if smean > 1.2 or mean > 5 else info)(
+        f'交接（三维画面 → 页面）{when(e["t"])}：平均差 {mean:.2f}，99.5% 分位 {p99:.0f}；柔化后 {smean:.2f} / {s99:.0f}（帧 {i0} → {i1}，handoff_{len(hand)}.jpg）' + ('——镜头的最后几帧没有录到，没法比' if lost else '') + ('——只跑跳页的冷启动，不判定' if JUMPS_ONLY and (smean > 1.2 or s99 > 14) else ''))
 
 # and the other way: the page's last picture against the scene's first laid over it (a book put
 # away from reading, or the bookcase gone to), before the camera moves

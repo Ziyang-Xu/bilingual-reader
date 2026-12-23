@@ -35,6 +35,9 @@ async function pageExport() {
   const { irrKey } = await import(new URL('./irradiance.js', location.href).href);
   // (books at rest have no meshes of their own: made, for their colours. Nothing is waited for after this: at the next picture they are let go)
   sh.full();
+  // (every case, also one out of the picture and so not drawn: the third stood empty in the bake, a case of air with the lamps shining through)
+  const bays = sh.grp.children[0].children.slice(0, sh.bays), rise = bays.map((g) => { g.updateWorldMatrix(true, false); return g.matrixWorld.elements.slice(12, 15); });
+  for (const g of bays) g.visible = true;
   if (!sh.chamber.behind.visible) throw new Error('the back wall is away: someone is still coming in at the door');
   const toMM = (x, y, z) => [(x - o0.x) / S, (y - o0.y) / S, (z - o0.z) / S];
   const lin = (v) => Math.pow(v, 2.2);
@@ -73,7 +76,7 @@ async function pageExport() {
   const itemGroups = new Set(sh.items.map((it) => it.g));
   const tris = [], table = [];                 // table: [first, count, r, g, b, tag]
   const stats = {};
-  const skipped = {};
+  const skipped = {}, hidden = [];
   const skip = (why) => { skipped[why] = (skipped[why] || 0) + 1; };
   const v = new THREE.Vector3();
   const pushMesh = (m, tag) => {
@@ -102,7 +105,7 @@ async function pageExport() {
     if (c) { table.push([first, c, al[0], al[1], al[2], tag]); stats[tag] = (stats[tag] || 0) + c; }
   };
   const walk = (o, tag, ok) => {
-    if (o.visible === false) return skip('hidden');
+    if (o.visible === false) { hidden.push([tag, o.name || o.type, bbox(o)?.map(Math.round).join(' ')]); return skip('hidden'); }
     if (itemGroups.has(o) || o.userData.books) return;   // (the books are blocks below; userData.books: shelf.js's merged meshes of them)
     if (ok && !ok(o)) return;
     if (o.isMesh) pushMesh(o, tag); else for (const c of o.children) walk(c, tag, ok);
@@ -156,7 +159,8 @@ async function pageExport() {
         const sz = bb.getSize(new THREE.Vector3()).multiplyScalar(S), wgt = Math.max(sz.y * sz.z, 1);
         sr += al[0] * wgt; sg += al[1] * wgt; sb += al[2] * wgt; sa += wgt;
       });
-      const bx = it.box ? new THREE.Box3(new THREE.Vector3(...it.box.min), new THREE.Vector3(...it.box.max)) : b;
+      // (it.box is as if it stood in the first case, whichever it stands in: all the books were once baked into that one)
+      const bx = it.box ? new THREE.Box3(new THREE.Vector3(...it.box.min), new THREE.Vector3(...it.box.max)).translate(new THREE.Vector3(...rise[it.bay || 0].map((q, k) => q - rise[0][k]))) : b;
       if (bx.isEmpty()) return null;
       const mn = toMM(bx.min.x, bx.min.y, bx.min.z), mx = toMM(bx.max.x, bx.max.y, bx.max.z);
       return { mn, mx, al: sa ? [sr / sa, sg / sa, sb / sa] : null };
@@ -233,7 +237,7 @@ async function pageExport() {
   const u8 = new Uint8Array(f32.buffer);
   for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return {
-    key, bounds: [...b0, ...b1], win, flames, flameR: 10, lamps, table, stats, skipped, nTri: tris.length / 9, blocks: blocks.length,
+    key, hidden, bounds: [...b0, ...b1], win, flames, flameR: 10, lamps, table, stats, skipped, nTri: tris.length / 9, blocks: blocks.length,
     cases: sh.bays, bin: btoa(bin),
   };
 }
@@ -284,4 +288,5 @@ for (const [first, count, a, b, c, tag] of r.table) L.push(`m ${first} ${count} 
 fs.writeFileSync(path.join(OUT, 'scene.txt'), L.join('\n') + '\n');
 console.log(`export: ${r.nTri} triangles (${JSON.stringify(r.stats)}), ${r.blocks} book blocks from the shelves, ${r.lamps.length} lamps, ${r.flames.length} flames, key ${r.key}`);
 console.log(`bounds ${f(r.bounds)} window ${JSON.stringify(r.win)} skipped ${JSON.stringify(r.skipped)}`);
+for (const h of r.hidden) console.log('not drawn, left out:', h.join(' '));
 process.exit(0);
