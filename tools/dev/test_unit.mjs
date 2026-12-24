@@ -821,4 +821,102 @@ await test('word cards: a sentence taken apart into words, a word freed of its a
   assert.equal(C.excerpt(long, 'ging'), long);
 });
 
+await test('card box: where a card goes once it is asked, how many stand where, what the paper in its lid says; lines broken; the outline of a shadow', async () => {
+  const B = await import(path.join(ROOT, 'web/cardbox.js')), { hull } = await import(path.join(ROOT, 'web/solidshadow.js'));
+  assert.deepEqual([[1, true], [5, true], [6, true], [4, false]].map(([b, ok]) => B.nextBox(b, ok)), [2, 6, 6, 1]);
+  const cards = [[1, '2026-12-20'], [1, '2026-12-30'], [3, '2026-12-27'], [6, '9999-12-31'], [9, '9999-12-31']].map(([box, due], i) => ({ id: i, box, due }));
+  assert.deepEqual(B.stand(cards).map((l) => l.length), [2, 0, 1, 0, 0, 2]);
+  assert.equal(B.nextDay(cards, '2026-12-24'), '2026-12-27'); assert.equal(B.nextDay(cards.slice(3), '2026-12-24'), null);
+  assert.equal(B.wentText({ asked: 0, known: 0, left: 0, next: null, all: 0 })[0], '匣里还没有卡片');
+  assert.deepEqual(B.wentText({ asked: 0, known: 0, left: 3, next: null, all: 9 }), ['今天该问 3 张', '']);
+  assert.deepEqual(B.wentText({ asked: 3, known: 2, left: 0, next: '2026-12-27', all: 9 }), ['今天问了 3 张，记得 2 张', '下一次 12 月 27 日']);
+  assert.deepEqual(B.wentText({ asked: 1, known: 1, left: 0, next: null, all: 1 })[1], '都记熟了');
+  const by = (t) => t.length;
+  assert.deepEqual(B.breakLines('Ein einfacher junger Mensch reiste im Hochsommer von Hamburg', 20, by, 3), ['Ein einfacher junger', 'Mensch reiste im', 'Hochsommer von …']);
+  assert.deepEqual(B.breakLines('一个单纯的青年人，在盛夏时节出发。', 8, by, 9), ['一个单纯的青年人，', '在盛夏时节出发。']);   // (no line begun with a comma)
+  assert.deepEqual(B.breakLines('', 8, by, 3), ['']);
+  assert.deepEqual(hull([[0, 0], [2, 0], [2, 2], [0, 2], [1, 1], [1, 0]]), [[0, 0], [2, 0], [2, 2], [0, 2]]);
+});
+
+await test('reading diary: weeks over a month and a year, lines of a day, the month, days running, what its tip says', async () => {
+  const D = await import(path.join(ROOT, 'web/diary.js')), t = (name, f) => { try { f(); } catch (x) { x.message = `${name}: ${x.message}`; throw x; } };
+  const e = (s, p, from) => ({ s, p, from, to: from });
+  const say = (id, x) => ({ name: id, range: D.pageRange(x.p.length ? Math.min(...x.p) : null, x.p.length ? Math.max(...x.p) : null), page: x.p.at(-1) });
+  t('weeks across a month and a year', () => {
+    assert.equal(D.weekStart('2026-12-24'), '2026-12-21');
+    assert.equal(D.weekStart('2026-12-21'), '2026-12-21');
+    assert.equal(D.weekStart('2027-01-03'), '2026-12-28');
+    assert.equal(D.weekStart('2026-11-01'), '2026-10-26');
+    assert.equal(D.addDays('2026-12-31', 1), '2027-01-01');
+    assert.equal(D.addDays('2028-02-28', 1), '2028-02-29');
+    assert.equal(D.addDays('2026-03-29', 1), '2026-03-30');      // (summer time: no day lost)
+    assert.equal(D.weekNo('2026-12-28'), 53);
+    assert.equal(D.weekNo('2027-01-04'), 1);
+    const rows = D.weekRows({}, '2026-12-28', say);
+    assert.deepEqual(rows.map((r) => `${r.month}/${r.day}`), ['12/28', '12/29', '12/30', '12/31', '1/1', '1/2', '1/3']);
+    assert.ok(rows.every((r) => !r.lines.length));
+  });
+  t('today: before four it is still yesterday', () => {
+    assert.equal(D.today(new Date(2026, 11, 24, 3, 59)), '2026-12-23');
+    assert.equal(D.today(new Date(2026, 11, 24, 4, 1)), '2026-12-24');
+  });
+  t('lengths and pages', () => {
+    assert.equal(D.duration(2520), '42 分');
+    assert.equal(D.duration(3 * 3600 + 12 * 60), '3 小时 12 分');
+    assert.equal(D.duration(12 * 3600 + 10), '12 小时');
+    assert.equal(D.duration(3599), '1 小时');
+    assert.equal(D.pageRange(31, 38), '第 31—38 页');
+    assert.equal(D.pageRange(31, 31), '第 31 页');
+    assert.equal(D.pageRange(null, null), '');
+  });
+  t('a day: its books in order, more than three', () => {
+    const books = { c: e(600, [1], '21:00'), a: e(120, [5, 6], '08:00'), b: e(300, [2], '12:00'), d: e(90, [], '22:00'), x: e(10, [9], '07:00') };
+    const lines = D.dayLines(books, say);
+    assert.deepEqual(lines.map((l) => l.id || l.more), ['a', 'b', '另有两本']);
+    assert.equal(lines[0].range, '第 5—6 页');
+    assert.equal(lines[0].time, '2 分');
+    delete books.d;
+    assert.deepEqual(D.dayLines(books, say).map((l) => l.id), ['a', 'b', 'c']);
+    assert.deepEqual(D.dayLines(undefined, say), []);
+  });
+  const days = { '2026-11-29': { a: e(3600, [1], '10:00') }, '2026-11-30': { a: e(1800, [2], '10:00') }, '2026-12-01': { a: e(900, [3], '10:00') },
+    '2026-12-21': { a: e(1200, [4], '10:00') }, '2026-12-22': { a: e(2400, [5], '10:00') }, '2026-12-23': { a: e(600, [6], '10:00'), b: e(600, [1], '11:00') }, '2026-12-10': { a: e(5, [1], '09:00') } };
+  t('the month: lines against the longest day', () => {
+    const m = D.monthDays(days, '2026-12');
+    assert.equal(m.lead, 1);                                  // (December 2026 begins on a Tuesday)
+    assert.equal(m.days.length, 31);
+    assert.equal(m.days[21].frac, 1);
+    assert.equal(m.days[20].frac, .5);
+    assert.equal(m.days[9].frac, 0);                          // (five seconds: not read)
+    assert.equal(D.monthDays({}, '2026-02').days.length, 28);
+    assert.ok(D.monthDays({}, '2026-02').days.every((x) => x.frac === 0));
+  });
+  t('days running, today not yet read', () => {
+    assert.equal(D.streak(days, '2026-12-23'), 3);
+    assert.equal(D.streak(days, '2026-12-24'), 3);
+    assert.equal(D.streak(days, '2026-12-25'), 0);
+    assert.equal(D.streak(days, '2026-12-01'), 3);            // (across the months)
+    assert.equal(D.streak({}, '2026-12-24'), 0);
+  });
+  t('the three lines', () => {
+    assert.deepEqual(D.summary(days, '2026-12-21', '2026-12-24'), ['本周 3 天，共 1 小时 20 分', '本月 4 天，共 1 小时 35 分', '连着读了 3 天']);
+    assert.deepEqual(D.summary(days, '2026-12-14', '2026-12-24'), ['这一周 0 天', '本月 4 天，共 1 小时 35 分', '周日没有读']);
+    assert.deepEqual(D.summary(days, '2026-11-23', '2026-12-24'), ['这一周 1 天，共 1 小时', '11 月 2 天，共 1 小时 30 分', '到周日连着读了 1 天']);
+    assert.deepEqual(D.summary({}, '2026-12-28', '2027-01-01'), ['本周 0 天', '本月 0 天', '还没有连着读']);
+    assert.equal(D.monthOf('2026-12-28', '2027-01-01'), '2027-01');
+  });
+  t('the tip', () => {
+    assert.equal(D.tipText(days, '2026-12-22'), '阅读日记 · 今天读了 40 分钟');
+    assert.equal(D.tipText(days, '2026-12-24'), '阅读日记 · 今天还没读');
+  });
+  t('turning: not to the future, not before the first entry', () => {
+    assert.equal(D.canTurn(days, '2026-12-21', '2026-12-24', 1), false);
+    assert.equal(D.canTurn(days, '2026-12-14', '2026-12-24', 1), true);
+    assert.equal(D.canTurn(days, '2026-11-30', '2026-12-24', -1), true);
+    assert.equal(D.canTurn(days, '2026-11-23', '2026-12-24', -1), false);
+    assert.equal(D.canTurn({}, '2026-12-21', '2026-12-24', -1), false);
+    assert.equal(D.roman(2026), 'MMXXVI');
+  });
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

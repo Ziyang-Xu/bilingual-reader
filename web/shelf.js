@@ -14,23 +14,26 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798096228';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798096228';
-import { settle } from './shelfstand.js?v=1798096228';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798098930';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798098930';
+import { settle } from './shelfstand.js?v=1798098930';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798096228';
-import { deskProps } from './props.js?v=1798096228';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798096228';
-import { makeChamber, ROOM } from './chamber.js?v=1798096228';
-import { flicker } from './flame.js?v=1798096228';
-import { makeCrystals } from './crystal.js?v=1798096228';
-import { pbrCanvas } from './pbr.js?v=1798096228';
-import { letGo, forever } from './letgo.js?v=1798096228';
-import { make3DNoteStack } from './notepaper.js?v=1798096228';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798096228';
-import { noteCovers } from './binding.js?v=1798096228';
-import { makeParrot } from './parrot.js?v=1798096228';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798096228';
+import { LEATHER } from './room.js?v=1798098930';
+import { deskProps } from './props.js?v=1798098930';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798098930';
+import { makeChamber, ROOM } from './chamber.js?v=1798098930';
+import { flicker } from './flame.js?v=1798098930';
+import { makeCrystals } from './crystal.js?v=1798098930';
+import { pbrCanvas } from './pbr.js?v=1798098930';
+import { letGo, forever } from './letgo.js?v=1798098930';
+import { make3DNoteStack } from './notepaper.js?v=1798098930';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798098930';
+import { noteCovers } from './binding.js?v=1798098930';
+import { makeParrot } from './parrot.js?v=1798098930';
+import { makeCardBox } from './cardbox.js?v=1798098930';
+import { makeDiary } from './diary.js?v=1798098930';
+import { listen as holdListen } from './held.js?v=1798098930';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798098930';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -587,6 +590,7 @@ export const roman = (n) => [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10,
   .reduce((o, [v, r]) => { while (n >= v) { o += r; n -= v; } return o; }, '');
 
 // ------------------------------------------------------------------ the shelf
+let holdsMade = false;                                    // (what is taken up on the desk made: the study has been gone into)
 export function makeShelf(kit, es, win) {
   const { litMat, texOf, canvas, grain, gold, leatherOf, ribbonHue, hash, rng, spineArt, cover, backCover, pageH,
     edgeTex, solidTex, leafEdgeTex, markPath, markTex, markSilk, MARK_EDGE, BANDS, BANDW, S, tableZ, desk, LU, wake } = kit;
@@ -2003,6 +2007,20 @@ export function makeShelf(kit, es, win) {
   // (leant over the desk to its notes: high and near, as far back as high, through a long lens, so that
   // sheets laid there are read nearly square on; notesS: the window's px to a mm at their middle)
   const NOTES_Y = 0;
+  // (leant over a thing taken up where it stands, held.js: square before it, up times as far over it as back from it, s the window's px to a
+  // mm there, the middle of its foot at cy of the window's height)
+  let heldAt = { X: 0, Y: 0, Z: 0, yaw: 0, up: 1, s: 3, cy: .6 };
+  const heldPose = () => { const { X, Y, Z, yaw, up, s, cy } = heldAt, f = F * 3, B = f / s; return { eye: mm(X + Math.sin(yaw) * B, Y - Math.cos(yaw) * B, Z + up * B), h: -yaw, c: [Wv / 2, Hv * cy - f * up], f }; };
+  // -> the eye as the thing has it: mm from its foot, y away from the eye
+  function lookAtHeld(rec, q, instant) {
+    const next = { X: rec.X, Y: rec.Y, Z: 0, yaw: rec.yaw, ...q };
+    if (view === 'held' && !instant && JSON.stringify(next) !== JSON.stringify(heldAt)) { vfrom = camera(); vt = 0; }
+    heldAt = next;
+    go('held', instant);
+    const { f, c } = heldPose(), B = f / heldAt.s;
+    return { y: -B, z: heldAt.Z + heldAt.up * B, f, c };
+  }
+  const holds = [];                                      // (what can be taken up: opened, looked at near, put back)
   let notesS = 2;
   function notesScale(s) {
     if (Math.abs(s - notesS) < .01) return false;
@@ -2022,6 +2040,7 @@ export function makeShelf(kit, es, win) {
       const f = F * 3, back = f / notesS;
       return { eye: mm(0, NOTES_Y - back, back), h: 0, c: [Wv / 2, Hv * .56 - f], f };
     }
+    if (v === 'held') return heldPose();
     if (v === 'case') {
       const [x, z, sc] = alongRun(clamp(k, 0, cases.length - 1));
       return { eye: mm(CASE_X - F / sc, yLeft - x, z), h: Math.PI / 2, c: [Wv / 2, caseCy], f: F };
@@ -2094,7 +2113,19 @@ export function makeShelf(kit, es, win) {
     if (vt >= 1 || !vfrom) return to;
     if (lifting()) return vt < .5 ? vfrom : to;           // (changed in the dark, the cups at the eyes)
     const e = easeIO(vt), mix = (a, b) => a + (b - a) * e;
-    return { eye: vfrom.eye.clone().lerp(to.eye, e), h: mix(vfrom.h, to.h), c: [mix(vfrom.c[0], to.c[0]), mix(vfrom.c[1], to.c[1])], f: Math.exp(mix(Math.log(vfrom.f), Math.log(to.f))) };
+    const eye = vfrom.eye.clone().lerp(to.eye, e), h = mix(vfrom.h, to.h), f = Math.exp(mix(Math.log(vfrom.f), Math.log(to.f)));
+    let c = [mix(vfrom.c[0], to.c[0]), mix(vfrom.c[1], to.c[1])];
+    // (to a thing taken up and back, through a lens three times as long: the lens's middle and its length each mixed for itself, the look swept
+    // down over the bare desk and lost what it went to; its place is taken from where it was on the window to where it will be)
+    if (view === 'held' || left === 'held') {
+      const P = mm(heldAt.X, heldAt.Y, heldAt.Z), at = (q) => {
+        const dx = P.x - q.eye.x, dy = P.y - q.eye.y, ahead = dx * Math.sin(q.h) + dy * Math.cos(q.h);
+        return [(dx * Math.cos(q.h) - dy * Math.sin(q.h)) / ahead, -(P.z - q.eye.z) / ahead];
+      };
+      const a = at(vfrom), b = at(to), n = at({ eye, h });
+      c = [0, 1].map((i) => mix(vfrom.c[i] + vfrom.f * a[i], to.c[i] + to.f * b[i]) - f * n[i]);
+    }
+    return { eye, h, c, f };
   }
   // the crystals: on the desk beyond the lamp, and on the sill (crystal.js)
   const crystals = makeCrystals({ mat: dmat, T, canvas, grain, gold, once, own: (m) => { materials.add(m); return m; }, LU, S, tableZ, Wv, Hv });
@@ -2147,6 +2178,14 @@ export function makeShelf(kit, es, win) {
       return g;
     }, -110, 345, 0, 150, '书立：近来读过的书（按住拖动可挪动）'); }
     lay('parrot', () => makeParrot({ mat: dmat, T, canvas, grain, gold, rng, once, LU }), -685, 295, -0.58, 62, '绿颊锥尾鹦鹉标本（小太阳 · 肉桂色型）Pyrrhura molinae · 按住拖动');
+    // what is taken up and looked at near
+    { const kitOf = (id) => ({ THREE, mat: dmat, T, canvas, gold, grain, once, own: (m) => { materials.add(m); return m; }, LU, pbrCanvas, S, tableZ, mm,
+      host: kit.host, rec: () => deskThings.get(id), view: () => view, go: (v) => go(v), look: (q, instant) => lookAtHeld(deskThings.get(id), q, instant) });
+      const box = makeCardBox(kitOf('cards')), diary = makeDiary(kitOf('diary')); box.id = 'cards'; diary.id = 'diary'; holds.push(box, diary);
+      lay('diary', () => diary.g, -445, -40, .21, 86, '阅读日记（点一下翻开 · 按住拖动可挪动）'); deskThings.get('diary').foot = 80;
+      lay('cards', () => box.g, -640, -25, .16, 108, '生词卡片匣（点一下打开 · 按住拖动可挪动）'); deskThings.get('cards').foot = 96;
+      if (holdsMade) for (const it of holds) it.need(); }   // (a desk made again has them at once)
+    holdListen({ ...kit.host, things: () => holds });
     for (const s of crystals.stands) crystals.bind(s.at, lay(null, () => s.g, s.X, s.Y, 0, 40));
     deskThings.get('notes').refresh = () => noteRec.g.userData.refreshNotes?.();
     // Restore any user-saved custom desk object positions safely inside desk bounds
@@ -2328,6 +2367,7 @@ export function makeShelf(kit, es, win) {
     lens();
     if (crystals.step(dt)) busy = true;
     if (rackStep(dt)) busy = true;
+    for (const it of holds) if (it.step(dt)) busy = true;
     for (const it of items) {
       let moved = false;
       if (it.way) { it.way.t += dt / it.way.dur; moved = deskMoved = true; if (it.way.t >= 1) { it.way = null; home(it); if (it.desk?.rack) rackJoin(it); } busy = busy || !!it.way; }
@@ -2444,6 +2484,7 @@ export function makeShelf(kit, es, win) {
   function dispose() {
     dead = true;
     crystals.dispose();
+    for (const it of holds) it.dispose();
     for (const it of items) unstand(it);
     grp.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     for (const m of materials) m.dispose();
@@ -2461,8 +2502,11 @@ export function makeShelf(kit, es, win) {
   let unfilled = true;
   const filled = () => { unfilled = false; crystals.retake?.(); };   // (the stars' picture of the room was of empty shelves)
   // (desk: gone up from the page to the desk, only the first case, all that is seen from there; the rest as soon as the camera is up, or at once where one goes to them)
+  const makeHolds = () => { holdsMade = true; const made = holds.filter((it) => it.need()).map((it) => it.g); if (made.length) kit.prime?.(made); };   // (what is taken up on the desk is made as the study is first gone into)
   function fill(desk = false) {
-    if (!unfilled || dead) return;
+    if (dead) return;
+    makeHolds();
+    if (!unfilled) return;
     const made = desk && multi ? stock(0, 0) : stock(goal, 1).concat(goal > 1 ? stock(0, 0) : []);
     if (made.length) kit.prime?.(made);
     filled();
@@ -2470,6 +2514,7 @@ export function makeShelf(kit, es, win) {
   }
   // all of it, every case and what stands about the room: seen from the door as one comes in (a case at a time, the page not held longer)
   async function fillAll() {
+    if (!dead) makeHolds();
     for (let k = 0; k < cases.length && !dead; k++) {
       const made = stock(k, 0); if (made.length) kit.prime?.(made);
       await new Promise((r) => setTimeout(r));
@@ -2500,7 +2545,7 @@ export function makeShelf(kit, es, win) {
   fillSoon();
   placeBays();
   const api = {
-    nearly, grp, items, byId, byKey, uniforms, scale, pick, pickBay, pickPlaque, whereAt, hover, step, neighbour, topOf, anchor, dispose, boxAt,
+    holds, nearly, grp, items, byId, byKey, uniforms, scale, pick, pickBay, pickPlaque, whereAt, hover, step, neighbour, topOf, anchor, dispose, boxAt,
     focusZones, focusOn, focused: () => focus,
     get hovered() { return hovered; },
     // where one looks, and looking elsewhere ('desk', 'case', 'hearth'); the head gone after the
@@ -2619,6 +2664,11 @@ export function makeShelf(kit, es, win) {
         if (!f.equals(target)) { make(it); it.anim = { from: f.clone(), t: 0 }; place(it); }
       }
       placeBays();
+    },
+    // what was open as all this was made again (the window changed) open still, and looked at as before
+    keepHeld(old) {
+      for (const it of holds) { const was = old.holds.find((o) => o.id === it.id)?.state(); if (was) it.restore(was); }
+      if (view === 'held' && !holds.some((it) => it.wanted())) go('desk', true);
     },
   };
   return api;

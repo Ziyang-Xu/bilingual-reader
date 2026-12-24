@@ -164,13 +164,19 @@ window.Cards = (() => {
   async function drop() {
     const id = now?.id;
     away();
-    if (id) { await ask(`cards/${id}`, 'DELETE').catch(() => {}); list = (list || []).filter((c) => c.id !== id); changed(); }
+    if (id) await dropped(id);
+  }
+  // (a card taken out for good; -> was it)
+  async function dropped(id) {
+    const done = await ask(`cards/${id}`, 'DELETE').then(() => true, () => false);
+    if (done) { list = (list || []).filter((c) => c.id !== id); changed(); }
+    return done;
   }
   const nameOf = (id) => { const b = S.books?.find((x) => x.id === id); return b ? ((typeof titleBoth === 'function' && titleBoth(b.title).zh) || b.title).replace(/\s*[·(]\s*(EPUB|PDF)\)?$/i, '') : ''; };
   if (!face) {
     const bar = $('npCard');
     if (bar) bar.onclick = () => sentence();
   }
-  return { word, sentence, away, load, due, list: () => list, today: () => today, wordsOf, bare, when, excerpt, nameOf, open: () => !!card && !card.hidden && !card.classList.contains('away'),
+  return { word, sentence, away, load, due, list: () => list, today: () => today, wordsOf, bare, when, excerpt, nameOf, drop: dropped, open: () => !!card && !card.hidden && !card.classList.contains('away'),
     answer: async (id, ok) => { const c = await ask(`cards/${id}`, 'PUT', { ok }), i = list.findIndex((x) => x.id === id); if (i >= 0) list[i] = c; changed(); return c; } };
 })();

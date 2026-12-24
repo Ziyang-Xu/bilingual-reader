@@ -20,27 +20,27 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798096228';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798096228';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798096228';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798096228';
-import { viewReady } from './outdoor.js?v=1798096228';
-import { mountsReady } from './mounts.js?v=1798096228';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798096228';
-import { ROOM, MAP_ON } from './chamber.js?v=1798096228';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798096228';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798096228';
-import { outOf } from './cull.js?v=1798096228';
-import { letGo } from './letgo.js?v=1798096228';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798096228';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798096228';
+import { deskLamp } from './desklamp.js?v=1798098930';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798098930';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798098930';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798098930';
+import { viewReady } from './outdoor.js?v=1798098930';
+import { mountsReady } from './mounts.js?v=1798098930';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798098930';
+import { ROOM, MAP_ON } from './chamber.js?v=1798098930';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798098930';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798098930';
+import { outOf } from './cull.js?v=1798098930';
+import { letGo } from './letgo.js?v=1798098930';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798098930';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798098930';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798096228';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798096228';
-import { deskWatch } from './deskwatch.js?v=1798096228';
-import { makePost } from './post.js?v=1798096228';
-import { makeTissue, TISSUE_GLSL } from './tissue3d.js?v=1798096228';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798096228';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798098930';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798098930';
+import { deskWatch } from './deskwatch.js?v=1798098930';
+import { makePost } from './post.js?v=1798098930';
+import { makeTissue, TISSUE_GLSL } from './tissue3d.js?v=1798098930';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798098930';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -2704,6 +2704,7 @@ function eyes() {
 // picture does: the eye rests on its middle there, and a pointer passing over it asks for no picture)
 const follows = () => ['desk', 'balcony', 'glass'].includes(shelf?.view());
 function lookedAt() {
+  if (shelf?.view() === 'held') return [.5, .5];         // (the thing before one)
   let p = gaze && !reduce() && (follows() || look.z > 1) ? gaze : null;
   if (!p && shelf?.view() === 'desk') p = openSpot();
   if (!p || p[0] < 0 || p[1] < 0 || p[0] > innerWidth || p[1] > innerHeight) p = [innerWidth / 2, innerHeight / 2];
@@ -5260,7 +5261,7 @@ async function ensureShelfNow(slide, deskList) {
   if (!renderer()) return null;
   const next = makeShelf({ litMat, texOf, canvas, grain, gold, leatherOf, ribbonHue, hash, rng, spineArt, cover, backCover, pageH: pageH(),
     edgeTex, solidTex, leafEdgeTex, markPath, markTex, markSilk, MARK_EDGE, BANDS, BANDW, S: worldMm(), tableZ: TABLE_Z, positions, desk: window.Desk, LU,
-    focus: S.book?.id, prime: primeSome, wake: wakeDesk }, es, { Wv: innerWidth, Hv: innerHeight });
+    focus: S.book?.id, prime: primeSome, wake: wakeDesk, host: holdHost }, es, { Wv: innerWidth, Hv: innerHeight });
   galleryLetGo(); pbrLetGo();                          // (all that is painted from them is painted)
   if (worldMap) {
     worldMap.bindWall((mapCv) => {
@@ -5289,6 +5290,7 @@ async function ensureShelfNow(slide, deskList) {
       if (lead) next.slideTo(lead.bay, true);
       next.go(old.view(), true);
     }
+    next.keepHeld(old);
     shelf = next; attachShelf();
   } else shelf = next;
   old?.dispose();
@@ -5993,6 +5995,7 @@ function startBrowsing(drawn = false) {
     }
     page((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * k, e.timeStamp);
   };
+  for (const it of shelf.holds) { it.load?.(); it.prepare?.(); }   // (what they say asked for, their pages made ready between frames)
   clearInterval(poll); poll = setInterval(refreshShelf, 10000);
   if (!drawn) frame();
   wake(); ambient();
@@ -6000,6 +6003,7 @@ function startBrowsing(drawn = false) {
 function stopBrowsing(keep) {
   browsing = false; clearInterval(poll); clearTimeout(ambT);
   worldMap?.hide?.();
+  for (const it of shelf?.holds || []) it.close();       // (what was taken up put back as one goes)
   shelf?.lean(0, 0);                                   // (sat back as the camera leaves)
   shelf?.lens?.(true);
   gaze = null;
@@ -6043,7 +6047,23 @@ function ambient() {
 document.addEventListener('visibilitychange', () => { if (browsing && !document.hidden) { wake(); ambient(); } });
 // the places one looks to, left to right: the fire, the window across the desk, the cases
 // (-1: stood back, the whole room)
-const placeNow = () => ({ glass: -3, balcony: -2, room: -1, hearth: 0, desk: 1, notes: 1 })[shelf.view()] ?? 2 + shelf.bay();
+const placeNow = () => ({ glass: -3, balcony: -2, room: -1, hearth: 0, desk: 1, notes: 1, held: 1 })[shelf.view()] ?? 2 + shelf.bay();
+// what a thing taken up on the desk (held.js) needs of the study
+const holdHost = {
+  wake: () => { wake(); ambient(); }, el: () => R?.c, browsing: () => browsing, upload: (t) => R?.gl.initTexture(t), leave: () => lowered(leaveShelf),
+  day: () => along(phase(performance.now()), 0, .35, 1),   // (1 by day, 0 by night)
+  ray: (x, y) => ray(x, y),
+  // (where the open book lies on the desk and how high it comes, mm: the diary is laid over it)
+  bookBox: () => {
+    if (!scene?.root.visible) return null;
+    const b = new THREE.Box3(), S_ = worldMm();
+    for (const side of [scene.left, scene.right]) { side.grp.updateMatrixWorld(true); b.expandByObject(side.grp); }
+    if (b.isEmpty()) return null;
+    return { x0: (b.min.x - innerWidth / 2) / S_, x1: (b.max.x - innerWidth / 2) / S_, y0: (b.min.y + innerHeight / 2) / S_, y1: (b.max.y + innerHeight / 2) / S_, z: (b.max.z - TABLE_Z) / S_ };
+  },
+  // (a book opened at a page of it; the one open gone back to first)
+  openAt: async (id, page) => { if (id === S.book?.id) await leaveShelf(); window.go?.(id, page, null); },
+};
 // the study's eye leant over the desk to its notes (notepaper.js; s: the window's px to a mm of a
 // sheet), or back up (on false); what it sees of the desk; and where the pile of note sheets lies
 function notesView(on, s) {
@@ -6125,6 +6145,8 @@ function roomAt(x, y) {
     if (w?.at === 'deskThing') {
       if (w.id === 'notes') return { go: () => window.NotePaper?.spread?.(''), tip: w.rec.tip };
       if (w.id === 'parrot') return { go: () => {}, tip: w.rec.tip };
+      const held_ = shelf.holds.find((it) => it.id === w.id);
+      if (held_) return { go: () => { held_.open(); wake(); }, tip: w.rec.tip };
       if (w.id === 'lens') return { go: () => window.Magnifier?.toggle?.(), tip: w.rec.tip };
       return { go: () => {}, tip: w.rec.tip };
     }
@@ -6835,7 +6857,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798096228')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798098930')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

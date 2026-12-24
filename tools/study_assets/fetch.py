@@ -269,7 +269,7 @@ def materials():
             meta[key] = {"files": got, "credit": credit}
     with open(index, "w") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
-    if not os.path.exists(os.path.join(out, "walnut", "diff.jpg")):
+    if not all(os.path.exists(os.path.join(out, wood, "diff.jpg")) for wood in ("walnut", "oak")):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_walnut.py"), tmp], check=False)
     say("the PBR textures are in web/assets/pbr (reload the reader)")

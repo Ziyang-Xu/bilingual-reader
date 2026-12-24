@@ -306,6 +306,37 @@ try {
         b.click(); c.querySelector('.wc-zh').value = 'x'; c.querySelector('[data-a=keep]').click(); await new Promise((r) => setTimeout(r, 500)); const k = Cards.list().find((x) => x.id === 't'); return [k?.w === b.textContent, k?.zh, c.classList.contains('kept')].join(); })()`);
       if (got !== 'true,x,true') throw new Error(got); await sleep(2400); if (!(await ev('document.getElementById("wordCard").hidden'))) throw new Error('the card stays');
       await key('w', 87); }, wait: 300, then: async () => { await key('s', 83); await sleep(4200); if (await ev('Cards.open()')) { bad++; console.log('FAIL word-card: still there in the study'); } await key('Escape', 27); } },
+    // (the box of cards: opened, shut half way, opened; a card asked, answered, the box shut with the next one up; a compartment looked through, a card
+    // taken out; gone back to reading with a card in the air. The cards are the test's own, nothing asked of the server)
+    'word-box': { book: [BOOK, PAGE], go: async () => {
+      await ev(`(() => { let list = [1, 1, 2, 5, 1].map((box, i) => ({ id: 'c' + i, w: 'Wort' + i, lemma: 'Wort' + i, zh: 'x', de: 'Ein Wort' + i + ' steht da.', tr: 'y', book: S.book.id, page: 7, box, due: i < 4 ? '2026-01-01' : '2026-02-01', added: '2026-01-01', asked: [] })), today = '2026-01-02';
+        const said = () => document.dispatchEvent(new CustomEvent('cardschange'));
+        Object.assign(Cards, { list: () => list, today: () => today, load: async () => list, due: () => list.filter((c) => c.due <= today),
+          answer: async (id, ok) => { const c = list.find((x) => x.id === id); c.box = ok ? Math.min(6, c.box + 1) : 1; c.due = '2026-02-02'; said(); return c; }, drop: async (id) => { list = list.filter((c) => c.id !== id); said(); return true; } }); return 1; })()`);
+      await key('s', 83); await sleep(4500);
+      const box = '__bkDbg.shelf().holds.find((h) => h.id === "cards")', tell = async () => JSON.parse(await ev(`JSON.stringify(${box}.probe())`)), want = async (what, f) => { const q = await tell(); if (!f(q)) throw new Error(`${what}: ${JSON.stringify(q).slice(0, 260)}`); };
+      await ev(`${box}.open(); 1`); await sleep(450); await ev(`${box}.close(); 1`); await sleep(1800); await want('shut half way', (q) => q.p === 0 && !q.air);
+      await ev(`${box}.open(); 1`); await sleep(3600); await want('the first asked', (q) => q.reading?.id === 'c0' && q.reading.u === 1 && q.queue === 3);
+      await key('ArrowRight', 39); await sleep(700); await want('turned, not answered', (q) => q.reading?.turn === 1 && !q.went.asked);
+      await key('ArrowRight', 39); await sleep(2600); await want('known; the second up', (q) => q.reading?.id === 'c1' && q.counts.join() === '1,2,0,0,1,0' && q.went.known === 1);
+      await key('Escape', 27); await sleep(2800); await want('shut with a card up', (q) => q.p === 0 && !q.air && q.counts.join() === '2,2,0,0,1,0');
+      if (await ev('__bkDbg.shelf().view()') !== 'desk') throw new Error('not back at the desk');
+      await ev(`${box}.open(); 1`); await sleep(3400); await ev(`${box}.look(4, 0); 1`); await sleep(1700); await want('looked through', (q) => q.leaf?.i === 4 && q.reading?.id === 'c3' && !q.reading.asking && q.air === 1);
+      await ev(`${box}.dropped(); 1`); await sleep(1100); await want('taken out', (q) => !q.reading && q.counts.join() === '2,2,0,0,0,0');
+      await ev(`${box}.look(0, 1); 1`); await sleep(400); }, wait: 0, then: async () => { await key('s', 83); await sleep(3500); } },
+    // (the reading diary: opened, called off half way, opened, a week turned back; the box of cards opened over it and it again; the window changed with it
+    // open; back to reading with it open. The days are the test's own)
+    'reading-diary': { book: [BOOK, PAGE], go: async () => {
+      await ev(`window.__diaryTest = { today: '2026-12-24', days: { '2026-12-08': { [S.book.id]: { s: 900, p: [3, 4], from: '10:00', to: '10:20' } }, '2026-12-23': { [S.book.id]: { s: 2520, p: [7, 8], from: '20:12', to: '21:03' } } } }; Cards.load = async () => []; 1`);
+      await key('s', 83); await sleep(4500);
+      const it = (id) => `__bkDbg.shelf().holds.find((h) => h.id === "${id}")`, tell = async (id = 'diary') => JSON.parse(await ev(`JSON.stringify(${it(id)}.probe())`)), want = async (what, f, id) => { const q = await tell(id); if (!f(q)) throw new Error(`${what}: ${JSON.stringify(q).slice(0, 260)}`); };
+      const open_ = (id) => ev(`${it(id)}.open(); 1`);
+      await open_('diary'); await sleep(500); await key('Escape', 27); await sleep(1700); await want('called off half way', (q) => q.p === 0);
+      await open_('diary'); await sleep(2600); await want('open', (q) => q.p === 1); await key('ArrowLeft', 37); await sleep(1100); await want('the week before', (q) => q.week === '2026-12-14' && !q.turning);
+      await key('ArrowRight', 39); await sleep(1100); await key('ArrowRight', 39); await sleep(900); await want('no week to come', (q) => q.week === '2026-12-21');
+      await open_('cards'); await sleep(2600); await want('put back as the box was opened', (q) => q.p === 0); await want('the box open', (q) => q.p === 1, 'cards');
+      await open_('diary'); await sleep(2600); await want('the box shut as it was opened', (q) => q.p === 0, 'cards'); await size(1180, 760); await sleep(4500); await want('open still in another window', (q) => q.p === 1 && q.want === 1); }, wait: 0,
+    then: async () => { await key('s', 83); await sleep(3500); }, after: () => size(W, H) },
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');

@@ -121,7 +121,7 @@ void main() {
   vec2 wp = vec2(W.x, -W.y);
   float page = max(onPage(wp, pg0o, pg0a, pg0b), onPage(wp, pg1o, pg1a, pg1b));
   float dark = sun > 0.0 && page < 1.0 ? windowShadow(P, n, r, c4) * (1.0 - page) : 0.0;
-  gl_FragColor = vec4(clamp(1.0 - strength * occ * 2.6 / float(N), 0.0, 1.0), iD, dark, 1.0);
+  gl_FragColor = vec4(clamp(1.0 - strength * occ * 2.6 / float(N), 0.2, 1.0), iD, dark, 1.0);   // (in the narrowest gap a little still comes, from wall to wall)
 }`;
 const BLUR_FS = `
 uniform sampler2D tAO;
