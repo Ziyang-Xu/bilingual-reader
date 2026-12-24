@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../web/assets')
-NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'horse_statue_01', 'ClassicConsole_01', 'side_table_tall_01', 'round_wooden_table_01', 'vintage_binocular']
+NAMES = ['ArmChair_01', 'vintage_grandfather_clock_01', 'marble_bust_01', 'Chandelier_03', 'horse_statue_01', 'ClassicConsole_01', 'side_table_tall_01', 'round_wooden_table_01', 'vintage_binocular', 'ClassicNightstand_01']
 FINER = {('vintage_grandfather_clock_01', 'diff'), ('ClassicConsole_01', 'diff')}
 # (part of a mirror's metal left in what is silvered and in what is gilt: a silvered chapter ring is matt and white, and
 # lacquered brass is not a mirror; as pure metals they showed only the dark they faced)

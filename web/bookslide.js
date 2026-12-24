@@ -12,8 +12,8 @@
 // along the light), not baked. The books' places in it (restLayout) and what lengths it may have are
 // here too, for shelf.js to move the books by.
 import * as THREE from './vendor/three.module.js';
-import { lampShare } from './pbr_mat.js?v=1798102428';
-import { pbrCanvas } from './pbr.js?v=1798102428';
+import { lampShare } from './pbr_mat.js?v=1798106019';
+import { pbrCanvas } from './pbr.js?v=1798106019';
 
 export const SLIDE = {
   DEPTH: 118,          // front to back

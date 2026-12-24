@@ -14,27 +14,27 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798102428';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798102428';
-import { settle } from './shelfstand.js?v=1798102428';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798106019';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798106019';
+import { settle } from './shelfstand.js?v=1798106019';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798102428';
-import { deskProps } from './props.js?v=1798102428';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798102428';
-import { makeChamber, ROOM } from './chamber.js?v=1798102428';
-import { flicker } from './flame.js?v=1798102428';
-import { makeCrystals } from './crystal.js?v=1798102428';
-import { pbrCanvas } from './pbr.js?v=1798102428';
-import { letGo, forever } from './letgo.js?v=1798102428';
-import { make3DNoteStack } from './notepaper.js?v=1798102428';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798102428';
-import { noteCovers } from './binding.js?v=1798102428';
-import { makeParrot } from './parrot.js?v=1798102428';
-import { makeCardBox } from './cardbox.js?v=1798102428';
-import { makeHourglass } from './hourglass.js?v=1798102428';
-import { makeDiary } from './diary.js?v=1798102428';
-import { listen as holdListen } from './held.js?v=1798102428';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798102428';
+import { LEATHER } from './room.js?v=1798106019';
+import { deskProps } from './props.js?v=1798106019';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798106019';
+import { makeChamber, ROOM } from './chamber.js?v=1798106019';
+import { flicker } from './flame.js?v=1798106019';
+import { makeCrystals } from './crystal.js?v=1798106019';
+import { pbrCanvas } from './pbr.js?v=1798106019';
+import { letGo, forever } from './letgo.js?v=1798106019';
+import { make3DNoteStack } from './notepaper.js?v=1798106019';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798106019';
+import { noteCovers } from './binding.js?v=1798106019';
+import { makeParrot } from './parrot.js?v=1798106019';
+import { makeCardBox } from './cardbox.js?v=1798106019';
+import { makeHourglass } from './hourglass.js?v=1798106019';
+import { makeDiary } from './diary.js?v=1798106019';
+import { listen as holdListen } from './held.js?v=1798106019';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798106019';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -2449,9 +2449,12 @@ export function makeShelf(kit, es, win) {
         }
       }
     }
-    let best = null, bd = desk_;
+    // (the gramophone in the corner, where neither the desk nor Otto's picture on it is before it)
+    const gram = view === 'desk' ? chamber.gramophone.hit(_ray) : Infinity;
+    let best = null, bd = Math.min(desk_, gram);
     cases.forEach((c, k) => { if (inView(k) && _ray.intersectBox(bayBox(k), _hit)) { const d = _hit.distanceTo(origin); if (d < bd) { bd = d; best = k; } } });
     if (best !== null) return { at: 'case', bay: best };
+    if (gram < desk_) return { at: 'gramophone' };
     const w = chamber.hit(origin, dir);
     return w && desk_ === Infinity ? { at: w } : null;
   }

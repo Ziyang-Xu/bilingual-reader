@@ -1028,4 +1028,17 @@ await test('reading diary: weeks over a month and a year, lines of a day, the mo
   });
 });
 
+// 29. The gramophone: what its record's label says
+await test('gramophone: the title on the label', async () => {
+  const { labelLines } = await import(path.join(ROOT, 'web/gramophone.js'));
+  assert.deepEqual(labelLines('Der Zauberberg'), ['Der Zauberberg']);
+  assert.deepEqual(labelLines('Die Welt von Gestern: Erinnerungen eines Europäers'), ['Die Welt von', 'Gestern']);
+  assert.deepEqual(labelLines('Seymour: An Introduction (1959)'), ['Seymour']);
+  assert.deepEqual(labelLines('文明的进程（修订本）'), ['文明的进程']);
+  assert.deepEqual(labelLines('追忆逝水年华在少女们身旁的时候'), ['追忆逝水年华在少女', '们身旁的时候']);
+  assert.deepEqual(labelLines(''), ['']);
+  const long = labelLines('A History of the Habsburg Empire in Its Last Hundred and Fifty Years and After');
+  assert.equal(long.length, 3); assert.ok(long.every((l) => l.length <= 15) && long[2].endsWith('…'), JSON.stringify(long));
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

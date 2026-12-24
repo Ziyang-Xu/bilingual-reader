@@ -52,6 +52,13 @@ for name, at, yaw, k in re.findall(r"await piece\('(\w+)', \[([^\]]+)\], ([^,\[]
 for y, z, key, w, h, s in re.findall(r"picture\(\[Xl, ([-\w.]+), (\d+)\], '(\w+)', '\w+', (\d+), (\d+), 'east', ([\d.]+)\)", open('web/chamber.js').read()):
     y = 420. if y == 'ROOM.hearth' else float(y); z, w, h, s = map(float, (z, w, h, s)); a, b = w / 2 + 91, h / 2 + 91
     P[key + ' (picture)'] = np.stack(np.meshgrid(np.linspace(L, L + 55, 6), np.linspace(y - a, y + a, 90), np.linspace(z - b, z + b, 60)), -1).reshape(-1, 3)
+# (the gramophone on its cabinet, by the window: web/gramophone.js. From the wall behind it, 1300, the cases, whose doors stand at 1190, and the way
+# out to the balcony, whose middle 900 mm are kept free)
+g = open('web/gramophone.js').read()
+gx, gy, small, turned, on = [float(v) for v in re.search(r"AT = \(ROOM\) => \[(\d+), ROOM.wall - (\d+), ROOM.floor\], SMALL = ([\d.]+), HIGH = 700 \* SMALL, YAW = (-?[\d.]+)", g).groups()] + [float(re.search(r'place = \[X, Y - (\d+)', g)[1])]
+P['ClassicNightstand_01'] = place('ClassicNightstand_01', np.array([gx, 1300 - gy, F]), 0, small)
+P['gramophone'] = place('gramophone', np.array([gx, 1300 - gy - on, F + 700 * small]), turned)
+walls = {k: (1300 - P[k][:, 1].max(), 1190 - P[k][:, 0].max(), P[k][:, 0].min() - 460) for k in ('ClassicNightstand_01', 'gramophone')}
 D0 = [np.array(v, float) for v in ((-920, -520), (920, 480))]    # (the desk, seen from above)
 n = list(P); bad = len(n) < 5
 if bad: print('FAIL: pieces not found in the sources:', n)
@@ -59,7 +66,8 @@ for i, a in enumerate(n):
     q = P[a][:, :2]; d = np.linalg.norm(np.maximum(np.maximum(D0[0] - q, q - D0[1]), 0), axis=1).min()
     if 'picture' not in a: print(f'{a} - desk: {d:.0f}'); bad |= d < 30
     for b in n[i + 1:]:
-        if 'picture' in a and 'picture' in b or {a, b} == {'ClassicConsole_01', 'marble_bust_01'}: continue
+        if 'picture' in a and 'picture' in b or {a, b} in ({'ClassicConsole_01', 'marble_bust_01'}, {'ClassicNightstand_01', 'gramophone'}): continue
         g = gap(P[a], P[b])
         bad |= g < 30; print(f'{a} - {b}: {g:.0f}' + ('   MEETS' if g < 30 else ''))
+for k, v in walls.items(): print(f'{k} - the wall, the cases, the way out: ' + ', '.join(f'{x:.0f}' for x in v)); bad |= min(v) < 20
 sys.exit(int(bad))

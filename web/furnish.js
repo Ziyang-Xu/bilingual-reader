@@ -4,8 +4,9 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798102428';
-import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798102428';
+import { loadGLB } from './glb.js?v=1798106019';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798106019';
+import { makeGramophone } from './gramophone.js?v=1798106019';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -136,7 +137,7 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       })(),
       (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66], metal: 1.3 }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, own(cutGlass(LU))], HANG.k); dishes(light[1]); bulbs(); light.push(depthOf(light[1], 8)); })(),
     ];
-    const all = await Promise.allSettled(set); hang(lightK);
+    const all = await Promise.allSettled([...set, gramophone.stand()]); hang(lightK);
     for (const r of all) if (r.status === 'rejected') console.warn('furnish', r.reason);
     grp.updateMatrixWorld(true); redraw();
   })());
@@ -156,11 +157,12 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     }
     to.updateMatrixWorld(true); redraw();
   }).catch((e) => console.warn('furnish', e));
-  // what a thing darkens of the table it lies on: its outline from above (parts: metres), soft, the more so further out
-  function contact(parts, half) {
+  // what a thing darkens of the table it lies on: its outline from above (parts: metres; low: only what of it is no higher than that), soft, the more so further out
+  function contact(parts, half, low = Infinity) {
     const c = document.createElement('canvas'), n = c.width = c.height = 128, x = c.getContext('2d'), out_ = document.createElement('canvas'); out_.width = out_.height = n;
     x.fillStyle = '#000'; x.beginPath();
     for (const { geo } of parts) { const P = geo.attributes.position, ix = geo.index; for (let i = 0; i < ix.count; i += 3) {
+      if (P.getY(ix.getX(i)) > low) continue;
       const [a, b, d] = [0, 1, 2].map((k) => { const j = ix.getX(i + k); return [(P.getX(j) / half * .5 + .5) * n, (P.getZ(j) / half * .5 + .5) * n]; });
       const [p, q] = (b[0] - a[0]) * (d[1] - a[1]) > (b[1] - a[1]) * (d[0] - a[0]) ? [b, d] : [d, b];   // (all turned one way, or they cancel out)
       x.moveTo(...a); x.lineTo(...p); x.lineTo(...q);
@@ -193,5 +195,6 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     for (const o of fieldGlass.parts) fieldGlass.box.expandByObject(o);
     redraw();
   }).catch((e) => console.warn('furnish', e));
-  return { grp, load, sill, tick, hang, aside, clockAt: [[ROOM.left + 20, -1384, ROOM.floor], [ROOM.left + 440, -776, 1360]], burn, terrace, lens, fieldGlass };
+  const gramophone = makeGramophone({ LU, own, toW, ROOM, piece, pbr, contact, shade, redraw, grp });
+  return { grp, load, sill, gramophone, tick, hang, aside, clockAt: [[ROOM.left + 20, -1384, ROOM.floor], [ROOM.left + 440, -776, 1360]], burn, terrace, lens, fieldGlass };
 }

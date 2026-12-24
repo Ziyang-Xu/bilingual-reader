@@ -9,7 +9,7 @@
 // been shut and opened again. The frame is the same upside down as upright (the half turn that sets it on its other foot carries it onto itself),
 // so that once set down it is put back as it was, the sand changed over, and nothing is seen of it.
 // In its own mm: x along it, y away from the reader, z up from the desk.
-import { makeSolidShadow } from './solidshadow.js?v=1798102428';
+import { makeSolidShadow } from './solidshadow.js?v=1798106019';
 
 const KEY = 'studyGlass';
 export const RUNS = [900, 1800, 2700, 3600];              // (s that each runs)

@@ -65,6 +65,11 @@ try {
     // (the opening itself over too: on a busy machine it lasts longer than those 9 s, and a key pressed meanwhile does nothing)
     for (let i = 0; i < 150 && (await ev('S.turn.state !== "idle" || S.opening || !!window.BookAnim?.busy()')) !== false; i++) await sleep(200);
   };
+  // (a voice for the reading aloud that says nothing: seven tenths of a second of silence, whatever is asked for)
+  const mute = () => ev(`(() => { const rate = 8000, n = .7 * rate, b = new DataView(new ArrayBuffer(44 + n)), str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+        str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true);
+        b.setUint32(28, rate, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); str(36, 'data'); b.setUint32(40, n, true); for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+        const f = window.fetch; window.fetch = (u, o) => (/api\\/speak/.test(u) ? Promise.resolve(new Response(b.buffer.slice(0), { status: 200 })) : f(u, o)); })()`);
   // (up into the study: a case that never got there tests nothing)
   const up = async () => {
     await key('s', 83);
@@ -320,10 +325,7 @@ try {
     // (read aloud, each sentence .7 s of silence: from the head of the page; held, the page turned by hand while held, let go; from a picked sentence;
     // over the page's end; on into the study and through a page's end there, and back at the book it is opened where the voice is; another book: it stops)
     'read-aloud': { book: [BOOK, PAGE], go: async () => {
-      await ev(`(() => { const rate = 8000, n = .7 * rate, b = new DataView(new ArrayBuffer(44 + n)), str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
-        str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true);
-        b.setUint32(28, rate, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); str(36, 'data'); b.setUint32(40, n, true); for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
-        const f = window.fetch; window.fetch = (u, o) => (/api\\/speak/.test(u) ? Promise.resolve(new Response(b.buffer.slice(0), { status: 200 })) : f(u, o)); })()`);
+      await mute();
       const st = async () => JSON.parse(await ev('JSON.stringify({ ...Phonograph.state(), said: S.said || null, open: S.ui, blue: document.querySelectorAll(".marks .blue path").length })'));
       const until = async (what, f, ms = 9000) => { const t0 = Date.now(); let q; do { q = await st(); if (f(q)) return q; await sleep(100); } while (Date.now() - t0 < ms); bad++; console.log(`FAIL read-aloud ${what}: ${JSON.stringify(q)}`); return q; };
       await key('l', 76); const a = await until('the second sentence, underlined', (q) => q.i === 1 && q.said === q.f && q.blue > 0);
@@ -335,6 +337,19 @@ try {
       await key('s', 83); await sleep(3500); await ev('Phonograph.jump(500); 1'); await until('on in the study', (q) => q.ui === a.ui + 3 && q.open === a.ui + 2 && q.state === 'on');
       await key('Escape', 27); await sleep(3500); await until('the book opened at it', (q) => q.open === q.ui && q.said === q.f && q.blue > 0, 12000);
       await key('Escape', 27); await until('stopped', (q) => q.state === 'off' && !q.said && !q.blue, 600); }, wait: 300, then: async () => {} },
+    // (the gramophone in the corner: pressed on its horn, the record goes round; pressed again, it comes to rest; another book, another label)
+    'gramophone': { book: [BOOK, PAGE], go: async () => {
+      await mute(); await key('s', 83); await sleep(5000);
+      const G = '__bkDbg.shelf().chamber.gramophone', q = async () => JSON.parse(await ev(`JSON.stringify({ a: ${G}.angle(), label: ${G}.label(), title: S.book.title, ...Phonograph.state() })`));
+      const want = (what, ok, got) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`); };
+      // (the middle of its horn's mouth, in the window)
+      const at = JSON.parse(await ev(`(() => { const [x, y, w] = __bkDbg.shelf().seen(700, 820, 250); return JSON.stringify([x / w, y / w]); })()`));
+      const press = async () => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] }); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }); };
+      let a = await q(); want('at rest, its label the open book', a.label === a.title && a.state === 'off', a);
+      await press(); for (let i = 0; i < 60 && !(await q()).speed; i++) await sleep(100);
+      a = await q(); await sleep(900); let b = await q(); want('going round', a.state === 'on' && a.a !== b.a, [a, b]);
+      await press(); await sleep(900); a = await q(); await sleep(500); b = await q(); want('come to rest', b.state === 'held' && a.a === b.a, [a, b]);
+      await key('Escape', 27); await sleep(3000); }, wait: 300, then: async () => {} },
     // (the box of cards: opened, shut half way, opened; a card asked, answered, the box shut with the next one up; a compartment looked through, a card
     // taken out; gone back to reading with a card in the air. The cards are the test's own, nothing asked of the server)
     'word-box': { book: [BOOK, PAGE], go: async () => {

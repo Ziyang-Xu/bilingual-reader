@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798102428';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798102428';
-import { forever } from './letgo.js?v=1798102428';
-import { roseFace, coveRelief } from './mounts.js?v=1798102428';
-import { furnish } from './furnish.js?v=1798102428';
-import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798102428';
-import { makeOutdoor, crown } from './outdoor.js?v=1798102428';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798102428';
-import { along, windowLight } from './daytime.js?v=1798102428';
-import { loadGLB } from './glb.js?v=1798102428';
-import { makeCrest } from './crest.js?v=1798102428';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798102428';
-import { makeFlame, flicker } from './flame.js?v=1798102428';
+import { ROOM_GLSL } from './room.js?v=1798106019';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798106019';
+import { forever } from './letgo.js?v=1798106019';
+import { roseFace, coveRelief } from './mounts.js?v=1798106019';
+import { furnish } from './furnish.js?v=1798106019';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798106019';
+import { makeOutdoor, crown } from './outdoor.js?v=1798106019';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798106019';
+import { along, windowLight } from './daytime.js?v=1798106019';
+import { loadGLB } from './glb.js?v=1798106019';
+import { makeCrest } from './crest.js?v=1798106019';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798106019';
+import { makeFlame, flicker } from './flame.js?v=1798106019';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798102428';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798106019';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -1154,7 +1154,7 @@ export function makeChamber(kit) {
   // silver-gelatin Otto portrait inside a bevel-cut cotton rag passe-partout, specular glass pane,
   // burgundy velvet backing, and burnished brass easel strut!
   {
-    const fx = 640, fy = 315, fw = 136, fh = 160, yaw = -.38;
+    const fx = 742, fy = 300, fw = 136, fh = 160, yaw = -.38;
     const fM = toW.clone().multiply(new THREE.Matrix4().makeTranslation(fx, fy, 0)).multiply(new THREE.Matrix4().makeRotationZ(yaw));
     const notify = () => document.dispatchEvent(new Event('parrotchange'));
 
@@ -1293,14 +1293,14 @@ export function makeChamber(kit) {
   const things = furnish({ LU, own, toW, ROOM, ROSE,
     shade: (xa, ya, xb, yb, z = Zf + 8) => add(quad([[xa, yb, z], [xb, yb, z], [xb, ya, z], [xa, ya, z]]), surf(floorShade, { depthWrite: false, painted: 1 }), -16) });
   grp.add(things.grp);
-  things.sill(); things.terrace(terraceG, openAir); things.lens(terraceG, openAir);
+  things.sill(); things.gramophone.stand().catch((e) => console.warn('gramophone', e)); things.terrace(terraceG, openAir); things.lens(terraceG, openAir);
   // ---------------------------------------------------------------- what moves with the hours
   const winBox = new THREE.Box3().setFromPoints([W(win.x0, Yw, win.z0), W(win.x1, Yw + 40, win.z1)]);
   const mapBox = new THREE.Box3().setFromPoints([W(Xl, ROOM.map.y0, ROOM.map.z0), W(Xl + 60, ROOM.map.y1, ROOM.map.z1)]);
   const _ray = new THREE.Ray(), _hit = new THREE.Vector3();
   return {
     grp,
-    furnish: things.load, hang: things.hang, aside: things.aside, clockAt: things.clockAt, back: Yb, behind, doors: out.doors, fieldGlass: things.fieldGlass,
+    furnish: things.load, hang: things.hang, aside: things.aside, clockAt: things.clockAt, back: Yb, behind, doors: out.doors, fieldGlass: things.fieldGlass, gramophone: things.gramophone,
     // (the field glass on the balcony: near, one is out there with it; g: 0 on its table .. .5 at the eyes .. 1 looked through)
     lens(near, g) { out.lens(near, g >= .5); things.fieldGlass.raise(1 - Math.pow(1 - clamp(g * 2, 0, 1), 2.4)); },
     // swap the left-wall world map texture whenever historical year / annotations update (§7.3)
@@ -1316,7 +1316,7 @@ export function makeChamber(kit) {
     },
     // set to the hour: p the sky's phase (daytime.js), t seconds (for the candles' flames)
     update(p, t) {
-      out.set(p, t); for (const m of railM) m.uniforms.phase.value = p; for (const m of openM) m.uniforms.phase.value = p; things.tick();
+      out.set(p, t); for (const m of railM) m.uniforms.phase.value = p; for (const m of openM) m.uniforms.phase.value = p; things.tick(); things.gramophone.tick();
       out.glass.uniforms.dayK.value = along(p, 0, .5, 1);
       const w = windowLight(p), dusk = clamp((.68 - p) / .32, 0, 1);
       // each flame in its own air (flame.js), the light it throws going up and down with it
