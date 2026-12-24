@@ -1159,7 +1159,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798081562';
+    el.src = 'pagecurl.js?v=1798084042';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -3321,7 +3321,7 @@ function hover(f, from) {
   S.hover = f;
   if (S.word && S.word.f !== f) S.word = null;
   paint();
-  if (f && from === 'page' && modeNow() === 'list') S.zh.get(f)?.[0].scrollIntoView({ block: 'nearest' });
+  if (f && from === 'page' && modeNow() === 'list') bring(f, 'trans', true);
 }
 
 function pin(f, scrollTo) {
@@ -3331,8 +3331,59 @@ function pin(f, scrollTo) {
   selectionChanged();
   setHash();
   if (!f || modeNow() === 'layout') return;         // layout mode: both sides already aligned
-  if (scrollTo === 'trans' || scrollTo === 'both') S.zh.get(f)?.[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
-  if (scrollTo === 'page' || scrollTo === 'both') scrollPageTo(f);
+  if (scrollTo === 'both') {
+    const at = listAt(f), L = $('left');
+    if (!at) return scrollPageTo(f);
+    const y = Math.max(0, Math.min(L.scrollHeight - L.clientHeight, at[0] - L.clientHeight / 3));
+    lead('both');
+    L.scrollTo({ top: y, behavior: 'smooth' }); $('right').scrollTo({ top: at[1] - (at[0] - y), behavior: 'smooth' });
+  } else if (scrollTo) bring(f, scrollTo);
+}
+// the list: a sentence picked out on one side stays where it is, and its other side is brought level with it (side: the one that moves; seen: only if
+// it is not in sight). Both moved before, each drawing the other along, and the one clicked went out of the window
+function bring(f, side, seen) {
+  const at = listAt(f), L = $('left'), R = $('right'), [go, stay, i, j] = side === 'page' ? [L, R, 0, 1] : [R, L, 1, 0];
+  if (!at) return;
+  const y = at[i] - go.scrollTop, h = go.clientHeight;
+  if (y > 40 && y < h - 60 && (seen || Math.abs(y - (at[j] - stay.scrollTop)) < 24)) return;
+  lead(stay.id);
+  go.scrollTo({ top: Math.max(0, at[i] - Math.max(60, Math.min(h - 120, at[j] - stay.scrollTop))), behavior: seen ? 'auto' : 'smooth' });
+}
+// this side leads for as long as the other is being brought to it: its own scrolling does not move the one that leads (both: neither moves the other)
+function lead(id, ms = 700) {
+  S.scrollLock = id === 'both' ? id : $(id);
+  clearTimeout(S.lockTimer);
+  S.lockTimer = setTimeout(() => { S.scrollLock = null; }, ms);
+}
+// where sentence f begins, in the original's pane and in the list's (px from their contents' tops)
+function listAt(f, tl, tr) {
+  const b = S.boxes.get(f)?.[0], sh = S.sheets.get(parseInt(f, 10)), z = S.zh.get(f)?.[0], L = $('left'), R = $('right');
+  if (!b || !sh || !z?.isConnected) return null;
+  return [Zoom.rect(sh).top - (tl ?? Zoom.rect(L).top) + L.scrollTop + b.y * S.k, Zoom.rect(z).top - (tr ?? Zoom.rect(R).top) + R.scrollTop];
+}
+// the two sides of the list beside the page: where in the one stands what stands at y in the other. (By shares of their lengths before, and the list
+// ends in an empty stretch: a few lines down the page, its translation was gone out at the top)
+let listMap = null;
+function acrossAt(y, from) {
+  const L = $('left'), R = $('right'), key = `${S.token}|${S.k}|${S.zh.size}|${S.boxes.size}|${L.scrollHeight}|${R.scrollHeight}|${R.clientWidth}`;
+  if (listMap?.key !== key) {
+    const tl = Zoom.rect(L).top, tr = Zoom.rect(R).top, at = [[0, 0]];
+    let end = 0;
+    for (const f of S.zh.keys()) {
+      const p = listAt(f, tl, tr), q = at.at(-1);
+      if (p && p[0] > q[0] + 1 && p[1] > q[1] + 1) at.push(p);
+      if (p) end = Math.max(end, Zoom.rect(S.zh.get(f).at(-1)).bottom - tr + R.scrollTop);
+    }
+    const q = at.at(-1);
+    const rest = Math.max(1, L.scrollHeight - q[0]);         // (below the last sentence level still, unless its translation is the longer)
+    at.push([q[0] + rest, Math.max(q[1] + rest, end + 64)]);
+    listMap = { key, at };
+  }
+  const at = listMap.at, i = from === L ? 0 : 1, j = 1 - i;
+  let k = 1;
+  while (k < at.length - 1 && at[k][i] < y) k++;
+  const a = at[k - 1], b = at[k];
+  return a[j] + (b[j] - a[j]) * Math.max(0, Math.min(1, (y - a[i]) / (b[i] - a[i])));
 }
 
 const _painted = { token: -1, n: -1, hover: null, pin: new Set(), noted: new Set() };
@@ -3379,13 +3430,17 @@ function scrollPageTo(f) {
   pane.scrollTo({ top: Math.max(0, sh.offsetTop + b.y * S.k - pane.clientHeight / 3), behavior: 'smooth' });
 }
 
-// Mirror scroll position (identical in layout mode, proportional in list mode).
+// Mirror scroll position (identical in layout mode; the list by its sentences: what stands level with what. The line they are level on goes down the
+// window as the page does, so that both begin and end together)
 function linkScroll(a, b) {
   a.addEventListener('scroll', () => {
-    if (S.scrollLock === b) return;
+    if (S.scrollLock === b || S.scrollLock === 'both') return;
     S.scrollLock = a;
-    const ra = a.scrollHeight - a.clientHeight, rb = b.scrollHeight - b.clientHeight;
-    b.scrollTop = modeNow() === 'layout' ? a.scrollTop : (ra > 0 ? a.scrollTop / ra * rb : 0);
+    if (modeNow() === 'layout') b.scrollTop = a.scrollTop;
+    else if ($('left').scrollHeight > $('left').clientHeight + 1) {   // (a page wholly in sight stays, whatever part of the list is read)
+      const t = a.scrollTop / Math.max(1, a.scrollHeight - a.clientHeight);
+      b.scrollTop = acrossAt(a.scrollTop + t * a.clientHeight, a) - t * b.clientHeight;
+    }
     b.scrollLeft = a.scrollLeft;
     clearTimeout(S.lockTimer);
     S.lockTimer = setTimeout(() => { S.scrollLock = null; }, 80);

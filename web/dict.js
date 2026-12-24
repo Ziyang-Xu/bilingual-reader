@@ -61,11 +61,12 @@ window.Dict = (() => {
     if (left - 20 >= 300) { const w = Math.min(W, left - 20); return { x: left - 10 - w, y, w, h: H }; }
     if (innerWidth - right - 20 >= 300) { const w = Math.min(W, innerWidth - right - 20); return { x: right + 10, y, w, h: H }; }
     const w = Math.min(W, innerWidth - 16);
-    for (const set of [keep.zh, keep.de]) {
+    // (what of it is in the window: laid one above the other, the translation of a line read at the top is far below it)
+    for (const set of [keep.zh, keep.de].map((s) => s.filter((r) => r.bottom > 56 && r.top < innerHeight - 20))) {
       if (!set.length) continue;
       const l = Math.min(...set.map((r) => r.left)), r = Math.max(...set.map((r) => r.right));
       const t = Math.min(...set.map((r) => r.top)), b = Math.max(...set.map((r) => r.bottom));
-      const x = clamp((l + r) / 2 - w / 2, 8, innerWidth - w - 8), under = innerHeight - b - 20, over = t - 68;
+      const x = clamp((l + r) / 2 - w / 2, 8, innerWidth - w - 8), under = innerHeight - b - 88, over = t - 68;   // (under: above the bar of the picked sentence)
       if (under >= 300) return { x, y: b + 12, w, h: Math.min(H, under) };
       if (over >= 300) return { x, y: t - 12 - Math.min(H, over), w, h: Math.min(H, over) };
     }

@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798081562';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798081562';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798081562';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798081562';
-import { viewReady } from './outdoor.js?v=1798081562';
-import { mountsReady } from './mounts.js?v=1798081562';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798081562';
-import { ROOM, MAP_ON } from './chamber.js?v=1798081562';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798081562';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798081562';
-import { outOf } from './cull.js?v=1798081562';
-import { letGo } from './letgo.js?v=1798081562';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798081562';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798081562';
+import { deskLamp } from './desklamp.js?v=1798084042';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798084042';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798084042';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798084042';
+import { viewReady } from './outdoor.js?v=1798084042';
+import { mountsReady } from './mounts.js?v=1798084042';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798084042';
+import { ROOM, MAP_ON } from './chamber.js?v=1798084042';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798084042';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798084042';
+import { outOf } from './cull.js?v=1798084042';
+import { letGo } from './letgo.js?v=1798084042';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798084042';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798084042';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798081562';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798081562';
-import { deskWatch } from './deskwatch.js?v=1798081562';
-import { makePost } from './post.js?v=1798081562';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798081562';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798084042';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798084042';
+import { deskWatch } from './deskwatch.js?v=1798084042';
+import { makePost } from './post.js?v=1798084042';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798084042';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1485,21 +1485,24 @@ function inSight(mesh) {
   _part[0] = Math.min(...xs); _part[1] = Math.min(...ys); _part[2] = Math.max(...xs); _part[3] = Math.max(...ys);
   return true;
 }
-let mirFrame = 0, mirAt = -9;
+let mirFrame = 0, mirAt = -9, idling = false;
+const mirSeen = new THREE.Matrix4();
 function mirrorDesk(study, u) {
   const k = study && tableMesh ? smooth(.4, .9, u) : 0;
   mirUniforms.mirK.value = 0;                          // (its own desk is not in it)
   mirFrame++;
   if (k < 1e-3 || !inSight(tableMesh)) return;
   // (up in the study every other frame: read by where the desk was seen then, it is right but for a hair of parallax)
-  if (browsing && u > .999 && mirAt === mirFrame - 1) { mirUniforms.mirK.value = k; return; }
+  // (and nothing moving but the clouds, or the flames: ambient, those frames come 11 or 20 a second, and what the polish shows changes far more slowly)
+  const skip = !idling || !mirSeen.equals(R.cam.matrixWorld) ? 1 : phase(performance.now()) < .68 ? 3 : 8;
+  if (browsing && u > .999 && mirFrame - mirAt <= skip) { mirUniforms.mirK.value = k; return; }
   const hide = [tableMesh, R.vig, scene?.root, scene?.cast, shelf.grp.children[0], shelf.crystals?.grp, watch?.group?.(), ...['lens', 'notes'].map((id) => shelf.deskThings?.get(id)?.g)];
   for (const top of R.scene.children) {
     if (hide.includes(top)) continue;
     for (const g of top === shelf.grp ? top.children : [top]) if (!hide.includes(g)) g.traverse((o) => { if (o.userData.isShadow) hide.push(o); });
   }
   drawMirror(R.gl, R.scene, R.cam, tableMesh.position.z, LU.camPos.value, hide, _part);
-  mirAt = mirFrame;
+  mirAt = mirFrame; mirSeen.copy(R.cam.matrixWorld);
   mirUniforms.mirK.value = k;
 }
 let tableJob = null;
@@ -5792,7 +5795,7 @@ function ambient() {
   if (!browsing || document.hidden || reduce() || !shelf?.grp.parent) return;
   const v = shelf.view(), ph = phase(performance.now());
   const every = v === 'hearth' ? (ph < .75 ? 55 : 220) : v === 'desk' || v === 'room' || v === 'balcony' || v === 'glass' ? (ph < .68 ? 50 : 90) : 1000;   // (candles lit: their flames)
-  ambT = setTimeout(() => { if (browsing && !raf && !cur) frame(); ambient(); }, every);
+  ambT = setTimeout(() => { if (browsing && !raf && !cur) { idling = true; try { frame(); } finally { idling = false; } } ambient(); }, every);
 }
 document.addEventListener('visibilitychange', () => { if (browsing && !document.hidden) { wake(); ambient(); } });
 // the places one looks to, left to right: the fire, the window across the desk, the cases
@@ -6590,7 +6593,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798081562')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798084042')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

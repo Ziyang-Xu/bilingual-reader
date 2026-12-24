@@ -157,6 +157,19 @@ try {
     'resize-mid-turn-500': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => size(1180, 760), after: () => size(W, H) },
     'resize-mid-turn-900': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 900, then: () => size(1180, 760), after: () => size(W, H) },
     'resize-mid-turn-1300': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 1300, then: () => size(1180, 760), after: () => size(W, H) },
+    // (the list beside the page: scrolled, the sentence in the middle and its translation stay level; one picked out in the list stays in sight)
+    'list-level': { book: [BOOK, PAGE], go: async () => {
+      await size(1300, 600); await sleep(2500); await pressed('#modeSeg button[data-v="list"]')(); await sleep(2500); await settle();
+      const off = await ev(`(async () => { const L = document.getElementById('left'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [], r = L.scrollHeight - L.clientHeight;
+        if (r < 60) return 'the page does not scroll';
+        for (const t of [.3, .6, 1]) { L.scrollTop = r * t; await wait(400);
+          const line = t * L.clientHeight, at = [...S.zh.keys()].map((f) => listAt(f)).filter(Boolean).map(([a, b]) => [a - L.scrollTop, b - document.getElementById('right').scrollTop]);
+          const [a, b] = at.reduce((m, v) => (Math.abs(v[0] - line) < Math.abs(m[0] - line) ? v : m)); if (Math.abs(a - b) > 60 && Math.abs(a - line) < 160) out.push('at ' + t + ' ' + Math.round(a) + ' beside ' + Math.round(b)); }
+        const f = [...S.zh.keys()].find((g) => { const y = listAt(g)?.[1] - document.getElementById('right').scrollTop; return y > 80 && y < 400; });
+        pin(f, 'page'); await wait(1200);
+        const y = listAt(f)[1] - document.getElementById('right').scrollTop; if (!(y > 0 && y < 560)) out.push('the one picked out went to ' + Math.round(y));
+        return out.join('; '); })()`);
+      if (off) throw new Error(off); }, then: () => {}, after: () => size(W, H) },
     // (two spreads: the leaf's back is the next left page itself; turned on and back before it is down, every page is to be whole and in its place)
     'spreads-turned-mid-turn': { book: [BOOK, PAGE], go: async () => { await pressed('#layoutSeg button[data-v="lr"]')(); await sleep(2500); await settle(); await key('ArrowRight', 39); }, wait: 700,
       then: async () => { for (const [k, c] of [['ArrowRight', 39], ['ArrowLeft', 37], ['ArrowLeft', 37], ['ArrowRight', 39], ['ArrowLeft', 37]]) { await key(k, c); await sleep(420); } } },

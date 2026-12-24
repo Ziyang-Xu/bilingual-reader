@@ -290,6 +290,12 @@ body { --drawer-w: min(400px, 40vw); }
 html[data-vt^=drawer]::view-transition-group(*) { animation-duration: .7s; animation-timing-function: cubic-bezier(.45,.05,.25,1); }
 html[data-vt^=drawer]::view-transition-old(*), html[data-vt^=drawer]::view-transition-new(*) { animation-duration: .7s; }
 html[data-vt^=drawer]::view-transition-old(root), html[data-vt^=drawer]::view-transition-new(root) { animation-duration: .25s; }
+/* (the window's two pictures: the old one stays whole, the new one comes over it. The browser's own way takes the one away as it brings the other, and on a
+   busy machine there was a frame with the first already fading and the second not there yet: the white behind everything showed through, a flash) */
+::view-transition { background: #1b0f12; }
+:is(html[data-vt=steady], html[data-vt=lost], html[data-vt^=drawer]:not([data-vtlive]))::view-transition-old(root) { animation: none; mix-blend-mode: normal; opacity: 1; }
+:is(html[data-vt=steady], html[data-vt=lost])::view-transition-new(root) { animation: vt-come .2s linear both; mix-blend-mode: normal; }
+html[data-vt^=drawer]:not([data-vtlive])::view-transition-new(root) { animation: vt-come .25s linear both; mix-blend-mode: normal; }
 html[data-vt^=drawer] #drawer { view-transition-name: drawer; }
 html[data-vtlive]::view-transition-old(root) { display: none; }
 html[data-vtlive]::view-transition-new(root) { animation: none; }
