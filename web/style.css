@@ -149,7 +149,8 @@ kbd { font: 11.5px ui-monospace, monospace; color: var(--ink); border: 1px solid
 main { flex: 1; display: flex; min-height: 0; height: 100vh; }
 .pane { flex: 1; overflow: auto; min-height: 0; min-width: 0; position: relative; padding: 6px; scrollbar-width: thin; }
 #pagebox, body:not(.mode-list) #trans { min-height: 100%; display: flex; flex-direction: column; justify-content: center; }
-body.fit-width #pagebox, body.fit-width:not(.mode-list) #trans { justify-content: flex-start; }
+/* (in the middle where they are lower than the window; their head at its head where they are not, so that none of it is out of reach) */
+body.fit-width #pagebox, body.fit-width:not(.mode-list) #trans { justify-content: safe center; }
 /* the open book on the desk (app.js, deskplan.js): placed by the plan, never scrolled */
 body.desk-laid #pagebox, body.desk-laid:not(.mode-list) #trans { justify-content: center; }
 body:not(.book) .book-only { display: none; }
@@ -158,6 +159,7 @@ body.book .flat-only { display: none; }
 body.layout-tb #right { display: none; }
 body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
 .row { display: flex; gap: 6px; justify-content: center; margin: 0 auto; }
+.row.pair { gap: 0; }                                      /* (a spread: its two pages meet at the spine) */
 .row:not(.turning) + .row:not(.turning) { margin-top: 6px; }   /* (a leaf still turning away is out of the flow) */
 
 /* page-sized sheets: identical sizes on both sides */
@@ -286,6 +288,8 @@ html[data-vt^=drawer]::view-transition-group(*) { animation-duration: .7s; anima
 html[data-vt^=drawer]::view-transition-old(*), html[data-vt^=drawer]::view-transition-new(*) { animation-duration: .7s; }
 html[data-vt^=drawer]::view-transition-old(root), html[data-vt^=drawer]::view-transition-new(root) { animation-duration: .25s; }
 html[data-vt^=drawer] #drawer { view-transition-name: drawer; }
+html[data-vtlive]::view-transition-old(root) { display: none; }
+html[data-vtlive]::view-transition-new(root) { animation: none; }
 /* (when the book is drawn smaller or larger with the drawer, it and the lamp's light are held
    apart from the window's picture: the lamp's on its own over the book, else the book went by
    unlit. Only the live picture of it is shown, as it is now: the two blended were not always both
@@ -320,8 +324,8 @@ html[data-vt=layout]::view-transition-new(root) { animation: vt-come .2s .13s ea
 html[data-vt=resize]::view-transition-old(root) { display: none; }
 html[data-vt=resize]::view-transition-new(root) { animation: none; opacity: 1; }
 @keyframes vt-come { from { opacity: 0; } }
-@keyframes vt-in { from { transform: translateX(100%); opacity: .4; } }
-@keyframes vt-out { to { transform: translateX(100%); opacity: .4; } }
+@keyframes vt-in { from { transform: translateX(100%); } }
+@keyframes vt-out { to { transform: translateX(100%); } }
 #drawer[hidden] { display: none; }                /* author display:flex would beat [hidden] */
 #drawer { transition: transform .7s cubic-bezier(.45,.05,.25,1), opacity .7s; }
 #drawer.out { transform: translateX(100%); opacity: .4; pointer-events: none; }
@@ -735,12 +739,14 @@ body.book #left::-webkit-scrollbar { display: none; }
 body.book #right { padding-left: 0; border-left: 0; box-shadow: none; }
 body.book #pagebox > .row { justify-content: flex-end; gap: 0; margin: 0 0 0 auto; }
 body.book #trans > .row { justify-content: flex-start; gap: 0; margin: 0 auto 0 0; }
-body.book .row .sheet:not(.blank) { border-radius: 0; }
+body.book .row .sheet:not(.blank), .row.pair .sheet { border-radius: 0; }
+/* (two spreads side by side on the desk: no line down the desk between them) */
+body.spread:not(.mode-list) #right { border-left-color: transparent; }
 /* the spine: each page darkens and dips into the gutter */
-.sheet.verso::after, .sheet.recto::after { content: ''; position: absolute; inset: 0; z-index: 7; pointer-events: none; }
-.sheet.verso::after { background: linear-gradient(270deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
+.sheet.verso::after, .sheet.recto::after, .sheet.spine-r::after, .sheet.spine-l::after { content: ''; position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.sheet.verso::after, .sheet.spine-r::after { background: linear-gradient(270deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
   linear-gradient(270deg, rgba(0,0,0,0) 70px, rgba(255,250,236,.10) 110px, rgba(0,0,0,0) 160px); }
-.sheet.recto::after { background: linear-gradient(90deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
+.sheet.recto::after, .sheet.spine-l::after { background: linear-gradient(90deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
   linear-gradient(90deg, rgba(0,0,0,0) 70px, rgba(255,250,236,.10) 110px, rgba(0,0,0,0) 160px); }
 /* no shadow of its own on a page of the book: one shadow lies under the whole book (#bookShadow) */
 body.book .sheet:not(.blank) { box-shadow: none; }

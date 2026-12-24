@@ -199,6 +199,17 @@ await test('DeskPlan: true proportion, fill, room for the watch and the stars', 
   assert.equal(filled.column, D.WATCH.w, 'fill: the watch keeps its room');
   assert.equal(plan(A5, { W: 800, H: 950 }).column, 0, 'a narrow window: no column for the watch');
   assert.ok(plan(GUIDE, { W: 1100, across: 1500 }).column > 0, 'the drawer open: the watch keeps its place');
+  // the drawer open: the desk as it lay, only moved aside; the book as large as it was where there is room for it, always whole beside the drawer
+  for (const side of ['left', 'right']) for (const fill of [false, true]) for (const page of [A5, GUIDE]) {
+    for (const [W, H] of [[1000, 700], [1280, 720], [1512, 860], [1728, 1000], [2560, 1400], [900, 900]]) {
+      const all = { H, page, fill, watch: { side, at: null }, across: W, rest: 0 }, shut = D.plan({ ...all, W }), w = W - Math.min(400, W * .4), p = D.plan({ ...all, W: w, top: 50 });
+      const at = `${W}x${H} ${page.w} fill=${fill} ${side}`, bw = inWindow(p, page, w, H), sq = page.h / 96, bh = page.h + 2 * sq;
+      assert.deepEqual([p.stars, p.watch], [shut.stars, shut.watch], `${at}: what lies on the desk stays where it lay`);
+      assert.ok(p.s <= shut.s && (p.s === shut.s || bw >= w - 16 || bh * p.s >= H - 50 - 16), `${at}: no smaller than it has to be (${shut.s.toFixed(2)} -> ${p.s.toFixed(2)})`);
+      assert.ok(p.cy - bh * p.s / 2 >= 50, `${at}: clear of the toolbar`);
+      if (p.s === shut.s && shut.spine + bw / 2 + page.h * .174 * p.s < w - 8) assert.equal(p.spine, shut.spine, `${at}: not moved without need`);
+    }
+  }
   // a star set down by hand stays there, unless that is under the book or out of sight
   const [x, y] = a5.stars.crystal0;
   assert.deepEqual([...plan(A5, { moved: { crystal0: [x - 3, y + 4] } }).stars.crystal0], [x - 3, y + 4], 'a star set down by hand stays there');

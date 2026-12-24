@@ -66,7 +66,9 @@ window.Deck = (() => {
         if (i === 1) {
           const got = prep?.src === src, im = got ? prep.im : new Image();
           if (!got) { im.alt = ''; im.decoding = 'async'; im.src = src; }
-          s.append(im);
+          // (not to be had, its book in the cloud: a bare sheet, not the browser's broken picture on it)
+          im.onerror = () => im.remove();
+          if (!im.complete || im.naturalWidth) s.append(im);
           if (late) {
             pile.style.visibility = 'hidden';
             Promise.race([prep.done, new Promise((r) => setTimeout(r, 700))]).then(() => { pile.style.visibility = ''; for (const c of olds) if (c.classList.contains('deck-pile')) c.remove(); });

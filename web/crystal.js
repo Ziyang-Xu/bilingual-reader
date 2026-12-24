@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1798074170';
-import { along, roomLight } from './daytime.js?v=1798074170';
+import { ROOM } from './chamber.js?v=1798077826';
+import { along, roomLight } from './daytime.js?v=1798077826';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

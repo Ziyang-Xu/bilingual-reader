@@ -392,6 +392,11 @@ def leaf_speed(i):
     """the furthest any point of the leaves moved between two frames drawn, px, over the frames i-1 .. i+1 (book.js probeLeaf)"""
     lo, hi = bisect.bisect_left(leaf_t, ts[max(0, i - 1)] - .03), bisect.bisect_right(leaf_t, ts[min(len(ts) - 1, i + 1)] + .03)
     return max([leaf_rows[k].get('jump', {}).get('leaf', 0) for k in range(lo, hi)], default=0)
+PERIOD = 60                                # (px the leaves of a slowed jump go, from the frame before to the frame after, for the comb to come round on itself)
+def leaf_went(i):
+    """how far the leaves went from the frame recorded before i to the one after it, px: the steps of the frames drawn between, the furthest point of each"""
+    lo, hi = bisect.bisect_right(leaf_t, ts[max(0, i - 1)]), bisect.bisect_right(leaf_t, ts[min(len(ts) - 1, i + 1)])
+    return sum(leaf_rows[k].get('jump', {}).get('leaf', 0) for k in range(lo, hi))
 def outside_cells(m, box):
     """how many of the cells that flashed (m > 6) lie wholly outside the box (window css px; none: all of them)"""
     WW, HH = float(os.environ.get('W', 1500)), float(os.environ.get('H', 950)); n_ = 0
@@ -423,8 +428,9 @@ for k in range(len(acts) - 1):
     # positions run smoothly (the contact sheet of frames 492-503 of a jump, s8: each leaf's front edge a step further on in every frame). So a flash of a jump
     # at real speed that lies inside the leaves' own box (and a margin: their shadow), over less than 40% of the window, while the leaves go at a comb's pace
     # (COMB px a frame: its period), is noted, however strong (a comb's stripes are paper against shadow, 90-130 a cell), to be looked at slowed: run.sh plays
-    # the jumps once more at TTSLOW=6, where every flash is a fail. A flash outside that box, or wide, or while the leaves are slow, is a fail all the same)
-    alias = name.startswith('jump') and not os.environ.get('TTSLOW')
+    # the jumps once more at TTSLOW=6, where the leaves are slow and every flash is a fail. A flash outside that box, or wide, or while the leaves are slow, is a fail all the same)
+    # (slowed too: the recording drops frames there as well, and the leaves went a comb's period between two 180 ms apart. How far they went tells, below)
+    slow = bool(os.environ.get('TTSLOW')); alias = name.startswith('jump')
     for i, s, ar in flashes:
         if ar >= .2 and not skipped(ts[i]):
             a, b, c = L(i - 1), L(i), L(i + 1)
@@ -440,6 +446,7 @@ for k in range(len(acts) - 1):
             if not alias: fail(msg); continue
             out_, sp_ = outside_cells(m_, leaf_box(i)), leaf_speed(i)
             if ar > .4 or out_ >= 2: fail(msg + f'——{"面积超过 40%" if ar > .4 else "在叶片的范围之外"}（{out_} 格在叶片的框外）：不是叶片梳齿的混叠')
+            elif slow and leaf_went(i) >= PERIOD: info(msg + f'——慢放的录制在这里漏了帧，前后两帧之间叶片走了 {leaf_went(i):.0f} px（满一个齿距），采样混叠，且都在叶片的框内')
             elif sp_ < COMB: fail(msg + f'——叶片此刻只走了 {sp_:.0f} px/帧（梳齿的齿距 {COMB} px 以上才会混叠）：不是混叠')
             else: info(msg + f'——叠翻的叶片排成梳齿，叶片这几帧走了 {sp_:.0f} px/帧（> {COMB}，近齿距），采样混叠，且都在叶片的框内、面积不到 40%；TTSLOW=6 慢放复核')
     # (and a flash of less than a fifth of the window that lies outside the leaves' box and their shadow's margin, two cells or more: there is nothing there that

@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798074170';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798074170';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798074170';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798074170';
-import { viewReady } from './outdoor.js?v=1798074170';
-import { mountsReady } from './mounts.js?v=1798074170';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798074170';
-import { ROOM, MAP_ON } from './chamber.js?v=1798074170';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798074170';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798074170';
-import { outOf } from './cull.js?v=1798074170';
-import { letGo } from './letgo.js?v=1798074170';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798074170';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798074170';
+import { deskLamp } from './desklamp.js?v=1798077826';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798077826';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798077826';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798077826';
+import { viewReady } from './outdoor.js?v=1798077826';
+import { mountsReady } from './mounts.js?v=1798077826';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798077826';
+import { ROOM, MAP_ON } from './chamber.js?v=1798077826';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798077826';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798077826';
+import { outOf } from './cull.js?v=1798077826';
+import { letGo } from './letgo.js?v=1798077826';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798077826';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798077826';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798074170';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798074170';
-import { deskWatch } from './deskwatch.js?v=1798074170';
-import { makePost } from './post.js?v=1798074170';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798074170';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798077826';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798077826';
+import { deskWatch } from './deskwatch.js?v=1798077826';
+import { makePost } from './post.js?v=1798077826';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798077826';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -2455,6 +2455,7 @@ function fall(t, D) {
 // the camera looks through the same (pose): over the book everything is where the reader has it,
 // and from further off it is a book on a desk.
 const RV = { m: 1, x: 0, y: 0, H: 0, set: false };    // as the reader is laid out (H: a page's height, px)
+let movedTill = 0;                                    // (the desk moved with the drawer, its book as it was made till then at most: lyingMade)
 let rvFrom = null, rvT0 = 0, rvMs = 0, rvNext = null, rvClock = null;
 const bez = (x1, y1, x2, y2) => (t) => {
   let lo = 0, hi = 1;
@@ -2487,7 +2488,9 @@ function deskSeen() {
   if (!g || !S.book) return;
   // (a deck's sheet lies on the table with the others, a few mm of paper under it; a book on its boards)
   const next = { ...rvOf(g, S.book), zt: deckUp() ? -2 : -thickOf(g.H, S.book, S.units[S.ui]?.[0] ?? 1).r - boardOf(g.H, S.book) - .3 };
-  if (/^drawer/.test(document.documentElement.dataset.vt || '') && RV.set) { rvNext = next; return; }
+  const moving = /^drawer/.test(document.documentElement.dataset.vt || '') && RV.set;
+  movedTill = moving ? performance.now() + 8000 : 0;
+  if (moving) { rvNext = next; return; }
   rvNext = null;
   RV.zt = next.zt;
   if (rvSet(next, mounted ? 650 : 0)) starsPlace(mounted ? 650 : 0);
@@ -3325,7 +3328,8 @@ function deskDraw(m, only) {
   if (take) { roomTake(); shelf.crystals.quiet(false); lookAgain(); }
   const glow = !m && !live && pageGlow();
   if (take || glow) frame();
-  if (live && lying?.live && !tl && !document.body.classList.contains('bk-leaf')) trueApply(lying);
+  // (not while the desk is on its way with the drawer: the pages lie where they will be, and are measured there)
+  if (live && lying?.live && !lying.held && !tl && !rvFrom && !rvNext && !document.body.classList.contains('bk-leaf')) trueApply(lying);
   lyingShow(false);
   if (key && !m) deskStill = rvFrom || rvNext ? '' : key;
   if (m) return;
@@ -3399,22 +3403,29 @@ function lyingState() {
   // layout: the blank paper, and the reader's pages as they are)
   const pics = tbWants() ? trueFaces(g, p) : null;
   const key = rest + (pics ? SIDES.map((s) => bmId(pics[s])).join() : '0');
-  return { g, p, sheets, pics, key, rest, dpr };
+  return { g, p, sheets, pics, key, rest, dpr, what: [S.book.id, p, sheets].join() };
 }
 function lyingMade() {
   if (lying && lying.fr.parent !== R.scene) lying = null;
   // (nor while a turn is in hand: the new pages laid out before the leaf is up — a jump's, its stacks changed — were the model made anew
   // for a frame or two, the spread it goes to seen before the leaf that uncovers it)
   if (lying && (leafUp() || (TT && S.turn.state !== 'idle'))) return lying;
+  // (nor while the desk is moved aside for the drawer: the book goes with the desk as it lies there, lit; made anew in the new size its pictures were
+  // not there yet, and the reader's bare pages stood in for it half a second, white, no lamp on them)
+  if (lying?.live && (rvFrom || rvNext)) return lying;
   // (no pages laid out to go under: the one made before. A move still under way does not hold it
   // back: drawn when the scene has just gone from over a book newly set, the last book's lay there)
   const st = lyingState();
   if (!st) return lying;
-  const { g, p, sheets, pics, key, rest, dpr } = st;
-  if (lying && key === lyingKey) return lying;
+  const { g, p, sheets, pics, key, rest, dpr, what } = st;
+  // (as it was made for: also when the desk came back before the pictures for its other size were there)
+  if (lying && key === lyingKey) { lying.held = false; return lying; }
+  // (the desk moved and the book drawn larger or smaller with it: till its pictures are there in the new size it is seen as it was made, as much
+  // larger or smaller by the camera. Taken away for the reader's flat pages and put back a second later, it was two books by turns)
+  if (lying?.live && !pics && lying.what === what && performance.now() < movedTill) { lying.held = true; lying.maps = null; return lying; }
   // (the model as it was, but a sheet's picture come anew — the translation as the reader's page has set its type, asked for once the page is
   // laid out — put on it in place: not the model made again, shaders and all, a tenth of a second the frame drawn then)
-  if (lying?.live && pics && rest === lyingRest && retex(lying, pics)) { lyingKey = key; return lying; }
+  if (lying?.live && pics && rest === lyingRest && retex(lying, pics)) { lyingKey = key; lying.held = false; return lying; }
   // (the model it replaces let go of after the new one is made, not before: its shaders still held, the new one's are found in three's cache and
   // not linked over again, ~100 ms the frame drawn then, as often as the layout measured differed by a half pixel — a fill's move)
   const old = lying;
@@ -3429,7 +3440,7 @@ function lyingMade() {
   lying = pics ? build(g, pics, S.book, p)
     : build({ ...g, vp: g.vp && PAPER, rp: g.rp && PAPER },
       { verso: face(sheets[0]), recto: face(sheets[1]), vbase: sheet(4, 4), rbase: sheet(4, 4) }, S.book, p);
-  lying.live = !!pics;
+  lying.live = !!pics; lying.what = what;
   if (pics) { trueInk(lying); warmSoon(1500); }
   setPlace(lying); setPhi(lying, 0, light()); markMove(lying, 1);
   // (a program is let go of with the last material that has it, and taken up by a material as the program is found for it: the old
@@ -3487,6 +3498,17 @@ function trueFaces(g, p) {
     Faces.need(p, 20000, SIDES, undefined, () => facesAsk === ask && ok()).then(() => { if (facesAsk === ask) { facesAsk = ''; redesk(); } });
   }
   return null;
+}
+// the pictures of the page laid out now had (ms: waited for as long as that), and the desk drawn with them: so that what comes next into sight
+// is the book, not its flat pages first (app.js, steady)
+async function trueReady(ms) {
+  const p = S.units[S.ui]?.[0];
+  if (!TB || !R || p === undefined || deckUp() || !deskWanted()) return;
+  const f = await Faces.need(p, ms, SIDES);
+  // (not there in that time, its letters changed: the book as it was till they are, and then they are put on it, lyingMade)
+  if (!have(f)) movedTill = performance.now() + 8000;
+  cancelAnimationFrame(deskRaf);
+  await deskNow(true);
 }
 // the model of the book as the reader has it laid out, made of the pictures: seen in place of the
 // reader's pages (put out of sight, but still there to be clicked: bk-true), or not yet / not now (a
@@ -3587,7 +3609,7 @@ function inkSvg(x, node, alpha) {
   }
 }
 function trueInk(sc, sides = [0, 1]) {
-  if (!sc?.ink) return;
+  if (!sc?.ink || sc.held) return;                         // (held: the pages it is drawn from are of another size than it, lyingMade)
   const dpr = devicePixelRatio || 1, sel = getSelection();
   for (const i of sides) {
     const host = document.querySelector(HOSTS[i]), ink = sc.ink[i];
@@ -3849,7 +3871,7 @@ let blankInk = null;                                 // (the layer of marks a mi
 async function trueTurnOk(pt, n) {
   // (a jump of several pages too: the leaf on top goes over, the stacks change under it; played on the curl's canvas instead, a frame of
   // the reader's flat pages was seen between the model and the canvas)
-  if (!TT || tl || !lying?.live || !document.body.classList.contains('bk-true')) return false;
+  if (!TT || tl || !lying?.live || lying.held || !document.body.classList.contains('bk-true')) return false;
   // (waited for no longer than the turn waits for its pictures, app.js turnTo, and a little for the sheets the server has just made
   // and sends: not for ever; lacking any of them, trueTurn lets the old leaf turn)
   const left = Math.max(600, (S.turn.deadline || 0) + 600 - performance.now());
@@ -4143,7 +4165,7 @@ function trueTurnEnd() {
   // the new model is the one shown from here: its block back in it (and at its own height), the old one gone
   old.root.remove(shown); shown.position.z = T.z0; nw.root.add(shown);
   mark('swap');
-  lying = nw; lyingKey = T.st.key; lyingRest = T.st.rest; lyingDrop_(old);
+  lying = nw; nw.what = T.st.what; lyingKey = T.st.key; lyingRest = T.st.rest; lyingDrop_(old);
   mark('drop');
   // (the reader's turned rows gone first, then the frame: with a `.row.turning` still in the layer the model is put away for that frame — trueShow —
   // and the legacy light taken, a flash at every landing and a stop of a tenth of a second and more with the lamp lit)
@@ -4231,7 +4253,7 @@ async function trueDone(sc) {
   const was = TRACE ? still() : null;                // (for tests: the last picture of the scene and the first of the desk, compared)
   const dbg = TRACE ? { lens0: tbLens, map0: trueMap(sc).map((m) => m.s), pose0: { ...pose() }, zt: sc.zt } : null;
   lyingDrop();
-  lying = sc; sc.live = true; lyingKey = st.key; lyingRest = st.rest; scene = null;
+  lying = sc; sc.live = true; sc.what = st.what; lyingKey = st.key; lyingRest = st.rest; scene = null;
   trueInk(sc);
   sc.fr.visible = sc.shadow.visible = false;
   mounted = false;
@@ -4469,7 +4491,8 @@ function redesk() {
   if (FACE) return;
   if (!deskRaf) deskRaf = requestAnimationFrame(deskNow);
 }
-async function deskNow() {
+// (at: true where it is drawn for a window not seen yet, held behind a picture of the last: there at once, it does not come up out of nothing)
+async function deskNow(at) {
   deskRaf = 0;
   if (mounted || cur || (S.resizing && deskUp)) return;
   if (!deskWanted()) { trueSet(false); if (deskUp) {   // (pages side by side or one above the other: the reader's own are seen)
@@ -4500,7 +4523,7 @@ async function deskNow() {
   if (R.c.width !== Math.round(innerWidth * (devicePixelRatio || 1)) || R.c.height !== Math.round(innerHeight * (devicePixelRatio || 1))) { sizeTo(); fitTable(); }
   if (!deskUp) {
     deskTake();
-    if (deskUp) R.c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+    if (deskUp && at !== true) R.c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
   } else if (!justLanded()) deskFrame();
 }
 if (!FACE) {
@@ -6567,7 +6590,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798074170')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798077826')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
@@ -6637,7 +6660,7 @@ function setDeskLensHeld(held) {
   rec.g.visible = !held;
   if (mounted && R) frame(); else if (deskUp) redesk();
 }
-window.BookAnim = { deskSeen, deskMove, deskDepth, readerView, open, close, reach, ok, markLook, caseLook, bendLook, lampLook, busy, skip, rush,
+window.BookAnim = { trueReady, deskSeen, deskMove, deskDepth, readerView, open, close, reach, ok, markLook, caseLook, bendLook, lampLook, busy, skip, rush,
   openShelf, leaveShelf, closeShelfNow, shelfKey, shelfZoom, choose, openMap, notesView, notesDesk,
   flipDeskWatch, lensScreenPos, setDeskLensHeld, deskCrop, deskCropDone, deskAnew, trueRelease, trueTurnOk, trueTurn, trueAhead: () => TT, leafBusy: () => !!tl, leafSlow: TTS,
   shelfOpen: () => browsing || !!cur?.shelf, fromSheets: () => browsing && !!sheets };
@@ -6645,7 +6668,7 @@ window.BookAnim = { deskSeen, deskMove, deskDepth, readerView, open, close, reac
 window.__bkState = () => ({ busy: !!cur, browsing, sheets: !!sheets, u: cam.u, shelf: !!shelf?.grp.parent, stage: cur?.stage, mounted, scene: !!scene, phi: scene?.phi, pr: scene?.pr, place: scene?.place,
   pos: scene?.root.position.toArray(), nan: scene && (() => { const o = []; scene.root.traverse((m) => { const a = m.geometry?.attributes?.position?.array; if (a && a.some((v) => !Number.isFinite(v))) o.push(m.renderOrder + ':' + a.length); }); return o; })(), quat: scene?.root.quaternion.toArray(), cam: { ...cam }, Tz: scene && [scene.left.Tz, scene.right.Tz], B });
 // (for tests: the leaf turning, simulated, as it is now; the scene's renderer and a frame drawn on demand, for timing the parts of one)
-window.__bkDbg = { stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), cups: () => cups(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
+window.__bkDbg = { stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, held: !!lying?.held, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), cups: () => cups(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
 window.__tbLeaf = () => {
   if (!tl) return null;
   // (every leaf of the turn, a jump's six as the one: how far each is under the page it is over — the one it left or the one it comes to —, how far its rows are

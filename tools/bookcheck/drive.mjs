@@ -121,6 +121,10 @@ const key = async (k) => {
   for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, windowsVirtualKeyCode: VK[k] ?? k.toUpperCase().charCodeAt(0), text: type === 'keyDown' && k.length === 1 ? k : undefined });
 };
 
+// (a book whose file has changed since has another id, and is not in the catalogue: said at once. Not found half way, it left the study open over all that came after)
+const known = await fetch(`${BASE}/api/library`).then((r) => r.json()).then((l) => new Set(l.books.map((b) => b.id)), () => null);
+const gone = known ? BOOKS.map(([b]) => b).filter((b) => !known.has(b)) : [];
+if (gone.length) { console.error(`bookcheck: not in the library: ${gone.join(', ')} (set BOOKS)`); ws.close(); process.exit(2); }
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 0, mobile: false });
 await send('Page.navigate', { url: `${BASE}/data/books.json` });
 await sleep(400);

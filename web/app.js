@@ -10,6 +10,8 @@
 const PREFS = Object.assign({ layout: 'single', fit: 'width', mode: 'layout', theme: 'light', shift: false, barPin: false, bookAnim: true,
   headScale: 1.3, headWeight: 4, hant: false, bookSize: 'real' },
   JSON.parse(localStorage.getItem('readerPrefs') || '{}'));
+// those of them a page's own picture depends on, and nothing else (the bar pinned or not, the page turned or not, took every picture again)
+const pageLook = () => { const { barPin, bookAnim, bookSize, shift, ...look } = PREFS; return look; };
 const S = {
   books: [], book: null, units: [], ui: 0, hover: null, pinned: null,
   sel: [],            // selected sentence fids (click = one, shift-click = range); S.pinned = sel[0]
@@ -78,7 +80,8 @@ async function init() {
   $('headScale').oninput = (e) => { PREFS.headScale = +e.target.value; savePrefs(); showHead(); fitAll(); Marks.draw(); };
   $('headWeight').oninput = (e) => { PREFS.headWeight = +e.target.value; savePrefs(); showHead(); applyChrome(); Marks.draw(); };
   $('headReset').onclick = () => { PREFS.headScale = 1.3; PREFS.headWeight = 4; savePrefs(); showHead(); applyChrome(); fitAll(); Marks.draw(); };
-  $('barPin').onclick = () => { PREFS.barPin = !PREFS.barPin; savePrefs(); rerender(applyChrome); };
+  // (the desk moved down to make room for the bar, as for the drawer: not two books faded over each other)
+  $('barPin').onclick = () => { PREFS.barPin = !PREFS.barPin; savePrefs(); resize_(applyChrome); };
   $('bookAnim').onclick = () => { PREFS.bookAnim = !PREFS.bookAnim; savePrefs(); applyChrome(); };
   $('btnShelf').onclick = (e) => { e.currentTarget.blur(); openShelfView(); };
   $('full').onclick = toggleFull;
@@ -847,7 +850,7 @@ function deskPlanFor(ref) {
   const watch = kept('studyWatch'), moved = kept('studyStars');
   return window.DeskPlan.plan({
     W: $('main').clientWidth, H: innerHeight, across: innerWidth,
-    top: c.contains('bar-pinned') || c.contains('drawer-open') ? $('bar').offsetHeight + 3 : 0,
+    top: c.contains('bar-pinned') || c.contains('drawer-open') ? $('bar').offsetHeight + 3 : 0, rest: c.contains('bar-pinned') ? $('bar').offsetHeight + 3 : 0,
     page: { w, h: w * ref.height / ref.width, edge: edgeShare(ref), deep: isDeck() ? undefined : window.BookAnim?.deskDepth?.(S.book), deck: isDeck() }, fill: PREFS.bookSize === 'fill',
     watch: { side: watch.side === 'right' ? 'right' : 'left', at: Array.isArray(watch.at) ? watch.at : null }, moved,
   });
@@ -931,10 +934,18 @@ async function steady(render, kind = 'steady') {
   document.documentElement.dataset.vt = kind;
   nameBook(true);
   const rec = VT_PROBE && /^drawer/.test(kind) ? { kind, t: Date.now() / 1000, before: bookParts() } : null;
+  // (the open book laid out otherwise, or come back to from a layout with no model of it: it came as the reader's flat pages, and stood up into a book
+  // a moment later. Its pictures had first, the window held as it was a moment longer)
+  const stood = () => (!/^(drawer|resize|lost)/.test(kind) && isBook() ? window.BookAnim?.trueReady?.(900) : null);
+  // (nothing in the background till it is over: the next pages read ahead fell due 700 ms after the click, in the middle of it, and it stood still
+  // for a second)
+  const rest = Sched.hold('look', 6000);
   const vt = vtNow = document.startViewTransition(async () => {
-    await Promise.race([shown(), new Promise((r) => setTimeout(r, 2500))]);
+    await Promise.race([shown().then(stood), new Promise((r) => setTimeout(r, 2500))]);
     window.DeskWatch?.refresh?.();                     // (drawn where it lies now, for the new picture)
     nameBook(true);
+    // (the true book is the desk's own picture, live and not yet moved: nothing of the window as it was to be faded over it, twice there)
+    if (/^drawer/.test(kind) && document.body.classList.contains('bk-true')) document.documentElement.dataset.vtlive = '1';
     if (rec) rec.after = bookParts();
   });
   if (rec) vt.ready.then(() => { rec.anims = vtAnims(); (window.__vtLog ||= []).push(rec); }, () => {});
@@ -943,8 +954,9 @@ async function steady(render, kind = 'steady') {
   vt.ready.then(move, () => window.BookAnim?.deskMove?.(0));
   try { await vt.updateCallbackDone; } catch (e) { /* (skipped: a newer one) */ }
   vt.finished.catch(() => {}).finally(() => {
+    rest();
     if (vtNow !== vt) return;
-    vtNow = null; delete document.documentElement.dataset.vt; nameBook(false);
+    vtNow = null; delete document.documentElement.dataset.vt; delete document.documentElement.dataset.vtlive; nameBook(false);
   });
 }
 
@@ -1140,7 +1152,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798074170';
+    el.src = 'pagecurl.js?v=1798077826';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1495,7 +1507,7 @@ const Faces = (() => {
   const enqueue = (e, urgent) => { (urgent ? q.unshift(e) : q.push(e)); pump(); };
   // (v: this code's version: new code paints the pages anew, and the server's Chrome takes it up)
   const ver = document.querySelector('script[src*="app.js"]')?.src.split('v=')[1] || '';
-  const cfg = (pane = S.pane) => JSON.stringify({ pw: pane[0], ph: pane[1], dpr: devicePixelRatio, prefs: PREFS, font: localStorage.getItem('zhFont'), v: ver, ...(S.anew ? { anew: S.anew } : {}) });
+  const cfg = (pane = S.pane) => JSON.stringify({ pw: pane[0], ph: pane[1], dpr: devicePixelRatio, prefs: pageLook(), font: localStorage.getItem('zhFont'), v: ver, ...(S.anew ? { anew: S.anew } : {}) });
   // the translation as this browser set it (fitAll): fitted again by the server's Chrome, another
   // version, it came out a hair different and the type moved as the turn began and as it ended
   const fit = (p, side) => {
@@ -1567,7 +1579,7 @@ const Faces = (() => {
   function sizes(j) {
     const p = S.units[j]?.[0];
     if (p == null || !hasPage(S.book, p) || modeNow() !== 'layout' || isNative()) return;
-    const book = S.book.id, c = cfg(), prefs = JSON.stringify(PREFS), font = localStorage.getItem('zhFont');
+    const book = S.book.id, c = cfg(), prefs = JSON.stringify(pageLook()), font = localStorage.getItem('zhFont');
     enqueue({ go: () => fetch(`api/fit?${new URLSearchParams({ book, p, cfg: c })}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((f) => {
@@ -1635,7 +1647,8 @@ const Faces = (() => {
 function fitPage(ref, n) {
   const tb = layoutNow() === 'tb' && modeNow() === 'layout';
   // scale: n pages side by side in a pane (tb: the whole window width)
-  const gap = 6, pad = 12 + 2;                             // .pane padding 2×6 px (+2 against rounding)
+  const pair = n > 1 && !isDeck();                          // (two pages of a book side by side: a spread, meeting at its spine)
+  const gap = pair ? 0 : 6, pad = 12 + 2;                  // .pane padding 2×6 px (+2 against rounding)
   const sb = PREFS.fit === 'page' ? 0 : 10;                 // room for a thin scrollbar
   const book = isBook() && n === 1, deck = isDeck() && n === 1;
   // the open book on the desk: how large, where in the window, and what lies beside it
@@ -1650,7 +1663,7 @@ function fitPage(ref, n) {
   // the book: room on each side for the stack of pages, as if all of them lay on that side
   const scale = (w) => {
     const k = (w - gap * (n - 1)) / (n * ref.width * (book ? 1 + edgeShare(ref) : 1));
-    return PREFS.fit === 'page' ? Math.min(k, (tb ? (paneH - gap) / 2 : paneH) / ref.height) : k;
+    return PREFS.fit === 'page' ? Math.min(k, (tb ? (paneH - 6) / 2 : paneH) / ref.height) : k;
   };
   let k = scale(paneW);
   if (desk) k = Math.min(k, desk.s * pageMm(ref) / ref.width);
@@ -1667,7 +1680,7 @@ function fitPage(ref, n) {
   }
   // (laid out by the desk's plan: the server's pictures of the pages asked for at a pane that gives just this size)
   const pane = desk && book ? [(ref.width * k + .5) * (1 + edgeShare(ref)), Math.max(paneH, Math.ceil(ref.height * k) + 2)] : [paneW, paneH];
-  return { tb, gap, book, deck, desk, k, pane };
+  return { tb, pair, book, deck, desk, k, pane };
 }
 // the pane another book's page (d, its data) will have once that book is open: laid out for a moment in its place, all as it was before
 // anything is drawn
@@ -1707,7 +1720,7 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
   (S.mmH ||= {})[S.book.id] = pageMm(ref) * ref.height / ref.width;   // the page's height (book.js: how thick the book)
   unit.forEach((p, j) => { for (const para of datas[j]?.paras || []) for (const s of para) { S.sent.set(fid(p, s.id), s); S.order.push(fid(p, s.id)); } });
   applyChrome();
-  const { tb, gap, book, deck, desk, k, pane } = fitPage(ref, unit.length);
+  const { tb, pair, book, deck, desk, k, pane } = fitPage(ref, unit.length);
   S.desk = desk;
   if (desk) desk.page = { w: pageMm(ref), h: pageMm(ref) * ref.height / ref.width };
   S.deskRef = desk ? ref : null;                              // (the desk set out anew: 桌面复位)
@@ -1722,6 +1735,7 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
   for (const b of [pagebox, trans]) for (const c of [...b.children]) if (!c.classList.contains('turning') && !(keepDeck && (c.classList.contains('deck-pile') || c.classList.contains('deck-stack')))) c.remove();
   const origRow = row(pagebox);
   const transRow = modeNow() === 'layout' && !deck ? row(tb ? pagebox : trans) : null;
+  if (pair) for (const r of [origRow, transRow]) r?.classList.add('pair');
 
   const origJobs = [], transSheets = [];
   unit.forEach((p, j) => {
@@ -1731,8 +1745,11 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
     so.dataset.p = p; if (st) st.dataset.p = p;
     if (!d) return;
     // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet (a deck's slide is its picture, nothing grown under it)
-    if (!deck) Parchment.apply(so, seedFor(d, p, 0, book), ref.height / ref.width, book ? 'r' : null);
-    if (st) Parchment.apply(st, seedFor(d, p, 1, book), ref.height / ref.width, book ? 'l' : null);
+    // (r, l: the side its spine is on, which has no worn edge)
+    const spine = pair ? (j ? 'l' : 'r') : null;
+    if (spine) for (const e of [so, st]) e?.classList.add('spine-' + spine);
+    if (!deck) Parchment.apply(so, seedFor(d, p, 0, book), ref.height / ref.width, book ? 'r' : spine);
+    if (st) Parchment.apply(st, seedFor(d, p, 1, book), ref.height / ref.width, book ? 'l' : spine);
     S.sheets.set(p, so);
     origJobs.push(d.kind === 'pdf' ? renderPdf(so, d, p) : renderEpub(so, d, p, token));
     // Start loading the hidden-text translation EPUB iframe concurrently with the original iframe
@@ -2793,7 +2810,7 @@ function placeOwn(layer, s, p, col) {
 // puts them back without measuring. Keyed by the unit, its scale, the settings and its text.
 const FITS = new Map();
 function fitKey() {
-  return [S.book.id, S.ui, S.k.toFixed(4), JSON.stringify(PREFS), localStorage.getItem('zhFont'), S.placed.map((q) => q.el.textContent.length).join(',')].join('|');
+  return [S.book.id, S.ui, S.k.toFixed(4), JSON.stringify(pageLook()), localStorage.getItem('zhFont'), S.placed.map((q) => q.el.textContent.length).join(',')].join('|');
 }
 function fitAll() {
   if (!S.book || !S.placed.length) { fitAllNow(); return setByHand(); }

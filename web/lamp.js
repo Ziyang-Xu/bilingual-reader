@@ -21,7 +21,8 @@ const Lamp = (() => {
   const face = /[?&]face=/.test(location.search);
   let el = null, box = null, knob = null;
 
-  const on = () => !face && L.on && (document.body.classList.contains('book') || document.body.classList.contains('deck'));
+  const LIT = ['book', 'deck', 'spread'];                 // (what lies on the desk under it: an open book, a sheet of a deck, two spreads side by side)
+  const on = () => { const c = document.body.classList; return !face && L.on && !c.contains('mode-list') && LIT.some((k) => c.contains(k)); };
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -92,22 +93,36 @@ vec3 lampTable(vec3 p, float seen) {
 
   // ------------------------------------------------------------------ where it stands
   let memo = null;
+  // where in the window it is aimed at [x, y, k]: a place on the desk, set with the drawer shut. The desk moved aside for the drawer (deskplan.js, shut),
+  // the light goes with it, and as much smaller (k) as it is
+  function aimed() {
+    const d = typeof S !== 'undefined' && S.desk, q = d?.shut, x = L.x * innerWidth, y = L.y * innerHeight;
+    if (!q) return [x, y, 1];
+    const k = d.s / q.s;
+    return [d.spine + (x - q.spine) * k, d.cy + (y - q.cy) * k, k];
+  }
+  // the same the other way: the window's px as L has it
+  function aimFrom(x, y) {
+    const d = typeof S !== 'undefined' && S.desk, q = d?.shut, k = q ? d.s / q.s : 1;
+    return q ? [q.spine + (x - d.spine) / k, q.cy + (y - d.cy) / k] : [x, y];
+  }
   // the lamp as it stands now: its bulb S, its shade's axis D (and across it U), its cone, its aim
   // A on the page, its shade (for desklamp.js)
   // (as the reader sees it: its px. The bulb is a thing of the desk, where the study has it; the aim
   // and the pool are on the reader's pages. book.js, readerView: how the reader looks at the desk)
   function rig() {
     const view = window.BookAnim?.readerView?.() || null;
-    const W = innerWidth, H = innerHeight, key = [W, H, L.x, L.y, L.size, L.oval, L.high, view ? [view.m.toFixed(4), view.x.toFixed(1), view.y.toFixed(1)] : ''].join();
+    const W = innerWidth, H = innerHeight, aim = aimed();
+    const key = [W, H, ...aim, L.size, L.oval, L.high, view ? [view.m.toFixed(4), view.x.toFixed(1), view.y.toFixed(1)] : ''].join();
     if (memo?.key === key) return memo;
-    const u = H / 950, A = [L.x * W, L.y * H, 0];
+    const u = H / 950 * aim[2], A = [aim[0], aim[1], 0];
     // one place on the desk, behind and to the left of where one reads, its shade clear of the
     // window as the reader shows it, its foot in sight from the study: whatever the camera does, it
     // stays there; aiming it (the knob) only turns its shade. (A library lamp, its bulb about a foot
     // over the desk)
     const onDesk = [-0.6 * H, -0.08 * H, (L.high + 0.32) * H];
     const S = view ? [view.x + view.m * (onDesk[0] - W / 2), view.y + view.m * (onDesk[1] - H / 2), view.zt + view.m * (onDesk[2] - (view.base ?? view.zt))] : onDesk;
-    const R = turned(S, A, W, H);
+    const R = turned(S, A, W * aim[2], H * aim[2]);
     memo = { ...R, A, key, u, size: 110 * u, high: L.high, view };
     return memo;
   }
@@ -312,7 +327,8 @@ void main() {
     const lit = on();
     el.hidden = box.hidden = !lit;
     document.getElementById('lampBtn')?.classList.toggle('on', L.on);
-    knob.style.left = `${L.x * 100}%`; knob.style.top = `${L.y * 100}%`;
+    const [ax, ay] = aimed();
+    knob.style.left = `${ax / innerWidth * 100}%`; knob.style.top = `${ay / innerHeight * 100}%`;
     const v = lit ? vals() : null;
     if (lit) paintLight(v);
     paintCast(v);
@@ -355,7 +371,8 @@ void main() {
       knob.setPointerCapture(e.pointerId);
       let next = null, raf = 0;
       const move = (ev) => {
-        next = [clamp(ev.clientX / innerWidth, -0.2, 1.2), clamp(ev.clientY / innerHeight, -0.2, 1.2)];
+        const [x, y] = aimFrom(ev.clientX, ev.clientY);
+        next = [clamp(x / innerWidth, -0.2, 1.2), clamp(y / innerHeight, -0.2, 1.2)];
         // (at most once a frame, however fast the pointer reports)
         raf ||= requestAnimationFrame(() => { raf = 0; [L.x, L.y] = next; paint(); });
       };

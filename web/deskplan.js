@@ -77,7 +77,29 @@ const DeskPlan = (() => {
   // keeps its place)
   // watch: { side: 'left' | 'right', at: [x, y] | null (where it was set down, desk mm) }, or null
   // moved: { crystal0: [x, y], ... } those set down by hand
-  function plan({ W, H, top = 0, page, fill = false, watch = null, moved = {}, across = W }) {
+  // rest: what covers its head while the drawer is shut
+  //
+  // The drawer open takes a third of the window. The desk stays as it is, everything on it where it lay, and is only moved aside, as far as
+  // the book needs to be clear of the drawer; the book is drawn smaller only if it has no room at that. (It was laid out anew in what was left,
+  // the watch's column with it: the print a quarter smaller, in a small window nearly half, each time one looked something up.)
+  function plan(o) {
+    const { W, H, top = 0, rest = top, page, across = W } = o;
+    if (W >= across || page.deck) return lay(o);
+    const p = lay({ ...o, W: across, top: rest }), [bw, bh] = open(page), mark = page.h * .174, right = o.watch?.side !== 'right';
+    const s = Math.min(p.s, (W - 2 * GAP) / bw, (H - top - 2 * GAP) / bh), half = bw / 2 * s;
+    // (the bookmark beside it kept in sight too, where there is room for it)
+    const spine = Math.round(Math.max(GAP + half, Math.min(p.spine, W - GAP - half - (right ? mark * s : 0))));
+    const cy = Math.round(p.cy + (p.s - s) * bh / 2 + Math.max(0, top + GAP - (p.cy + (p.s - s) * bh / 2 - bh * s / 2)));
+    // (shut: how it lies with the drawer shut, for what is aimed at a place in the window: lamp.js)
+    return { ...p, s, spine, cy, pad: padOf(W, H, top, spine, cy), shut: { s: p.s, spine: p.spine, cy: p.cy } };
+  }
+  // the reader's own padding that has the book's middle there
+  function padOf(W, H, top, spine, cy) {
+    const pad = { left: Math.max(0, 2 * spine - W), right: Math.max(0, W - 2 * spine), top: Math.max(top, 2 * cy - H) };
+    pad.bottom = Math.max(0, pad.top - (2 * cy - H));
+    return pad;
+  }
+  function lay({ W, H, top = 0, page, fill = false, watch = null, moved = {}, across = W }) {
     const deck = page.deck ? deckOf(page) : null;
     const [bw, bh] = deck ? [deck.l + deck.r, deck.bh] : open(page);    // mm, the open book (a deck with its pile)
     const roomy = wide(across, H);
@@ -139,13 +161,8 @@ const DeskPlan = (() => {
       seen[c.id] = !!p;
       if (p) discs.push([p[0], p[1], c.r * .9]);
     });
-    const pad = {
-      left: Math.max(0, 2 * spine - W), right: Math.max(0, W - 2 * spine),
-      top: Math.max(top, 2 * cy - H),
-    };
-    pad.bottom = Math.max(0, pad.top - (2 * cy - H));
     return {
-      s, spine, cy, pad, column, lie,
+      s, spine, cy, pad: padOf(W, H, top, spine, cy), column, lie,
       watchHome: [Math.round(wx), Math.round(wy)],
       watch: at, stars, seen, keep: { win, wins, rects },
     };

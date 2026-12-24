@@ -3,7 +3,7 @@
 // the interruption a moment after, then how long till the lifecycle is idle again (it must be about the turn's own time, not the watchdog's
 // 30 s) and whether anything threw. A deck is turned the same way (deck.js). Also a slide deck taken in the study (book.js openDeck: its volume drawn
 // from the pile or a case, its sheets laid on the desk) from a book and from a deck, and interrupted half way: Escape, another book asked for,
-// a resize, reduced motion, the slide's picture not to be had. After each: no sheets in the scene, no class of the study left, nothing on the move.
+// a resize, reduced motion, the slide's picture not to be had. And what is done to an open book by lamplight, filmed: no flash (TELL=1: each one's figures; FILM=dir: the frames of one that flashed). After each: no sheets in the scene, no class of the study left, nothing on the move.
 //   BASE=http://127.0.0.1:8766 node tools/dev/stress.mjs
 // env: BOOK (id:page, a book read in the model), OTHER (id the book switch goes to), DECK (id:page), PORT (9337), LIMIT (ms a lifecycle may take to
 // settle, 6000), ONLY (comma: names of the cases)
@@ -43,7 +43,9 @@ try {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   let id = 0; const pend = new Map();
   const send = (method, params = {}) => new Promise((r) => { pend.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  let film = null;                                       // (the frames as the browser shows them, while filmed)
   ws.onmessage = (m) => { const d = JSON.parse(m.data);
+    if (d.method === 'Page.screencastFrame') { film?.push([d.params.metadata.timestamp, d.params.data]); send('Page.screencastFrameAck', { sessionId: d.params.sessionId }); return; }
     if (pend.has(d.id)) { pend.get(d.id)(d.result ?? { error: d.error }); pend.delete(d.id); return; }
     if (d.method === 'Runtime.exceptionThrown') con.push(`EXC ${(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text).slice(0, 240)}`);
     if (d.method === 'Runtime.consoleAPICalled' && /error|warn/.test(d.params.type)) con.push(`${d.params.type} ${d.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 200)}`); };
@@ -53,10 +55,10 @@ try {
   const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); return r.result?.value ?? r.exceptionDetails?.exception?.description; };
   const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 0, mobile: false });
   const key = async (k, vk) => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, windowsVirtualKeyCode: vk }); };
-  const open = async (book, page, away) => {
+  const open = async (book, page, away, sky = 'day') => {
     await size(W, H);
     await send('Page.navigate', { url: `${BASE}/data/books.json` }); await sleep(300);
-    await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); localStorage.setItem('deskPile', ${JSON.stringify(JSON.stringify({ max: 8, list: [DECK, OTHER, DECK2].map((id) => ({ id, s: 0 })) }))}); ${away ? `localStorage.setItem('stressAway', '${away}');` : ''} 1`);
+    await ev(`localStorage.clear(); localStorage.setItem('studySky','${sky}'); localStorage.setItem('deskPile', ${JSON.stringify(JSON.stringify({ max: 8, list: [DECK, OTHER, DECK2].map((id) => ({ id, s: 0 })) }))}); ${away ? `localStorage.setItem('stressAway', '${away}');` : ''} 1`);
     await send('Page.navigate', { url: `${BASE}/#book=${book}&page=${page}` });
     await sleep(9000);
     // (the opening itself over too: on a busy machine it lasts longer than those 9 s, and a key pressed meanwhile does nothing)
@@ -89,7 +91,64 @@ try {
     while (Date.now() - t0 < 40000) { const s = JSON.parse(await state()); if (s.st === 'idle') return Date.now() - t0; await sleep(50); }
     return Infinity;
   };
+  // what is done, filmed in real time: how far the window's brightness (its mean, 0..255) went out of what it was before and is after: a white flash, a
+  // black one. (A drawer opened by lamplight once showed the bare white pages for a quarter of a second, and no still, nor any look at the state, told)
+  const flash = async (go, ms) => {
+    film = [];
+    await send('Page.startScreencast', { format: 'jpeg', quality: 60, everyNthFrame: 1, maxWidth: 480, maxHeight: 300 });
+    await sleep(150);
+    await go(); await sleep(ms);
+    await send('Page.stopScreencast');
+    const frames = film.sort((a, b) => a[0] - b[0]); film = null;
+    const mean = JSON.parse(await ev(`(async (l) => { const x = new OffscreenCanvas(16, 10).getContext('2d', { willReadFrequently: true }), out = [];
+      for (const b of l) { const im = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b)).blob(), { resizeWidth: 16, resizeHeight: 10, resizeQuality: 'high' });
+        x.drawImage(im, 0, 0); im.close(); const d = x.getImageData(0, 0, 16, 10).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; out.push(s / 160); }
+      return JSON.stringify(out); })(${JSON.stringify(frames.map((f) => f[1]))})`));
+    const lo = Math.min(mean[0], mean.at(-1)), hi = Math.max(mean[0], mean.at(-1));
+    const f = { up: 0, down: 0, upAt: 0, downAt: 0, n: mean.length, lo, hi, frames };
+    mean.forEach((v, i) => { const t = Math.round((frames[i][0] - frames[0][0]) * 1000);
+      if (v - hi > f.up) { f.up = v - hi; f.upAt = t; }
+      if (lo - v > f.down) { f.down = lo - v; f.downAt = t; } });
+    return f;
+  };
+  const pressed = (sel) => () => ev(`document.querySelector(${JSON.stringify(sel)}).click(); 1`);
+  // [what, how long it takes, how much brighter than either end it may be, how much darker: a leaf in the air shows the window more paper or less, one
+  // arrangement of the pages goes over into another through the table's dark, nothing else goes out of its ends]
+  const LOOKS = {
+    turn: [() => key('ArrowRight', 39), 2500, 20, 20], 'turn back': [() => key('ArrowLeft', 37), 2500, 20, 20],
+    drawer: [() => ev('openDrawer("toc"); 1'), 1800, 5, 5], 'drawer shut': [() => ev('closeDrawer(); 1'), 1800, 5, 5],
+    fill: [() => key('z', 90), 2200, 5, 5], 'fill off': [() => key('z', 90), 2200, 5, 5],
+    'bar pinned': [pressed('#barPin'), 1500, 5, 5], 'bar let go': [pressed('#barPin'), 1500, 5, 5],
+    'two spreads': [pressed('#layoutSeg button[data-v="lr"]'), 2500, 5, 90], 'one above the other': [pressed('#layoutSeg button[data-v="tb"]'), 2500, 5, 90], 'one book': [pressed('#layoutSeg button[data-v="single"]'), 2500, 5, 90],
+    'traditional characters': [pressed('#hant'), 1800, 5, 5], 'simplified ones': [pressed('#hant'), 1800, 5, 5],
+    'lamp out': [pressed('#lampOn'), 1500, 5, 5], 'lamp lit': [pressed('#lampOn'), 1500, 5, 5],
+    'paper dimmed': [() => key('d', 68), 1500, 5, 5], 'paper black': [() => key('d', 68), 1500, 5, 5], 'paper light': [() => key('d', 68), 1500, 5, 5],
+    // (a deck's sheet carried over the pile: two white sheets side by side on the way)
+    'slide on': [() => key('ArrowRight', 39), 2500, 60, 20], 'slide back': [() => key('ArrowLeft', 37), 2500, 60, 20],
+  };
+  const noFlash = (w, h, names = Object.keys(LOOKS).filter((n) => !/^slide/.test(n))) => async () => {
+    if (w !== W) { await size(w, h); await sleep(3500); }
+    for (let i = 0; i < 60 && !(await ev('document.body.classList.contains("bk-true")')); i++) await sleep(100);
+    const bad_ = [];
+    for (const n of names) {
+      const [go, ms, up, down] = LOOKS[n], f = await flash(go, ms), ends = `${f.lo.toFixed(1)}..${f.hi.toFixed(1)}`;
+      if (process.env.TELL) console.log(`     ${n}: ${ends}, +${f.up.toFixed(1)} at ${f.upAt} ms, -${f.down.toFixed(1)} at ${f.downAt} ms, ${f.n} frames`);
+      if (process.env.FILM && (f.up > up || f.down > down)) {   // (what was seen, frame by frame)
+        const d = `${process.env.FILM}/${n.replace(/ /g, '-')}-${w}-${Date.now() % 1e6}`;
+        fs.mkdirSync(d, { recursive: true });
+        f.frames.forEach(([t, b], i) => fs.writeFileSync(`${d}/${String(i).padStart(3, '0')}-${Math.round((t - f.frames[0][0]) * 1000)}.jpg`, Buffer.from(b, 'base64')));
+      }
+      if (f.up > up) bad_.push(`${n}: ${f.up.toFixed(0)} brighter than ${ends} at ${f.upAt} ms`);
+      if (f.down > down) bad_.push(`${n}: ${f.down.toFixed(0)} darker than ${ends} at ${f.downAt} ms`);
+      await sleep(400);
+    }
+    if (bad_.length) throw new Error('a flash: ' + bad_.join('; '));
+  };
   const cases = {
+    // (by lamplight, where a page without its light is a flash; in a window too narrow for the book and the drawer as well)
+    'no-flash': { book: [BOOK, PAGE, '', 'night'], go: noFlash(W, H), then: () => {} },
+    'no-flash-narrow': { book: [BOOK, PAGE, '', 'night'], go: noFlash(1000, 700, ['drawer', 'drawer shut', 'fill', 'fill off', 'turn']), then: () => {}, after: () => size(W, H) },
+    'no-flash-deck': { book: [DECK, DECKP, '', 'night'], go: noFlash(W, H, ['drawer', 'drawer shut', 'slide on', 'slide back']), then: () => {} },
     'resize-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => size(1180, 760), after: () => size(W, H) },
     // (at other moments of the turn: while its pictures are waited for, its pages laid out, its leaf in the air)
     'resize-mid-turn-500': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => size(1180, 760), after: () => size(W, H) },
