@@ -698,4 +698,59 @@ await test('Tables.page finds a table\'s cells again and shares the translation 
   assert.equal(T.page({ ...page(), external: true }).tables, undefined, 'a page translated by a person is left as it is');
 });
 
+await test('settle: a bay\'s books stand, lean and lie on one another, none in another, each on the shelf, no two bays beside each other alike', async () => {
+  const { settle } = await import(path.join(ROOT, 'web/shelfstand.js'));
+  const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+  const rng = (a) => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const made = (seed, fill) => {
+    const r = rng(seed), cols = [{ x0: 0, w: 446 }, { x0: 468, w: 744 }, { x0: 1234, w: 446 }];
+    return Array.from({ length: 3 }, (_, k) => ({ cols, rows: Array.from({ length: 4 }, (_, ri) => {
+      const items = [], labels = [];
+      for (const { x0, w } of cols) {
+        let x = x0 + 12, set = 0;
+        for (let n = 0; ; n++) {
+          const begins = !n || r() < .12, T = 5 + r() * 28, H = 190 + r() * 90, gap = n ? (begins ? 5 : .6) : 0;
+          if (x + gap + T > x0 + w * fill) break;
+          x += gap; if (begins) labels.push({ x, text: `${k}${ri}${++set}` });
+          items.push({ x, m: { T, H, D: 160 }, type: 'book', e: { title: `${seed}|${k}|${ri}|${x.toFixed(2)}` }, names: begins ? labels[labels.length - 1] : null }); x += T;
+        }
+      }
+      return { items, labels };
+    }) }));
+  };
+  const corners = (it) => {
+    const { T, H } = it.m, a = it.lean || 0, f = a > 0 ? T : 0;
+    return [[0, 0], [T, 0], [T, H], [0, H]].map(([x, z]) => [it.x + f + (x - f) * Math.cos(a) + z * Math.sin(a), z * Math.cos(a) - (x - f) * Math.sin(a)]);
+  };
+  // (how far apart two boxes are, below nought if one is in the other)
+  const apart = (A, B) => Math.max(...[[A, B], [B, A]].flatMap(([P, Q]) => P.map(([x1, z1], i) => {
+    const [x2, z2] = P[(i + 1) % 4], L = Math.hypot(x2 - x1, z2 - z1), at = ([x, z]) => (x * (z2 - z1) - z * (x2 - x1)) / L;
+    return Math.min(...Q.map(at)) - Math.max(...P.map(at));
+  })));
+  const seen = new Set(); let alike = 0, bays = 0;
+  for (const [seed, fill] of [[1, .94], [2, .9], [3, .97], [4, .85], [5, .5]]) {
+    const cs = made(seed, fill), again = made(seed, fill), ways = settle(cs, rng, hash);
+    settle(again, rng, hash);
+    cs.forEach((c, k) => c.rows.forEach((r, ri) => c.cols.forEach(({ x0, w }, col) => {
+      const here = r.items.filter((it) => it.x >= x0 - 1 && it.x < x0 + w);
+      here.forEach((it, i) => {
+        const P = corners(it);
+        assert.ok(P.every(([x, z]) => x > x0 + 5 && x < x0 + w - .5 && z > -1e-6), `book out of its bay: ${k}.${ri}.${col} ${JSON.stringify(P)}`);
+        assert.ok(Math.abs(it.lean || 0) <= .3 + 1e-9);
+        if (i) assert.ok(apart(corners(here[i - 1]), P) > -1e-6, `one book in another: ${k}.${ri}.${col}, ${apart(corners(here[i - 1]), P)}`);
+        // (what leans has something to lean on)
+        const to = it.lean > 0 ? here[i + 1] : it.lean < 0 ? here[i - 1] : null;
+        if (it.lean) assert.ok((to ? apart(P, corners(to)) : x0 + w - Math.max(...P.map((p) => p[0]))) < 1.1, `leans on air: ${k}.${ri}.${col}`);
+        if (it.names) assert.ok(Math.abs(it.names.x - it.x) < 1e-6, 'a name not with its book');
+      });
+      const way = ways[`${k}.${ri}.${col}`]; seen.add(way);
+      if (fill < .8) return;                              // (not nearly full: all of them back on each other)
+      bays++; if (col && way === ways[`${k}.${ri}.${col - 1}`]) alike++;
+    })));
+    assert.deepEqual(again.map((c) => c.rows.map((r) => r.items.map((it) => it.x))), cs.map((c) => c.rows.map((r) => r.items.map((it) => it.x))), 'not the same at every visit');
+  }
+  assert.ok(seen.size >= 6, `only ${[...seen]}`);
+  assert.ok(alike < bays * .16, `${alike} of ${bays} as the bay beside`);
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

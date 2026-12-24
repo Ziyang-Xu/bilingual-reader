@@ -161,6 +161,7 @@ web/            阅读器（index.html、app.js 排版与指句、features.js �
   leaf.js       翻起来的那张纸的几何（不依赖 Three.js，可单独测试）
   shelf.js      书柜（Three.js）：整面墙的书柜、装订好的书和散页捆、桌上的书和摆件、书房里的视角
   shelfnames.js 书库文件夹在铜牌和标签上叫什么
+  shelfstand.js 书在每一格里怎么站：匀开的缝、一起斜靠的几本（不依赖 Three.js，可单独测试）
   binding.js    书皮：按王储丛书的布面装帧，黑金压印
   bookslide.js  桌上的小书立：胡桃木，按书的多少伸缩
   furnish.js    书桌以外的家具：落地钟、扶手椅、胸像、吊灯

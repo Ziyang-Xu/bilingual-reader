@@ -14,22 +14,23 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798069961';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798069961';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798071106';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798071106';
+import { settle } from './shelfstand.js?v=1798071106';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798069961';
-import { deskProps } from './props.js?v=1798069961';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798069961';
-import { makeChamber, ROOM } from './chamber.js?v=1798069961';
-import { flicker } from './flame.js?v=1798069961';
-import { makeCrystals } from './crystal.js?v=1798069961';
-import { pbrCanvas } from './pbr.js?v=1798069961';
-import { letGo, forever } from './letgo.js?v=1798069961';
-import { make3DNoteStack } from './notepaper.js?v=1798069961';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798069961';
-import { noteCovers } from './binding.js?v=1798069961';
-import { makeParrot } from './parrot.js?v=1798069961';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798069961';
+import { LEATHER } from './room.js?v=1798071106';
+import { deskProps } from './props.js?v=1798071106';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798071106';
+import { makeChamber, ROOM } from './chamber.js?v=1798071106';
+import { flicker } from './flame.js?v=1798071106';
+import { makeCrystals } from './crystal.js?v=1798071106';
+import { pbrCanvas } from './pbr.js?v=1798071106';
+import { letGo, forever } from './letgo.js?v=1798071106';
+import { make3DNoteStack } from './notepaper.js?v=1798071106';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798071106';
+import { noteCovers } from './binding.js?v=1798071106';
+import { makeParrot } from './parrot.js?v=1798071106';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798071106';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -226,7 +227,7 @@ export const caseRoom = (Wv, Hv) => ({ top: 66, band: clamp(Hv * .11, 78, 128) }
 // (what the bays so far could hold, times how full they are all to be), never past its own width; then
 // the cuts between the bays are chosen over again, all together, to bring every bay as near that mean as
 // whole things allow (a stack is a third of a side bay). So every bay ends about as full as the next, its
-// slack at the right-hand end (where the last book leans on the upright), and the last case is as full as
+// slack at the right-hand end (how the books stand in it: shelfstand.js), and the last case is as full as
 // the first. A library that does not come to 60 % of the smallest case is not spread thin over it: its
 // bays are filled one after the other, to 95 %, and the bays after them stand bare.
 //   The gaps. Books stand shoulder to shoulder in the order of the drawer: between two folders of a category a
@@ -593,6 +594,7 @@ export function makeShelf(kit, es, win) {
   const positions = printedAt(es, kit.positions);
   const { Wv, Hv } = win;
   const { cases, s: scale, layout } = fitWindow(es, Wv, Hv);
+  settle(cases, rng, hash);
   const L = cases[0], multi = cases.length > 1;          // (L: any of them: all alike but their books)
   const W = L.Wsh, D = L.depth, Ht = L.Ht;
   const Ls = CASE_LIGHT(), Ld = SHELF_LIGHT();
@@ -1284,16 +1286,6 @@ export function makeShelf(kit, es, win) {
   const items = [];
   cases.forEach((c, k) => c.rows.forEach((r, ri) => {
     const rb = rng(hash('row' + (k ? k + '.' : '') + ri));
-    // where a bay has room left at its right-hand end (more than 8 mm, past what stands in it): its last book
-    // leans over into it against the upright, as a book does, on its lower corner there, by as much as the
-    // room is, but for 20 degrees (one with a stack or a book lying flat after it stands upright)
-    const leans = new Map();
-    for (const [col, { x0, w }] of c.cols.entries()) {
-      const here = r.items.filter((it) => colIn(c.cols, it.x) === col), last = here[here.length - 1];
-      if (!last || last.type !== 'book' || last.flat) continue;
-      const slack = x0 + w - MARGIN - (last.x + last.m.T);
-      if (slack > 8) leans.set(last, Math.asin(Math.min(.34, (slack + MARGIN - 1) / last.m.H)));
-    }
     for (const it of r.items) {
       const front = 5 + (it.type === 'book' ? (rb() - .5) * 3.2 : (rb() - .5) * 6);
       const floor = r.floor + (it.z || 0);
@@ -1301,7 +1293,10 @@ export function makeShelf(kit, es, win) {
       // along it), its front board up; its height comes to lie along the shelf and its thickness up)
       const local = new THREE.Matrix4().makeTranslation(it.x + (it.flat ? it.m.H : 0), front, floor);
       if (it.flat) local.multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
-      if (leans.has(it)) local.multiply(new THREE.Matrix4().makeTranslation(it.m.T, 0, 0)).multiply(new THREE.Matrix4().makeRotationY(leans.get(it))).multiply(new THREE.Matrix4().makeTranslation(-it.m.T, 0, 0));
+      if (it.lean) {                                       // (on its lower corner on the side it leans to)
+        const foot = it.lean > 0 ? it.m.T : 0;
+        local.multiply(new THREE.Matrix4().makeTranslation(foot, 0, 0)).multiply(new THREE.Matrix4().makeRotationY(it.lean)).multiply(new THREE.Matrix4().makeTranslation(-foot, 0, 0));
+      }
       const base = caseM.clone().multiply(local);          // (as its case stands in the middle)
       const g = new THREE.Group();
       g.matrixAutoUpdate = false; g.matrix.copy(base); g.matrixWorldNeedsUpdate = true;
@@ -1309,7 +1304,7 @@ export function makeShelf(kit, es, win) {
       const size = it.type === 'book' ? [it.m.T, it.m.D, it.m.H] : [it.m.w, it.m.h, it.m.t];
       const box = new THREE.Box3();
       for (let j = 0; j < 8; j++) box.expandByPoint(new THREE.Vector3((j & 1) * size[0], ((j >> 1) & 1) * size[1], (j >> 2) * size[2]).applyMatrix4(base));
-      items.push({ ...it, bay: k, row: ri, front, leanAng: leans.get(it) || 0, base, local, g, parts: null, size, box, card: it.type === 'book' && !!where[it.e.id], pull: 0, want: 0, out: 0 });
+      items.push({ ...it, bay: k, row: ri, front, base, local, g, parts: null, size, box, card: it.type === 'book' && !!where[it.e.id], pull: 0, want: 0, out: 0 });
     }
   }));
   const byId = new Map(items.filter((it) => it.e.id).map((it) => [it.e.id, it]));
@@ -1460,7 +1455,7 @@ export function makeShelf(kit, es, win) {
     return [...merged[k].parts, ...merged[k].cards].map((p) => p.mesh);
   }
   // a book at rest has no meshes of its own; its front board its own once seen (dress), if it shows where it stands
-  const exposed = (it) => { const n = it.next; return it.flat || !!it.leanAng || !n || n.x - (it.x + it.m.T) > 1.5 || !!(n.gone || n.desk || n.way || n.pull); };
+  const exposed = (it) => { const n = it.next; return it.flat || !n || (it.lean || 0) !== (n.lean || 0) || n.x - (it.x + it.m.T) > 3 || !!(n.gone || n.desk || n.way || n.pull); };
   const stirs = (it) => !!(it.desk || it.way || it.anim || it === hovered || it.pull || it.want || it.out || it.slide || it.bob || it.shake > 0 || (it.dressRes && exposed(it)));
   function sync() {
     for (const it of items) {
