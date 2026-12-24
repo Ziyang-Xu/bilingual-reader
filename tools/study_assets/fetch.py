@@ -273,6 +273,9 @@ def materials():
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_walnut.py"), tmp], check=False)
     say("the PBR textures are in web/assets/pbr (reload the reader)")
+    card = os.path.join(os.path.dirname(out), "postcard")
+    if not all(os.path.exists(os.path.join(card, n)) for n in ("front.jpg", "paper.jpg")):
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_postcard.py"), card], check=False)
 
 
 def simplify_ring(ring, tol=0.22):

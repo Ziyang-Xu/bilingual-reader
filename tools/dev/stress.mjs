@@ -306,6 +306,17 @@ try {
         b.click(); c.querySelector('.wc-zh').value = 'x'; c.querySelector('[data-a=keep]').click(); await new Promise((r) => setTimeout(r, 500)); const k = Cards.list().find((x) => x.id === 't'); return [k?.w === b.textContent, k?.zh, c.classList.contains('kept')].join(); })()`);
       if (got !== 'true,x,true') throw new Error(got); await sleep(2400); if (!(await ev('document.getElementById("wordCard").hidden'))) throw new Error('the card stays');
       await key('w', 87); }, wait: 300, then: async () => { await key('s', 83); await sleep(4200); if (await ev('Cards.open()')) { bad++; console.log('FAIL word-card: still there in the study'); } await key('Escape', 27); } },
+    // (the postcard: written, turned over and back half way, a name put on it, its picture; the word card put away for it; a page turned under it; off to the study with it up)
+    'postcard': { book: [BOOK, PAGE], go: async () => {
+      const f = await ev('[...S.zh.keys()].find((k) => (S.sent.get(k)?.en || "").length > 40)'), card = () => ev(`JSON.stringify({ open: Postcard.open(), side: Postcard.state().side, a: Math.round(Postcard.state().angle) })`).then(JSON.parse), want = (what, ok, got) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`); };
+      await ev(`pin(${JSON.stringify(f)}); 1`); await sleep(300); await key('w', 87); await sleep(500); await key('k', 75); await sleep(1500);
+      let c = await card(); want('up, the word card away', c.open && c.side === 0 && !(await ev('Cards.open()')), c);
+      await ev('Postcard.turn(); 1'); await sleep(300); await ev('Postcard.turn(); 1'); await sleep(250); await ev('Postcard.turn(); 1'); await sleep(1100); c = await card(); want('its face up', c.side === 1 && c.a === 180, c);
+      const pic = await ev(`(() => { const i = document.querySelector('#postCard .pc-to'), dark = () => { const x = Postcard.picture().getContext('2d').getImageData(262, 410, 900, 56).data; let n = 0; for (let k = 0; k < x.length; k += 4) if (x[k] < 120) n++; return n; }; const a = dark(); i.value = 'Hans Castorp'; i.dispatchEvent(new Event('input')); return [a, dark(), Postcard.picture().width]; })()`);
+      want('a clean line, then a name on it', pic[0] < 400 && pic[1] > pic[0] + 1500 && pic[2] === 1464, pic);
+      await key('ArrowRight', 39); await sleep(250); want('away as the page turns', !(await ev('Postcard.open()')), 0); await sleep(1600);
+      await ev(`pin([...S.zh.keys()].find((k) => (S.sent.get(k)?.en || "").length > 40)); 1`); await key('k', 75); await sleep(900); }, wait: 0,
+    then: async () => { await key('s', 83); await sleep(4200); if (await ev('Postcard.open()')) { bad++; console.log('FAIL postcard: still there in the study'); } await key('Escape', 27); } },
     // (the box of cards: opened, shut half way, opened; a card asked, answered, the box shut with the next one up; a compartment looked through, a card
     // taken out; gone back to reading with a card in the air. The cards are the test's own, nothing asked of the server)
     'word-box': { book: [BOOK, PAGE], go: async () => {

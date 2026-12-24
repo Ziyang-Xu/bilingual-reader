@@ -294,6 +294,34 @@ body.theme-invert #wordCard { filter: brightness(.5); }
 #wordCard .wc-btns button:hover { border-color: var(--gold-hi); color: #fff; }
 #wordCard .wc-hole { position: absolute; left: 50%; bottom: 8px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #100a06, #2a1a12 70%); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .8), 0 0 0 .5px rgba(110, 84, 48, .7); }
 
+/* ---------------------------------------------------------------- the Correspondenz-Karte (postcard.js): two faces of one card, turned about its
+   middle, with the thickness of its board; its buttons lie under it and do not turn */
+#postCard { position: fixed; z-index: 35; perspective: 1800px; transform: rotate(-.6deg); transition: transform .56s cubic-bezier(.22, .8, .3, 1); }
+#postCard[hidden], body.face #postCard { display: none; }
+#postCard.below { transform: translate(40px, var(--drop)) rotate(6deg); transition: none; }
+#postCard.away { transform: translate(-70px, var(--drop)) rotate(-7deg); transition-timing-function: cubic-bezier(.55, 0, .8, .45); pointer-events: none; }
+#postCard .pc-shadow { position: absolute; inset: 0; border-radius: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 14px 30px rgba(0, 0, 0, .55); }
+#postCard .pc-turn { position: absolute; inset: 0; transform-style: preserve-3d; }
+#postCard .pc-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; transform: translateZ(1px); cursor: pointer; }
+#postCard .pc-face.front { transform: rotateY(180deg) translateZ(1px); }
+#postCard .pc-face canvas { display: block; width: 100%; height: 100%; border-radius: 2px; }
+#postCard .pc-edge { position: absolute; top: 0; bottom: 0; width: 2px; background: #b3936c; transform: rotateY(90deg); }
+#postCard .pc-edge.l { left: -1px; }
+#postCard .pc-edge.r { right: -1px; }
+body.theme-dim #postCard .pc-face canvas { filter: brightness(.74); }
+body.theme-invert #postCard .pc-face canvas { filter: brightness(.5); }
+#postCard .pc-to { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none;
+  color: transparent; caret-color: #30200f; font-family: "Xingkai SC", "HanziPen SC", cursive; line-height: 1.3; }
+#postCard .pc-to:focus { box-shadow: 0 1px 0 rgba(48, 32, 18, .35); }
+#postCard .pc-to::placeholder { color: rgba(70, 48, 26, .5); }
+#postCard .pc-under { position: absolute; left: 0; right: 0; top: calc(100% + 12px); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#postCard .pc-btns { display: flex; gap: 6px; }
+#postCard .pc-btns button { height: 25px; padding: 0 11px; font: 12.5px/23px "Songti SC", serif; color: #f6ecd4; background: linear-gradient(180deg, #232a2b, #151a1b); border: 1px solid var(--gold-lo); border-radius: 3px; cursor: pointer; white-space: nowrap; }
+#postCard .pc-btns button:hover:not(:disabled) { border-color: var(--gold-hi); color: #fff; }
+#postCard .pc-modes button.on { border-color: var(--gold-hi); background: #3a2c1c; }
+#postCard .pc-btns button:disabled { opacity: .45; cursor: default; }
+#postCard .pc-say { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px/18px "Songti SC", serif; color: #f1e3c2; text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+
 /* ---------------------------------------------------------------- notes marks */
 .sent.noted { box-shadow: inset 0 -0.28em 0 rgba(46, 160, 90, .30); }
 .hlrect.noted { box-shadow: inset 0 -4px 0 #bfe6cb; }

@@ -580,7 +580,7 @@ function onKey(e) {
   if (featureKey(e)) return;                       // search / notes / contents / bookmarks (features.js)
   if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
-  else if (e.key === 'Escape') { if (window.Cards?.open()) Cards.away(); else if (!window.Dict?.close() && !closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
+  else if (e.key === 'Escape') { if (window.Postcard?.open()) Postcard.away(); else if (window.Cards?.open()) Cards.away(); else if (!window.Dict?.close() && !closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
   else if (e.key === '0') Zoom.reset(true);
   else if (e.key === 'd' || e.key === 'D') {
     const order = ['light', 'dim', 'invert'];
@@ -623,7 +623,7 @@ function setupAutoHide() {
 async function openShelfView() {
   await window.BookAnimReady;
   if (FACE || window.BookAnim?.busy() || S.opening || S.turn.state !== 'idle') return;
-  closePops(); window.Cards?.away();
+  closePops(); window.Cards?.away(); window.Postcard?.away();
   if (window.BookAnim?.shelfOpen()) return;
   await Zoom.reset(true);
   await shutDrawer();
@@ -1057,6 +1057,7 @@ async function turnTo(i) {
     $('page').value = S.ui;
     return;
   }
+  window.Postcard?.away();
   // zoomed in (zoom.js): drawn back to the whole page, the leaf turned, and in again after, at the
   // head of the new page if turned on (a page laid out zoomed kept its picture at that size)
   const view = Zoom.view();
@@ -1165,7 +1166,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798100997';
+    el.src = 'pagecurl.js?v=1798101386';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);

@@ -122,12 +122,13 @@ function clickSent(f, e, scrollTo) {
 
 function featureKey(e) {
   const k = e.key;
-  if (/^[nNtTbBwW/]$/.test(k)) e.preventDefault();     // don't let the key land in the box we focus
+  if (/^[nNtTbBwWkK/]$/.test(k)) e.preventDefault();     // don't let the key land in the box we focus
   if (k === '/') { openDrawer('search'); return true; }
   if (k === 'n' || k === 'N') { if (S.sel.length) openEditor('new'); else openDrawer('notes'); return true; }
   if (k === 't' || k === 'T') { toggleDrawer('toc'); return true; }
   if (k === 'b' || k === 'B') { toggleBookmark(); return true; }
-  if (k === 'w' || k === 'W') { window.Cards?.sentence(); return true; }
+  if (k === 'w' || k === 'W') { window.Postcard?.away(); window.Cards?.sentence(); return true; }
+  if (k === 'k' || k === 'K') { window.Postcard?.sentence(); return true; }
   return false;
 }
 
@@ -232,6 +233,7 @@ function selectionChanged() {
   $('npAdd').hidden = !S.sel.length || !!F.editing;
   $('npCopy').hidden = !S.sel.length;
   $('npCard').hidden = S.sel.length !== 1 || !S.sent.get(S.sel[0])?.en || !!F.editing;
+  $('npPost').hidden = $('npCard').hidden;
   $('npNotes').innerHTML = '';
   for (const n of notes) $('npNotes').append(noteCard(n, { compact: true }));
   // the translator's own notes (a translation brought in by tools/align), under the reader's

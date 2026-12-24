@@ -838,6 +838,69 @@ await test('card box: where a card goes once it is asked, how many stand where, 
   assert.deepEqual(hull([[0, 0], [2, 0], [2, 2], [0, 2], [1, 1], [1, 0]]), [[0, 0], [2, 0], [2, 2], [0, 2]]);
 });
 
+await test('postcard: the date as written, a file\'s name, lines broken and what may not be parted, the size chosen, what is written when both are too long', () => {
+  const ctx = {}; ctx.window = ctx;
+  new Function('window', fs.readFileSync(path.join(ROOT, 'web/postcard.js'), 'utf8'))(ctx);
+  const P = ctx.Postcard, t = (name, f) => { try { f(); } catch (x) { x.message = `${name}: ${x.message}`; throw x; } };
+  const measure = (t, font) => { const px = +/(\d+)px/.exec(font)[1]; return [...t].reduce((w, c) => w + (/[\u2e80-\u9fff\uff00-\uff60]/.test(c) ? px : px * .45), 0); };
+  const lines = (t, w) => P.breakLines(t, w, (s) => measure(s, '10px x'));
+  const date = new Date(2026, 11, 24);
+
+  t('date as written', () => {
+    assert.equal(P.dateLabel(new Date(1869, 9, 1)), '1. X. 1869');
+    assert.equal(P.dateLabel(date), '24. XII. 2026');
+    assert.equal(P.dateLabel(new Date(2027, 3, 4)), '4. IV. 2027');
+  });
+  t('file name without what cannot be in one', () => {
+    assert.equal(P.cleanName('a/b\\c:d*e?f"g<h>i|j'), 'a b c d e f g h i j');
+    assert.equal(P.cleanName('  ..魔山. \n'), '魔山');
+    assert.equal(P.cleanName('///'), '通信卡');
+    assert.equal([...P.cleanName('长'.repeat(200))].length, 80);
+    assert.equal(P.fileName('À la recherche: I', 12), 'À la recherche I-第12页.png');
+  });
+  t('lines no wider than asked, nothing lost', () => {
+    const de = 'Hans Castorp vernahm es, und er hörte „die Stimme“ des Onkels: Donaudampfschifffahrtsgesellschaftskapitänsmützenhalterung.';
+    for (const w of [60, 100, 200]) {
+      const got = lines(de, w);
+      assert.ok(got.every((l) => measure(l, '10px x') <= w), `${w}: ${got}`);
+      assert.equal(got.join('').replace(/[\s-]/g, ''), de.replace(/[\s-]/g, ''));
+    }
+  });
+  t('no line starts with a closing mark or ends with an opening one', () => {
+    const zh = '他说：“我们走吧。”然后，他就走了（没有回头），《魔山》里写着这一句；还有……别的。';
+    for (let w = 30; w <= 150; w += 5) for (const l of lines(zh, w)) {
+      assert.ok(!/^[，。！？；：、”’）》…]/.test(l), `${w}: starts ${l}`);
+      assert.ok(!/[“‘（《]$/.test(l), `${w}: ends ${l}`);
+    }
+    assert.equal(lines(zh, 500).join(''), zh);
+  });
+  t('German quotes and French spaced marks stay with their words', () => {
+    assert.deepEqual(P.atoms('„Ja“, sagte er').map((a) => a.t), ['„Ja“,', 'sagte', 'er']);
+    assert.deepEqual(P.atoms('Il dit : « Oui ! » puis').map((a) => a.t), ['Il', 'dit\u00a0:', '« Oui\u00a0!\u00a0»', 'puis']);
+  });
+  t('a short sentence large, a longer one smaller, too long for both: one', () => {
+    const box = { w: 1272, h: 690 };
+    const short = P.fit(['Es ist gut.', '很好。'], box, measure), long = P.fit(['ein langes Wort und '.repeat(20), '很长的句子'.repeat(20)], box, measure);
+    assert.equal(short.size, 76);
+    assert.ok(long.size < 76 && long.size >= 36, `${long.size}`);
+    assert.ok(long.h <= box.h);
+    assert.equal(P.fit(['wort '.repeat(1000)], box, measure), null);
+  });
+  t('layout: which is written', () => {
+    const d = (en, zh) => ({ en, zh, name: '魔山', page: 7, date });
+    assert.equal(P.layout(d('Es ist gut.', '很好。'), '', measure).mode, 'both');
+    const big = P.layout(d('ein langes Wort und '.repeat(50), '很长的句子很长的句子'.repeat(25)), '', measure);
+    assert.deepEqual([big.fits.both, big.mode, big.cut], [false, 'en', false]);
+    assert.equal(P.layout(d('ein langes Wort und '.repeat(50), '很长的句子很长的句子'.repeat(25)), 'zh', measure).mode, 'zh');
+    const huge = P.layout(d('ein langes Wort und '.repeat(400), ''), '', measure);
+    assert.ok(huge.cut && huge.texts.some((t) => t.t.endsWith('……')));
+    assert.equal(P.layout(d('Es ist gut.', ''), 'both', measure).mode, 'en');
+    const last = P.layout(d('a', 'b'), '', measure).texts;
+    assert.equal(last[0].t, '24. XII. 2026');
+    assert.equal(last.at(-1).t, '——《魔山》第 7 页');
+    assert.ok(P.layout({ ...d('a', 'b'), name: '很长的书名'.repeat(20) }, '', measure).texts.at(-1).t.includes('…》第 7 页'));
+  });
+});
 await test('sandglasses: what has run and what is up, the quarters, let run down, how the sand lies, the frame clear of the desk', async () => {
   const H = await import(path.join(ROOT, 'web/hourglass.js')), at = 1e12, near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m}: ${a}, not ${b}`);
   assert.equal(H.ran({ at: 0, cut: 0 }, at), Infinity);

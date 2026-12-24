@@ -8,7 +8,7 @@
 // desk's plane). That turns every triangle's winding round; turned once more across the picture (F: x to -x) it is
 // right again, and the picture is read with its x reversed.
 import * as THREE from './vendor/three.module.js';
-import { outOf } from './cull.js?v=1798100997';
+import { outOf } from './cull.js?v=1798101386';
 
 export const mirUniforms = { mirT: { value: null }, mirM: { value: new THREE.Matrix4() }, mirK: { value: 0 }, mirPx: { value: new THREE.Vector2(1, 1) } };
 

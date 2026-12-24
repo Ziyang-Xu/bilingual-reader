@@ -3,8 +3,8 @@
 // open book; clicked, it is taken up, laid before one over the book, unclasped and opened at this week: the week on the left page, the
 // month and three lines of summing up on the right. Its pages are turned (a leaf that bends), a day's book opens where it was left.
 // What it says comes from the server (diary.py, GET api/diary); window.__diaryTest stands in for it in tests.
-import { lampShare } from './pbr_mat.js?v=1798100997';
-import { hold, letGoOf } from './held.js?v=1798100997';
+import { lampShare } from './pbr_mat.js?v=1798101386';
+import { hold, letGoOf } from './held.js?v=1798101386';
 
 // ------------------------------------------------------------------ the pure part: dates, lines, lengths
 export const LEAST = 30;                     // seconds: less than this in a day was not reading
