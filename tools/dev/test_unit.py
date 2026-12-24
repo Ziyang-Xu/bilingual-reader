@@ -2,6 +2,7 @@
 """Fast zero-browser unit tests for backend APIs and Python utilities.
 Never mutates real notes/ or cache/ files (uses temporary paths).
 """
+import datetime
 import json
 import os
 import shutil
@@ -335,6 +336,11 @@ class TestSpeak(unittest.TestCase):
         self.assertEqual(made[0][2], "Anna")
         s.audio("Guten Tag.", "de", .8)                    # (another pace is another recording)
         self.assertEqual(len([c for c, _ in self.calls if "-o" in c]), 2)
+        listed = lambda: len([c for c, _ in self.calls if "?" in c])
+        self.assertEqual(listed(), 1)                       # (the voices asked for once)
+        s.asked -= 601
+        s.voice("de")
+        self.assertEqual(listed(), 2)                       # (and again after ten minutes: a better one may be there)
         self.assertIsNone(s.audio("こんにちは", "ja"))
 
     def test_the_longest_unused_goes_first(self):
@@ -412,6 +418,31 @@ class TestDiary(unittest.TestCase):
         self.assertEqual(self.make().days(), {"2026-12-01": {"b": {"s": 5, "p": [1, 2], "from": "", "to": ""}}})
         self.files["d"] = []
         self.assertEqual(self.make().days(), {})
+
+
+class TestFinished(unittest.TestCase):
+    """finished.py: a book is sealed once, where it was pressed; the file may have been written by hand."""
+
+    def setUp(self):
+        import finished
+        self.mod, self.file = finished, {}
+        self.f = finished.Finished("f", lambda p, default: json.loads(json.dumps(self.file or default)), lambda p, obj: (self.file.clear(), self.file.update(json.loads(json.dumps(obj)))))
+
+    def test_sealed_once_and_taken_off(self):
+        now = datetime.datetime(2026, 12, 24, 20, 12, 30)
+        e = self.f.seal({"book": "der-zauberberg", "page": 980, "side": 1, "x": .5, "y": 1.7}, now)
+        self.assertEqual(e, {"at": "2026-12-24T20:12", "page": 980, "side": 1, "x": .5, "y": 1.0})
+        self.assertEqual(self.f.seal({"book": "der-zauberberg", "page": 3}, now + datetime.timedelta(days=9)), e)
+        self.assertIsNone(self.f.seal({"page": 3}, now))
+        self.assertEqual(self.f.all(), {"der-zauberberg": e})
+        self.assertTrue(self.f.drop("der-zauberberg"))
+        self.assertFalse(self.f.drop("der-zauberberg"))
+        self.assertEqual(self.f.all(), {})
+
+    def test_a_file_written_by_hand(self):
+        d = self.mod.clean({"books": {"a": {"at": "2026-01-02"}, "b": {"at": "gestern"}, "c": None, "d": {"at": "2026-01-02T10:00", "page": "7", "x": float("nan")}}})["books"]
+        self.assertEqual(d, {k: {"page": None, "side": 0, "x": .72, "y": .84, "at": at} for k, at in (("a", "2026-01-02T00:00"), ("d", "2026-01-02T10:00"))})
+        self.assertEqual(self.mod.clean([])["books"], {})
 
 
 class TestWordCards(unittest.TestCase):

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 from flights import Flights
 
@@ -68,14 +69,15 @@ class Speaker:
     def __init__(self, folder, limit=LIMIT, run=subprocess.run):
         self.folder, self.limit, self.run = folder, limit, run
         self.flights = Flights()
-        self.found = None
+        self.found, self.asked = None, 0
 
     def voice(self, lang):
-        """(Asked of the system again when there is none: one may just have been installed.)"""
-        if not self.found or not best(self.found, lang):
+        """(Asked of the system again when there is none, and every ten minutes: a better one may have been installed.)"""
+        if not self.found or not best(self.found, lang) or time.monotonic() - self.asked > 600:
             if not shutil.which("say"):
                 return None
             self.found = voices(self.run(["say", "-v", "?"], capture_output=True, timeout=20).stdout.decode("utf-8", "replace"))
+            self.asked = time.monotonic()
         return best(self.found, lang)
 
     def audio(self, text, lang, rate=1.0):

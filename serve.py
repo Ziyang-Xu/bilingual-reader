@@ -16,6 +16,8 @@ API (all JSON):
   PUT    /api/notes/<id>                     update  {text, tags}
   DELETE /api/notes/<id>
   GET    /api/diary[?from=..&to=..]          the reading diary, by day and book (diary.py) -> {today, days}
+  GET    /api/finished -> {books}, PUT /api/finished {book, page, side, x, y}, DELETE /api/finished/<book>
+                                             the books read to their end, and where the seal stands (finished.py)
   GET    /api/cards, POST /api/cards {w, lemma, zh, de, tr, book, page, sid}, PUT /api/cards/<id> {ok | note | zh}, DELETE /api/cards/<id>
   POST   /api/speak {text, lang, rate}       a sentence read aloud (speak.py) -> audio/mp4; 404 {error} when the Mac has no voice for it
                                              the words looked up, on cards (wordcards.py) -> {today, cards} | {card, new} | card
@@ -92,6 +94,7 @@ import bookcovers as covers
 import cloud
 import confio
 import diary
+import finished
 import speak
 import wordcards
 from flights import Flights
@@ -157,6 +160,7 @@ def write_json(path, obj):
 DIARY = diary.Diary(os.path.join(NOTES_DIR, "diary.json"), read_json, write_json)
 atexit.register(DIARY.flush)
 CARDS = wordcards.Cards(os.path.join(NOTES_DIR, "cards.json"), read_json, write_json)      # (the words looked up: a card box, five compartments)
+FINISHED = finished.Finished(os.path.join(NOTES_DIR, "finished.json"), read_json, write_json)      # (the books read to their end, and where they were sealed)
 SPEAKER = speak.Speaker(os.path.join(HERE, "cache", "speech"))                # (a sentence read aloud by the Mac's own voices)
 
 
@@ -2041,6 +2045,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(_JSON_CACHE.get(NOTES, []))
         if u.path == "/api/titles":
             return self.send_json(_JSON_CACHE.get(TITLES, {}))
+        if u.path == "/api/finished":
+            return self.send_json({"books": FINISHED.all()})
         if u.path == "/api/cards":
             return self.send_json({"today": diary.day_of(time.time()), "cards": CARDS.all()})
         if u.path == "/api/diary":
@@ -2209,6 +2215,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.set_native(self.body_json())
         if path == "/api/translate":
             return self.set_translate(self.body_json())
+        if path == "/api/finished":
+            e = FINISHED.seal(self.body_json(), datetime.datetime.now())
+            return self.send_json(e) if e else self.send_json({"error": "no book"}, 400)
         m = _CARDS_PATH_RE.fullmatch(path)
         if m:
             card = CARDS.change(m.group(1), self.body_json(), diary.day_of(time.time()))
@@ -2257,6 +2266,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_json({"ok": True, "translate": cfg["translate"]})
 
     def do_DELETE(self):
+        if urlparse(self.path).path.startswith("/api/finished/"):
+            return self.send_json({"ok": True}) if FINISHED.drop(unquote(urlparse(self.path).path[len("/api/finished/"):])) else self.send_json({"error": "not sealed"}, 404)
         m = _CARDS_PATH_RE.fullmatch(urlparse(self.path).path)
         if m:
             return self.send_json({"ok": True}) if CARDS.drop(m.group(1)) else self.send_json({"error": "no such card"}, 404)
