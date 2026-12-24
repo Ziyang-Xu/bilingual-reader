@@ -1159,7 +1159,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798084042';
+    el.src = 'pagecurl.js?v=1798085965';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -3208,7 +3208,6 @@ function spreadBoxes(list) {
   }
   for (let i = 0; i < revert.length; i++) revert[i].style.lineHeight = '1.3';
 }
-function spread(el, f) { spreadBoxes([{ el, f }]); }
 
 // ---------------------------------------------------------------- 简 / 繁
 // The model translates into Simplified Chinese (it was trained on far more of it); the reader

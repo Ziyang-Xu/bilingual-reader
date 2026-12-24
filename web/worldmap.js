@@ -11,7 +11,6 @@
 //      export, year-scoped visibility, and bidirectional book/sentence links via /api/map).
 
 const RAD = Math.PI / 180;
-const DEG = 180 / Math.PI;
 const PHI1 = Math.acos(2 / Math.PI); // Winkel Tripel standard parallel (~50.467°)
 
 // ------------------------------------------------------------------ Pure Cartographic Projections (Node-testable)

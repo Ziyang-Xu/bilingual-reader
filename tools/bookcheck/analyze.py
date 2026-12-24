@@ -479,6 +479,15 @@ for j, e in enumerate(evs):
     if e['ev'] in ('gone', 'c-gone', 'browse'): continue            # (the case looked at: still until asked)
     t1 = evs[j + 1]['t'] if j + 1 < len(evs) else e['t']
     play.append((e['ev'], e['t'], t1))
+def drew(a, b):
+    """Did what the page drew go on moving between a and b (its own record of every frame, where each part was seen), so that it was the recording that
+    stood still?"""
+    l = [r for r in frames if a <= r['t'] <= b]
+    t = [a] + [r['t'] for r in l] + [b]
+    return len(l) > 5 and max(y - x for x, y in zip(t, t[1:])) < .25 and len({json.dumps(r.get('jump')) for r in l}) > .7 * len(l)
+def stood(name, a, b):
+    d = drew(a, b)
+    (info if d else warn)(f'动画中停住 {b - a:.2f}s 不动：阶段 {name}，{when(a)}' + ('（页面一直在画，停的是录制）' if d else ''))
 for name, t0, t1 in play:
     if name == 'door': continue                          # (the door shut while all is got ready: still on purpose)
     idx = [i for i in range(len(ts)) if t0 <= ts[i] < t1]
@@ -490,9 +499,9 @@ for name, t0, t1 in play:
             if s0 is None: s0 = ts[i - 1]
             still = ts[i] - s0
         if d >= .05:
-            if s0 is not None and still > .6: warn(f'动画中停住 {still:.2f}s 不动：阶段 {name}，{when(s0)}')
+            if s0 is not None and still > .6: stood(name, s0, s0 + still)
             s0 = None; still = 0
-    if idx and t1 - ts[idx[-1]] > .8 and name not in ('handoff',): warn(f'动画中停住 {t1 - ts[idx[-1]]:.2f}s 不动：阶段 {name}，{when(ts[idx[-1]])}')
+    if idx and t1 - ts[idx[-1]] > .8 and name not in ('handoff',): stood(name, ts[idx[-1]], t1)
 
 # the handoff: the scene's last picture against the page's first
 def crop_box(r, pad=20, scale=None):

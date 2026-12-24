@@ -13,13 +13,13 @@
 // light the room lays on the window. Held a little above the page, the glass casts the shadow of its
 // rim and handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { irrUniforms } from './irradiance.js?v=1798084042';
-import { ROOM_GLSL } from './room.js?v=1798084042';
+import { irrUniforms } from './irradiance.js?v=1798085965';
+import { ROOM_GLSL } from './room.js?v=1798085965';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
 const FOCAL_MM = 110;                                 // physical brass reading-glass focal length (mm)
 const U_MIN = 18, U_MAX = 230, U_DEF = 56;            // lens height above page/desk (mm)
-const TAKE = 1.7, MIN = 1.25, PUT = 1.12, MAX = 4.2;
+const TAKE = 1.7, MIN = 1.25, MAX = 4.2;
 const HANDLE = 38 * Math.PI / 180;                    // the handle: down to the right, this far below level
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const $ = (id) => document.getElementById(id);

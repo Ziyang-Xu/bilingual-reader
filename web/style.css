@@ -23,7 +23,6 @@ body {
   /* what is drawn on a sheet or about it and goes through its filter: shadow, the paper's cut edge, the gutter's dark, its light */
   --cast: 0, 0, 0; --rim: 70, 45, 15; --gut: 40, 24, 6; --gleam: 255, 250, 236;
   --serif: "Middot", "Baskerville", "KingHwaOldSong", "Songti SC", Georgia, serif;
-  --damask: url("img/foliage-slate.svg");
   --fans: url("img/fans.svg"), url("img/mottle.svg");
   --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
   --slate-bg: var(--noise), var(--fans), linear-gradient(180deg, #313a3c, var(--slate) 140px, var(--slate-2));
@@ -60,7 +59,6 @@ body.bar-pinned main { padding-top: calc(var(--bar-h, 48px) + 3px); }
 /* one row, always: the book's title gives way first (it ends in …), then the gaps */
 .toolbar > .group:first-child { flex: 0 1 auto; min-width: 0; }
 .toolbar > .group:first-child > :not(select) { flex: none; }
-.toolbar > .group:first-child select.wide { flex: 0 1 auto; min-width: 96px; text-overflow: ellipsis; }
 @media (max-width: 1360px) { .toolbar { gap: 4px; padding: 7px 8px 8px; } .group { gap: 4px; } .toolbar > .group + .group::before { margin: 0 2px; } }
 .group.end { margin-left: auto; }
 .toolbar > .group + .group::before {
@@ -84,9 +82,9 @@ button:focus-visible, select:focus-visible { outline: 1px solid var(--gold-hi); 
 button:disabled { opacity: .45; cursor: default; }
 button.icon { width: 32px; padding: 0; display: inline-grid; place-items: center; }
 button[hidden] { display: none !important; }        /* (a display of its own beat it: 添加 stood there while one was already writing) */
-button svg, .seg svg, .tabs svg, .chk svg, .selwrap > svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+button svg, .seg svg, .tabs svg, .selwrap > svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
 svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; margin-right: 2px; }
-button.toggle.on, .chk:has(input:checked) {
+button.toggle.on {
   border-color: var(--gold-hi);
   background: radial-gradient(circle at 50% 30%, #c0503f, var(--teal-hi) 45%, #5a1410);
   box-shadow: inset 0 0 0 1.5px #0c1a19, 0 0 10px rgba(240,212,142,.5);
@@ -99,7 +97,6 @@ select { appearance: none; border-radius: 4px; border-width: 1px; border-color: 
   box-shadow: inset 0 2px 4px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.05); }
 select:hover { border-color: var(--gold); box-shadow: inset 0 2px 4px rgba(0,0,0,.6); }
 select option { background: var(--slate); color: var(--ink); }
-select.wide { max-width: 240px; }
 #page { font-variant-numeric: tabular-nums; }
 
 /* segmented choices: a dark recessed tray, the chosen one framed by a gold square */
@@ -112,12 +109,6 @@ select.wide { max-width: 240px; }
   background: radial-gradient(circle at 50% 40%, rgba(240,212,142,.22), rgba(120,100,60,.12) 70%);
   box-shadow: 0 0 7px rgba(240,212,142,.45), inset 0 0 0 1px rgba(0,0,0,.5); }
 
-.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pill svg { width: 17px; height: 17px; color: var(--gold-hi); }
-.chk { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; color: var(--ink);
-  border: 1.5px solid var(--gold); background: radial-gradient(circle at 50% 30%, #3a2c24, #1d1511 45%, #0d0907);
-  box-shadow: inset 0 0 0 1.5px #0c1a19, 0 1px 3px rgba(0,0,0,.6); }
-.chk input { position: absolute; opacity: 0; pointer-events: none; }
 .selwrap { position: relative; display: inline-flex; align-items: center; }
 .selwrap > svg { position: absolute; left: 8px; color: var(--gold-hi); pointer-events: none; }
 .selwrap select { padding-left: 30px; max-width: 150px; }
@@ -202,7 +193,6 @@ body.snap .sheet { transition: none; }
 .pop.mini[hidden] { display: none; }
 .pop.mini label { display: grid; gap: 4px; font-size: 13px; }
 .pop.mini input[type=range] { width: 100%; accent-color: var(--accent); }
-.pop.mini #headReset { justify-self: start; height: 26px; font-size: 12px; }
 
 /* translation list */
 body.mode-list #trans { display: block; }
@@ -337,7 +327,6 @@ html[data-vt=resize]::view-transition-new(root) { animation: none; opacity: 1; }
 @keyframes vt-out { to { transform: translateX(100%); } }
 #drawer[hidden] { display: none; }                /* author display:flex would beat [hidden] */
 #drawer { transition: transform .7s cubic-bezier(.45,.05,.25,1), opacity .7s; }
-#drawer.out { transform: translateX(100%); opacity: .4; pointer-events: none; }
 body.drawer-open main { margin-right: var(--drawer-w); }
 /* ... under the top bar, which stays out while it is open: the bar keeps the window's width */
 body.drawer-open .toolbar { transform: none; }
@@ -422,8 +411,6 @@ button.primary kbd { background: transparent; color: inherit; border-color: curr
 .nebtns .muted { margin-right: auto; }
 
 /* ---------------------------------------------------------------- library */
-.pill.clickable { cursor: pointer; }
-.pill.clickable:hover { color: var(--text); border-color: var(--muted); }
 #libSummary { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--btn); font-size: 13px; }
 #libSummary .big { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 #libSummary .now { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -477,7 +464,6 @@ button.primary:hover { filter: brightness(1.12); }
 .pop.mini .val { text-align: right; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .lamp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pop.mini .lh svg { width: 17px; height: 17px; }
-.pop.mini #headReset { width: 28px; height: 28px; }
 
 /* drawer: header with the tab's name and a round close button, tabs like the game's */
 #drawer { border-width: 0 0 0 1px; padding: 0 14px; }
@@ -591,14 +577,14 @@ body {
 }
 
 /* ---- buttons: gold ring with volume, glassy highlight, deep shadow */
-button, .chk {
+button {
   border: 2px solid transparent;
   background: var(--btn-gloss) padding-box, var(--btn-face) padding-box, var(--gold-ring) border-box;
   box-shadow: var(--btn-shadow);
 }
-button:hover, .chk:hover { filter: brightness(1.08);
+button:hover { filter: brightness(1.08);
   box-shadow: var(--btn-shadow), 0 0 6px rgba(220,180,100,.22); }
-button.toggle.on, .chk:has(input:checked) {
+button.toggle.on {
   background: var(--btn-gloss) padding-box, var(--btn-face-on) padding-box, var(--gold-ring) border-box;
   box-shadow: var(--btn-shadow), 0 0 7px rgba(220,180,100,.28);
 }
@@ -1488,12 +1474,12 @@ body.notes-on #shelfHud * { pointer-events: none !important; }
    enamel plates with their corners cut in; the bars and trays they sit in the same, sunk; the one
    chosen a brass plate; a switch a brass bolt in its slot; the dots lozenges. Laid by border-image
    over each box, whose size and place stay as they were. */
-button, .chk, button.toggle.on, .chk:has(input:checked), button.primary, button.primary:hover {
+button, button.toggle.on, button.primary, button.primary:hover {
   border-style: solid; border-radius: 0; background: none; box-shadow: none; }
-button, .chk { border-image: url("img/ui-btn.png") 30 fill / 10px / 3px stretch; }
-button.toggle.on, .chk:has(input:checked) { border-image: url("img/ui-btn-on.png") 30 fill / 10px / 3px stretch; }
+button { border-image: url("img/ui-btn.png") 30 fill / 10px / 3px stretch; }
+button.toggle.on { border-image: url("img/ui-btn-on.png") 30 fill / 10px / 3px stretch; }
 button.primary { border-image: url("img/ui-btn-go.png") 30 fill / 10px / 3px stretch; color: #fdf0d2; }      /* (dark on the red enamel, its sign was not to be seen) */
-button:hover, .chk:hover, button.toggle.on:hover { box-shadow: none; filter: brightness(1.18); }
+button:hover, button.toggle.on:hover { box-shadow: none; filter: brightness(1.18); }
 button:active { box-shadow: none; filter: brightness(.86); }
 .toolbar button, .pop button:not(.swrow), .sh-cat, .sh-back, .sh-reset-desk, #drawer button:not(.icon), #catalog button:not(.icon),
 #worldMapUI .wm-tools button, #worldMapUI .wmc-acts button, .toolbar button:active, .pop button:not(.swrow):active,
@@ -1595,7 +1581,6 @@ html.kpw, html.kpw body {
     url("assets/kpw/corner-bl.png") left 3px bottom 3px / 58px no-repeat padding-box,
     url("assets/kpw/corner-br.png") right 3px bottom 3px / 58px no-repeat padding-box;
   --fans: url("assets/kpw/ground.jpg") 0 0 / 180px;
-  --damask: url("assets/kpw/ground.jpg");
   /* (the cards and pop-ups on the strapwork endpaper, the bars and drawer on the sprigs) */
   --slate-pb: var(--noise) padding-box, url("assets/kpw/ground-strap.jpg") 0 0 / 210px padding-box,
     linear-gradient(180deg, rgba(40,30,24,.55), rgba(20,14,11,.35) 160px, rgba(12,9,7,.5)) padding-box;

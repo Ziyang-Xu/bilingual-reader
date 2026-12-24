@@ -92,7 +92,6 @@ def foliage(light, light_op, dark_op, w=250, h=330, weave=False, scale=.64):
 
 open('foliage-red.svg', 'w').write(foliage('#ff9f86', .10, .30, weave=True, scale=.82))
 open('foliage-slate.svg', 'w').write(foliage('#bfe3dc', .05, .30, scale=.82))
-open('foliage-dark.svg', 'w').write(foliage('#d8c69a', .05, .38, scale=.66, w=200, h=264))
 
 # ---- fan / scallop pattern for panel bodies (faint)
 def fans(w=60, h=30):

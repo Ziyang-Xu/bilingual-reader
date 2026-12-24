@@ -153,7 +153,7 @@ function setDrawer(open) {
     d.hidden = !open; document.body.classList.toggle('drawer-open', open); return rerender();
   }
   return steady(() => {
-    d.hidden = !open; d.classList.remove('out');
+    d.hidden = !open;
     document.body.classList.toggle('drawer-open', open);
     return openUnit(S.ui, S.pinned, true);
   }, open ? 'drawer-open' : 'drawer-close');
