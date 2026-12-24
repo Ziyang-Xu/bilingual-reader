@@ -9,6 +9,7 @@ on disk: it starts itself again in place (watch_sources), so a refresh of the br
 
 API (all JSON):
   GET    /api/search?q=..&book=..&limit=..   full-text search over every built page (English + Chinese)
+         (&first=<book>: its finds first; &per=N: at most N of any one book, per_book counting them all)
   GET    /api/toc?book=..                    table of contents (EPUB nav / PDF outline) -> [{title, page, level}]
   GET    /api/notes                          all notes
   POST   /api/notes                          create  {book, page, anchors:[{page,sid,en,zh}], text, tags}
@@ -1182,7 +1183,9 @@ class Index:
         if changed:
             self._save_snapshot_async(dict(self.by_book), dict(self.dir_mtimes))
 
-    def search(self, q, book=None, limit=300):
+    def search(self, q, book=None, limit=300, first=None, per=None):
+        # first: the book whose finds come before the others' (the one being read); per: at most so many of any one
+        # book, so that a book with a word on every page leaves room for the rest (per_book counts them all)
         terms = [t for t in q.lower().split() if t]
         if not terms:
             return {"hits": [], "total": 0, "per_book": {}}
@@ -1192,7 +1195,7 @@ class Index:
             if book:
                 snap = [(book, self.by_book[book])] if book in self.by_book and book not in hidden else []
             else:
-                snap = [(b, self.by_book[b]) for b in sorted(self.by_book) if b not in hidden]
+                snap = [(b, self.by_book[b]) for b in sorted(self.by_book, key=lambda b: (b != first, b)) if b not in hidden]
         ordered = sorted((t.encode("utf-8") for t in terms), key=len, reverse=True)
         if any(b"\x1e" in t or b"\x1f" in t for t in ordered):
             return {"hits": [], "total": 0, "per_book": {}}
@@ -1216,7 +1219,7 @@ class Index:
                 continue
             if rest and not all(t in bb for t in rest):
                 continue
-            bc = 0
+            bc, upto = 0, min(limit, len(found) + per) if per else limit
             if single:
                 if len(found) >= limit:
                     bc = len(pat_single.findall(bb, pos))
@@ -1239,7 +1242,7 @@ class Index:
                         p_num, mt, path, _, _ = meta[pi]
                         found.append((b, p_num, path, mt, sids[idx_cur - 1]))
                         scan_from = start
-                        if len(found) >= limit:
+                        if len(found) >= upto:
                             bc += len(pat_single.findall(bb, end + 1))
                             break
                         pos = bb.find(t0, end + 1)
@@ -1260,7 +1263,7 @@ class Index:
                         ok = all(t in rec for t in rest)
                     if ok:
                         bc += 1
-                        if len(found) < limit:
+                        if len(found) < upto:
                             pi = bisect_right(ends, pos)
                             if pi != p_idx:
                                 p_idx = pi
@@ -2014,7 +2017,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 503)
             return self.send_json(data) if data else self.send_json({"error": "no such page"}, 404)
         if u.path == "/api/search":
-            return self.send_json(INDEX.search(q.get("q", ""), q.get("book") or None, int(q.get("limit", 300))))
+            return self.send_json(INDEX.search(q.get("q", ""), q.get("book") or None, int(q.get("limit", 300)), q.get("first") or None, int(q.get("per") or 0) or None))
         if u.path == "/api/leaves":
             return self.send_json(leaf_hashes(q.get("book", "")))
         if u.path == "/api/toc":

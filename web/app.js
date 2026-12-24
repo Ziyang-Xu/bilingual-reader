@@ -1140,7 +1140,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798072312';
+    el.src = 'pagecurl.js?v=1798074170';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1353,8 +1353,9 @@ async function fetchPage(p) {
   const key = `${S.book.id}/${p}`, pre = S.prefetched?.get(key);
   if (pre) { S.prefetched.delete(key); const d = await pre; if (d) return d; }
   // no-cache = revalidate: pages are rebuilt in the background (new paragraphing, translations)
-  const r = await fetch(`data/${S.book.id}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' });
-  if (!r.ok) return null;
+  // (not to be had at all, patient.js having asked again: a page not there. Thrown from here it left a book half way to the desk)
+  const r = await fetch(`data/${S.book.id}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' }).catch(() => null);
+  if (!r?.ok) return null;
   await Tables.ready;                                    // (the glossary its tables are read with)
   return Sane.page(await r.json());
 }

@@ -241,11 +241,11 @@ function selectionChanged() {
     $('npNotes').append(Object.assign(document.createElement('div'), { className: 'tcredit', textContent: `译文与译注：${S.book.credit}` }));
   }
   $('npEditor').hidden = !F.editing;
-  besideBook(pop, theirs.length > 0);
+  besideBook(pop, !!(theirs.length || notes.length || F.editing));
 }
 
-// The translator's notes are long reading: the bar goes beside the book, on the desk, where there is
-// room for it, and not over the sentence they are about
+// Notes to read or one to write: the bar goes beside the book, on the desk, where there is room for it, and not over the lines it is
+// about and those after them
 function besideBook(pop, wanted) {
   pop.classList.remove('beside');
   pop.style.left = pop.style.width = '';
@@ -405,12 +405,13 @@ function mark(text, q) {
   return re ? h.replace(re, '<mark>$1</mark>') : h;
 }
 
+const HITS = 8;                                         // (of any one book, searching all of them: the rest on asking)
 async function runSearch() {
   const q = $('q').value.trim(), scope = F.qScope || 'all';
   const box = $('qResults'), info = $('qInfo');
   if (!q) { box.innerHTML = ''; info.textContent = '输入中文或英文，多个词用空格分开（同时包含）'; return; }
   const token = (F.qToken = (F.qToken || 0) + 1);
-  const url = `search?q=${encodeURIComponent(q)}&limit=300` + (scope === 'book' ? `&book=${encodeURIComponent(S.book.id)}` : '');
+  const url = `search?q=${encodeURIComponent(q)}&limit=300` + (scope === 'book' ? `&book=${encodeURIComponent(S.book.id)}` : `&first=${encodeURIComponent(S.book?.id || '')}&per=${HITS}`);
   // (the first search after the server starts reads the whole library through: say that it is at it)
   const slow = setTimeout(() => { if (token === F.qToken) info.textContent = '查找中…（第一次搜索要读一遍整个书库）'; }, 250);
   const res = await api(url);
@@ -421,29 +422,40 @@ async function runSearch() {
   const ql = q.toLowerCase().split(/\s+/);
   const notes = F.notes.filter((n) => (scope === 'all' || n.book === S.book.id)
     && ql.every((t) => (n.text + ' ' + (n.anchors || []).map((a) => a.en + a.zh).join(' ')).toLowerCase().includes(t)));
-  info.textContent = `原文/译文 ${res.total} 处` + (res.total > res.hits.length ? `（显示前 ${res.hits.length}）` : '') + ` · 笔记 ${notes.length} 条`;
+  info.textContent = `原文、译文 ${res.total.toLocaleString()} 处，笔记 ${notes.length} 条`;
   box.innerHTML = '';
   const frag = document.createDocumentFragment();
   if (notes.length) {
     const h = document.createElement('h5'); h.textContent = `笔记 · ${notes.length}`; frag.append(h);
     for (const n of notes) frag.append(noteCard(n, { query: re }));
   }
-  let lastBook = null;
-  for (const hit of res.hits) {
+  const hitEl = (hit) => {
     // (the model's own talk is not in the book: sane.js. What is found only there is not listed, else the original stands alone)
     const talk = Sane.talk(hit.zh || '', hit.en || '');
-    if (talk && !ql.every((t) => (hit.en || '').toLowerCase().includes(t))) continue;
-    if (hit.book !== lastBook) {
-      lastBook = hit.book;
-      const h = document.createElement('h5');
-      h.textContent = `${bookTitle(hit.book)} · ${res.per_book[hit.book]}`;
-      frag.append(h);
-    }
+    if (talk && !ql.every((t) => (hit.en || '').toLowerCase().includes(t))) return null;
     const el = document.createElement('div');
     el.className = 'hit';
     el.innerHTML = `<span class="pg">${printedNo(hit.page, hit.sid, hit.book)}</span><div><div class="q-zh">${talk ? '' : mark(zhOut(hit.zh), re)}</div><div class="q-en">${mark(hit.en, re)}</div></div>`;
     el.onclick = () => go(hit.book, hit.page, fid(hit.page, hit.sid));
-    frag.append(el);
+    return el;
+  };
+  const groups = new Map();
+  for (const hit of res.hits) groups.set(hit.book, [...(groups.get(hit.book) || []), hit]);
+  for (const [book, hits] of groups) {
+    const h = document.createElement('h5'), all = res.per_book[book], group = document.createElement('div');
+    h.textContent = `${bookTitle(book)} · ${all}`;
+    group.append(...hits.map(hitEl).filter(Boolean));
+    frag.append(h, group);
+    if (all <= hits.length) continue;
+    const more = document.createElement('button');
+    more.className = 'more'; more.textContent = `这本书里的其余 ${all - hits.length} 处`;
+    more.onclick = async () => {
+      more.disabled = true;
+      const one = await api(`search?q=${encodeURIComponent(q)}&limit=1000&book=${encodeURIComponent(book)}`);
+      if (token !== F.qToken) return;
+      group.replaceChildren(...one.hits.map(hitEl).filter(Boolean)); more.remove();
+    };
+    frag.append(more);
   }
   if (!res.total && !notes.length) box.innerHTML = '<p class="empty">没有找到</p>';
   else box.append(frag);

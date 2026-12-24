@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798072312';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798072312';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798072312';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798072312';
-import { viewReady } from './outdoor.js?v=1798072312';
-import { mountsReady } from './mounts.js?v=1798072312';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798072312';
-import { ROOM, MAP_ON } from './chamber.js?v=1798072312';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798072312';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798072312';
-import { outOf } from './cull.js?v=1798072312';
-import { letGo } from './letgo.js?v=1798072312';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798072312';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798072312';
+import { deskLamp } from './desklamp.js?v=1798074170';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798074170';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798074170';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798074170';
+import { viewReady } from './outdoor.js?v=1798074170';
+import { mountsReady } from './mounts.js?v=1798074170';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798074170';
+import { ROOM, MAP_ON } from './chamber.js?v=1798074170';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798074170';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798074170';
+import { outOf } from './cull.js?v=1798074170';
+import { letGo } from './letgo.js?v=1798074170';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798074170';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798074170';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798072312';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798072312';
-import { deskWatch } from './deskwatch.js?v=1798072312';
-import { makePost } from './post.js?v=1798072312';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798072312';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798074170';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798074170';
+import { deskWatch } from './deskwatch.js?v=1798074170';
+import { makePost } from './post.js?v=1798074170';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798074170';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -4740,6 +4740,21 @@ function seenAs(p) {
   Object.assign(cam, was);
   return Math.hypot(e[0], e[1], e[2]) / (at.zoom - z / at.D);
 }
+// something of `tall` px of the world's on its way through the air, as the camera is now: where it would go out of the window at a side, kept in it.
+// k: how much of that (none as it sets out and as it comes to rest: there it is where it is). base: what p and tall are given in
+function inWindow(p, tall, k, base) {
+  if (!(k > 0)) return p;
+  const at = pose(), M = _v.clone().multiply(base), e = M.elements, v = p.clone().applyMatrix4(M), w = at.zoom - v.z / at.D;
+  if (w < .05) return p;                              // (beside the eye or behind it: no side of the window to speak of)
+  const Wv = innerWidth, Hv = innerHeight, ax = 2 * at.eye[0] / Wv - 1, ay = 1 - 2 * at.eye[1] / Hv, big = .6 * tall * Math.hypot(e[0], e[1], e[2]) / w;
+  const past = (px, size) => {                        // (how many px it has to be moved: none in the middle, softly more toward the edge)
+    const half = Math.max(size * .1, size / 2 - big), d = px - size / 2, free = .6 * half, over = Math.abs(d) - free;
+    return over > 0 ? size / 2 + Math.sign(d) * (free + (half - free) * Math.tanh(over / (half - free))) - px : 0;
+  };
+  v.x += k * w * past(((v.x * 2 / Wv - ax - 1) / w + ax + 1) * Wv / 2, Wv);
+  v.y -= k * w * past((1 - ay - (v.y * 2 / Hv + 1 - ay) / w) * Hv / 2, Hv);
+  return v.applyMatrix4(M.invert());
+}
 async function bringAlong(sc, it, nx, plan, run, L) {
   present(it.e.id);
   shelf.fine(nx);                                     // (before anything moves)
@@ -5219,9 +5234,10 @@ function flight(sc, it) {
   const q0 = new THREE.Quaternion(), L0 = light(), L1 = shelf.light();
   return {
     join, mid: slot.mid,
-    at(u) {
+    // (kept: in the window, inWindow)
+    at(u, kept = 0) {
       const w = smooth(.08, .9, Math.min(1, u / join));
-      setPose(sc, slot.mid, path.getPointAt(clamp01(u)), q0.clone().slerp(slot.q, w), 1 + (slot.s - 1) * w);
+      setPose(sc, slot.mid, inWindow(path.getPointAt(clamp01(u)), H * (1 + (slot.s - 1) * w), kept, sc.fr.matrix), q0.clone().slerp(slot.q, w), 1 + (slot.s - 1) * w);
       setPhi(sc, Math.PI, L0.clone().lerp(L1, w).normalize());
     },
   };
@@ -5307,7 +5323,11 @@ async function openFromShelf() {
   // down to the desk, the camera coming down with it
   stg(run, 's-bring');
   starsPlace(1500);                                    // (to their places beside this one, on the way)
-  await tween(2000, (t) => { way.at(way.join * (1 - inout(clamp01(t / .94)))); cam.u = 1 - inout(clamp01((t - .12) / .86)); }, run);
+  // (from a case to one side the look turns to the desk sooner than the book gets there: it went out of the window and came in again)
+  await tween(2000, (t) => {
+    cam.u = 1 - inout(clamp01((t - .12) / .86));
+    way.at(way.join * (1 - inout(clamp01(t / .94))), smooth(0, .3, t) * (1 - smooth(.7, .95, t)));
+  }, run);
   way.at(0); cam.u = 0;
   if (cur !== run) return;
   shelf.drawOut(it, 0, 0);
@@ -6547,7 +6567,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798072312')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798074170')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

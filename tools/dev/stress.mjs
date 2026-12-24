@@ -32,6 +32,9 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { chrome.ki
 const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  // (the server away for a moment, as when it starts itself again: from, till, in ms of the page's life; or till __away)
+  const [from, till] = (localStorage.getItem('stressAway') || '').split(',').map(Number), now = performance.now();
+  if (now > from && now < till || now < (window.__away || 0)) { window.__lost = (window.__lost || 0) + 1; return Promise.reject(new TypeError('Failed to fetch')); }
   return f(input, init); }; })();`;
 let con = [], bad = 0;
 try {
@@ -50,10 +53,10 @@ try {
   const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); return r.result?.value ?? r.exceptionDetails?.exception?.description; };
   const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 0, mobile: false });
   const key = async (k, vk) => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, windowsVirtualKeyCode: vk }); };
-  const open = async (book, page) => {
+  const open = async (book, page, away) => {
     await size(W, H);
     await send('Page.navigate', { url: `${BASE}/data/books.json` }); await sleep(300);
-    await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); localStorage.setItem('deskPile', ${JSON.stringify(JSON.stringify({ max: 8, list: [DECK, OTHER, DECK2].map((id) => ({ id, s: 0 })) }))}); 1`);
+    await ev(`localStorage.clear(); localStorage.setItem('studySky','day'); localStorage.setItem('deskPile', ${JSON.stringify(JSON.stringify({ max: 8, list: [DECK, OTHER, DECK2].map((id) => ({ id, s: 0 })) }))}); ${away ? `localStorage.setItem('stressAway', '${away}');` : ''} 1`);
     await send('Page.navigate', { url: `${BASE}/#book=${book}&page=${page}` });
     await sleep(9000);
     // (the opening itself over too: on a busy machine it lasts longer than those 9 s, and a key pressed meanwhile does nothing)
@@ -144,6 +147,14 @@ try {
         await press('.sh-back');
         for (let i = 0; i < 200 && (await ev('!!window.__bkState?.().browsing')); i++) await sleep(50);
       }, wait: 200, then: () => {}, after: () => size(W, H), expect: what === 'other' ? OTHER : BOOK }])),
+    // (the server away for a moment, web/patient.js: while the page loads, and a book then taken in the study; and in the middle of a change of books)
+    'server-away-loading': { book: [BOOK, PAGE, '700,3200'], go: async () => {
+      if (!(await ev('window.__lost'))) throw new Error('nothing was asked for while the server was away');
+      await up();
+      if (!(await ev(`BookAnim.choose(${JSON.stringify(SHELVED)})`))) throw new Error('the book is not on the shelf');
+    }, wait: 3000, then: () => {}, expect: SHELVED, whole: true },
+    'server-away-changing': { book: [BOOK, PAGE], go: () => ev(`window.__away = performance.now() + 5000; openBook(${JSON.stringify(OTHER)}, 1); 1`), wait: 5000,
+      then: async () => { if (!(await ev('window.__lost'))) throw new Error('nothing was asked for while the server was away'); }, expect: OTHER, whole: true },
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');
@@ -180,6 +191,7 @@ try {
     if (s.held) why.push('a book left in the hand');
     if (s.left.length) why.push(`classes left: ${s.left.join(' ')}`);
     if (s.busy || s.browsing) why.push(`still on the move: busy ${s.busy}, browsing ${s.browsing}`);
+    if (c.whole && con.some((l) => /Failed to fetch/.test(l))) why.push(`gone without: ${con.find((l) => /Failed to fetch/.test(l)).slice(0, 80)}`);
     if (s.ui >= s.units) why.push(`page ${s.ui} of ${s.units}`);
     const errs = con.filter((l) => /^EXC|^error/.test(l));
     if (errs.length) why.push(`${errs.length} errors: ${errs[0]}`);

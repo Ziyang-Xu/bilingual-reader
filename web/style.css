@@ -1,6 +1,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 
+/* the dot between two words or two parts of a name: Baskerville's own stands at the right edge of its room, against the
+   word after it */
+@font-face { font-family: "Middot"; src: local("PingFangSC-Regular"), local("HoeflerText-Regular"), local("Georgia"); unicode-range: U+00B7; }
+
 /* ---------------------------------------------------------------- themes */
 /* Look of Victoria 3's interface (from the game's screenshots): slate panels with a faint damask,
    wine-red damask headers edged in gold with a flourish, round teal buttons in gold rings,
@@ -16,7 +20,7 @@ body {
   --accent: var(--gold);
   --shadow: 0 2px 4px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.5);
   --sheet-filter: none;
-  --serif: "Baskerville", "KingHwaOldSong", "Songti SC", Georgia, serif;
+  --serif: "Middot", "Baskerville", "KingHwaOldSong", "Songti SC", Georgia, serif;
   --damask: url("img/foliage-slate.svg");
   --fans: url("img/fans.svg"), url("img/mottle.svg");
   --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
@@ -76,6 +80,7 @@ button:hover, select:hover { border-color: var(--gold-hi); filter: brightness(1.
 button:focus-visible, select:focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
 button:disabled { opacity: .45; cursor: default; }
 button.icon { width: 32px; padding: 0; display: inline-grid; place-items: center; }
+button[hidden] { display: none !important; }        /* (a display of its own beat it: 添加 stood there while one was already writing) */
 button svg, .seg svg, .tabs svg, .chk svg, .selwrap > svg { width: 18px; height: 18px; display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
 svg.ic { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; margin-right: 2px; }
 button.toggle.on, .chk:has(input:checked) {
@@ -245,9 +250,12 @@ body.mode-list:not(.theme-light) #trans > .marks { mix-blend-mode: normal; --pen
 #dictCard .dict-shut { font-size: 17px; line-height: 1.15; }
 #dictCard .dict-back { display: none; }
 #dictCard.gone .dict-back { display: inline-block; border-color: var(--gold-hi); }
-.dict-page { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; filter: sepia(.3) brightness(.97); }
-body.theme-dim .dict-page { filter: sepia(.35) brightness(.8); }
-body.theme-invert .dict-page { filter: invert(.9) hue-rotate(180deg); }
+/* (its white is the card's own paper: the page is laid over it as ink is, and in the dark theme as light) */
+#dictCard { background: #f1e7cf; isolation: isolate; }
+.dict-page { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; filter: sepia(.12); mix-blend-mode: multiply; }
+body.theme-dim #dictCard { background: #c4b999; }
+body.theme-invert #dictCard { background: #1e1a15; }
+body.theme-invert .dict-page { filter: invert(1) hue-rotate(180deg) sepia(.12) brightness(.88); mix-blend-mode: screen; }
 
 /* ---------------------------------------------------------------- notes marks */
 .sent.noted { box-shadow: inset 0 -0.28em 0 rgba(46, 160, 90, .30); }
@@ -339,7 +347,9 @@ body.drawer-open main { padding-top: calc(var(--bar-h, 48px) + 3px); }
 .drow #nExport { margin-left: auto; height: 26px; }
 .seg.small button { height: 22px; font-size: 12px; padding: 0 8px; }
 .muted { color: var(--muted); font-size: 12px; }
-.dlist { overflow-y: auto; flex: 1; margin: 0 -14px; padding: 0 14px 30px; scrollbar-width: thin; }
+/* (a row cut by the list's lower edge fades out there) */
+.dlist { overflow-y: auto; flex: 1; margin: 0 -14px; padding: 0 14px 34px; scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 30px), transparent); }
 .dlist h5 { margin: 16px 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
 .dlist .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
@@ -447,11 +457,13 @@ button.primary { border-color: var(--gold-hi); background: radial-gradient(circl
 button.primary:hover { filter: brightness(1.12); }
 
 /* headings popover */
-.pop.mini { width: 230px; padding: 14px; border-radius: 6px; }
-.pop.mini label { grid-template-columns: auto 1fr; align-items: center; gap: 10px; }
-.pop.mini .lh { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-hi); min-width: 74px; }
+.pop.mini { width: 280px; padding: 16px 18px; border-radius: 6px; --corners-img: none; }
+.pop.mini label { grid-template-columns: auto 1fr 40px; align-items: center; gap: 10px; }
+.pop.mini .lh { display: inline-flex; align-items: center; gap: 7px; min-width: 84px; font-size: 13px; white-space: nowrap; }
+.pop.mini .lh svg { color: var(--gold-hi); }
+.pop.mini .val { text-align: right; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.lamp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pop.mini .lh svg { width: 17px; height: 17px; }
-.pop.mini .lh .muted { color: var(--ink); font-size: 12px; }
 .pop.mini #headReset { width: 28px; height: 28px; }
 
 /* drawer: header with the tab's name and a round close button, tabs like the game's */
@@ -473,7 +485,7 @@ button.primary:hover { filter: brightness(1.12); }
 .seg.small button svg { width: 16px; height: 16px; }
 .drow #nExport { width: 30px; height: 30px; }
 /* section headers: a wine-red band */
-.dlist h5 { margin: 16px -14px 6px; padding: 5px 14px; font: 400 12.5px/1.4 var(--serif); letter-spacing: .08em; color: #f6ecd4;
+.dlist h5 { word-break: keep-all; overflow-wrap: anywhere; margin: 16px -14px 6px; padding: 5px 14px; font: 400 12.5px/1.4 var(--serif); letter-spacing: .08em; color: #f6ecd4;
   background: var(--wine-bg); border-top: 1px solid rgba(200,168,98,.45); border-bottom: 1px solid rgba(200,168,98,.45);
   text-shadow: 0 1px 2px #000; }
 .hit, .toc, .lbook, details.dir > summary { border-radius: 0; border-bottom: 1px solid rgba(200,168,98,.12); }
@@ -534,6 +546,10 @@ body.native #viewPop .vsec:has(#modeSeg), body.native #viewPop .vrow:has(#layout
 #libSummary .dot.on { background: var(--good); box-shadow: 0 0 0 3px rgba(124,196,127,.22); }
 
 /* help: icon legend */
+.dlist .more { display: block; margin: 8px auto 4px; padding: 0 14px; height: 24px; font: 12px/22px var(--serif); color: var(--gold-hi); background: none;
+  border: 1px solid rgba(196, 164, 102, .4); border-radius: 3px; cursor: pointer; }
+.dlist .more:hover { background: rgba(196, 164, 102, .18); }
+.legend > span { text-wrap: pretty; }
 .legend { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; align-items: center; font-size: 13.5px; }
 .legend .li { display: inline-flex; gap: 2px; color: var(--gold-hi); }
 .legend .li svg { width: 17px; height: 17px; }
@@ -680,6 +696,7 @@ body.theme-light.mode-list #right {
 }
 #libSummary { padding: 16px 26px; }
 .pop { padding: 0 28px 24px; }
+#helpPop { width: 440px; padding-bottom: 62px; }          /* (its last line clear of the corners) */
 .pop h3.phead { margin-left: -28px; margin-right: -28px; }
 
 /* ================================================================ page turn
@@ -884,7 +901,7 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
   background: var(--slate-bg); color: var(--ink); border: 1px solid var(--gold); box-shadow: 0 0 0 1px #0b0e0e, var(--shadow); }
 .sh-tip[hidden] { display: none; }
 .sh-name { font-size: 15.5px; line-height: 1.35; }
-.sh-orig { font: italic 12.5px/1.35 Baskerville, "Songti SC", serif; color: var(--ink-2); margin-top: 1px; }
+.sh-orig { font: italic 12.5px/1.35 Middot, Baskerville, "Songti SC", serif; color: var(--ink-2); margin-top: 1px; }
 .sh-orig:empty { display: none; }
 .sh-sub { font-size: 12px; color: var(--gold-hi); margin-top: 2px; }
 .sh-hint { position: absolute; left: 50%; top: 15px; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px;
@@ -903,14 +920,14 @@ body.shelf-going .toolbar, body.shelf .toolbar { transform: translateY(calc(-100
   background: linear-gradient(180deg, #111516, #22282a); border: 1px solid var(--gold-lo, #8a6f3a);
   box-shadow: 0 0 0 1px #060808, inset 0 1px 3px rgba(0, 0, 0, .6), 0 4px 14px rgba(0, 0, 0, .55); }
 .sh-places button { min-width: 34px; height: 22px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--ink-2);
-  font: 12.5px/22px Baskerville, "Songti SC", serif; letter-spacing: .08em; cursor: pointer; box-shadow: none; }
+  font: 12.5px/22px Middot, Baskerville, "Songti SC", serif; letter-spacing: .08em; cursor: pointer; box-shadow: none; }
 .sh-places button:hover { color: #f6ecd4; }
 .sh-places button.on { color: #241a08; background: linear-gradient(180deg, #d9c597, #b0945c 60%, #957a46); text-shadow: 0 1px 0 rgba(255, 240, 200, .35); }
 .sh-places button.step { min-width: 22px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--gold-hi); }
-.sh-places span { padding: 0 3px 0 10px; border-left: 1px solid rgba(207, 174, 106, .3); font: 12px/18px Baskerville, "Songti SC", serif; color: #cdb98e; letter-spacing: .12em; }
+.sh-places span { padding: 0 3px 0 10px; border-left: 1px solid rgba(207, 174, 106, .3); font: 12px/18px Middot, Baskerville, "Songti SC", serif; color: #cdb98e; letter-spacing: .12em; }
 .sh-turn { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
   width: 32px; min-height: 110px; padding: 12px 0; border-radius: 999px; pointer-events: auto; cursor: pointer; opacity: .78; transition: opacity .2s ease;
-  color: #f3e2b8; font: 12px/1.2 Baskerville, "Songti SC", serif;
+  color: #f3e2b8; font: 12px/1.2 Middot, Baskerville, "Songti SC", serif;
   text-shadow: 0 -1px 0 rgba(255,244,210,.28), 0 1px 0 #2e1e08, 0 2px 3px rgba(0,0,0,.9);
   background: linear-gradient(180deg, rgba(22, 27, 28, .86), rgba(35, 42, 44, .86)); border: 1.5px solid var(--gold-lo, #8a6f3a);
   box-shadow: 0 0 0 1px rgba(6, 8, 8, .85), inset 0 1px 0 rgba(240, 214, 154, .22), 0 6px 18px rgba(0, 0, 0, .58); }
@@ -970,7 +987,7 @@ body.face #zoomBadge { display: none; }
 .plate-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.16; }
 .plate-zh, .plate-en { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plate-zh { font-size: 14.5px; font-weight: 700; letter-spacing: .04em; }
-.plate-en { font: italic 11px/1.15 Baskerville, "Songti SC", serif; opacity: .78; }
+.plate-en { font: italic 11px/1.15 Middot, Baskerville, "Songti SC", serif; opacity: .78; }
 .plate-en:empty { display: none; }
 .plate-bar { position: absolute; left: 47px; right: 22px; bottom: 3px; height: 1.5px; background: rgba(70, 48, 12, .22); }
 .plate-bar > i { display: block; width: 0; height: 100%; background: #5c3f0e; transition: width .6s ease; }
@@ -1038,7 +1055,7 @@ button.linkish svg { width: 15px; height: 15px; }
 #libFilter.labeled button { flex: none; height: 22px; font-size: 12px; padding: 0 10px; }
 #libFilter.labeled button svg { width: 14px; height: 14px; }
 .lbook .name { font-size: 14px; }
-.lbook .orig { font: italic 12px/1.3 Baskerville, "Songti SC", serif; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbook .orig { font: italic 12px/1.3 Middot, Baskerville, "Songti SC", serif; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sh-cat { font-size: 13px; }
 .sh-cat kbd { margin-left: 4px; }
 /* (the 版式 card scrolls in a low window: corners at its head only) */
@@ -1204,7 +1221,7 @@ button svg.ic, .swrow > svg, .tabs button svg, .seg button svg {
   box-shadow: 0 0 0 1px #060808, inset 0 1px 2px rgba(255, 240, 200, .1), 0 4px 14px rgba(0, 0, 0, .55); }
 .sh-cats[hidden] { display: none; }
 .sh-cats button { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: none;
-  color: var(--ink-2); font: 12px/22px Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
+  color: var(--ink-2); font: 12px/22px Middot, Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
 .sh-cats button:hover { color: #f6ecd4; background: rgba(255, 240, 200, .06); }
 .sh-cats button.on { color: #241806; background: linear-gradient(180deg, #e0ca97, #b49456); text-shadow: 0 1px 0 rgba(255, 245, 214, .45); }
 /* (back to the whole run: kept at the row's left end however far it is brought along) */
@@ -1217,7 +1234,7 @@ button svg.ic, .swrow > svg, .tabs button svg, .seg button svg {
 .cat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1px solid rgba(255, 238, 190, .55); flex: none; }
 .cat-acts { display: inline-flex; gap: 4px; margin-left: auto; margin-right: 4px; opacity: 0; transition: opacity .15s; }
 .cat-dir > summary:hover .cat-acts, .cat-acts:focus-within { opacity: 1; }
-.cact, .lcat { height: 19px; padding: 0 6px; font-size: 11px; line-height: 17px; border-radius: 3px; border: 1px solid rgba(196, 164, 102, .45);
+.cact, .lcat { flex: none; white-space: nowrap; height: 19px; padding: 0 6px; font-size: 11px; line-height: 17px; border-radius: 3px; border: 1px solid rgba(196, 164, 102, .45);
   background: rgba(26, 32, 34, .85); color: var(--gold-hi); cursor: pointer; box-shadow: none; }
 .cact:hover, .lcat:hover { background: rgba(196, 164, 102, .24); color: #fff6dc; }
 .lcat { flex: none; }
@@ -1263,7 +1280,7 @@ body.zoomed .watch-hit, body.zoomed .star-hit { display: none; }
   box-shadow: inset 0 0 0 3px rgba(255, 250, 236, .55), inset 16px 0 0 rgba(160, 62, 42, .06), 0 10px 26px rgba(0, 0, 0, .52); }
 #noteStack .ns-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 6px; margin-bottom: 7px;
   border-bottom: 1px solid rgba(132, 98, 54, .34); }
-#noteStack .ns-title { font: 600 11.5px/1.2 Baskerville, "Songti SC", serif; letter-spacing: .08em; color: #543b1e; }
+#noteStack .ns-title { font: 600 11.5px/1.2 Middot, Baskerville, "Songti SC", serif; letter-spacing: .08em; color: #543b1e; }
 #noteStack .ns-fan { height: 20px; padding: 0 7px; font-size: 10.5px; line-height: 18px; border-radius: 999px; cursor: pointer;
   border: 1px solid rgba(132, 98, 54, .55); background: rgba(186, 146, 78, .22); color: #462f12; box-shadow: none; }
 #noteStack .ns-fan:hover { background: rgba(186, 146, 78, .42); }
@@ -1293,7 +1310,7 @@ body.zoomed .watch-hit, body.zoomed .star-hit { display: none; }
   display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 999px; margin-bottom: 18px;
   background: linear-gradient(180deg, rgba(26, 32, 34, .92), rgba(14, 18, 20, .94));
   border: 1.5px solid var(--gold-lo, #8a6f3a); box-shadow: 0 0 0 1px #060808, 0 10px 26px rgba(0, 0, 0, .58); }
-#noteSpread .nsp-brand { font: 600 13.5px/1.2 Baskerville, "Songti SC", serif; letter-spacing: .18em; color: #f6e7be; white-space: nowrap; }
+#noteSpread .nsp-brand { font: 600 13.5px/1.2 Middot, Baskerville, "Songti SC", serif; letter-spacing: .18em; color: #f6e7be; white-space: nowrap; }
 #noteSpread .nsp-q { flex: 1; min-width: 150px; height: 28px; padding: 0 12px; color: var(--ink); font: inherit;
   background: linear-gradient(180deg, #101516, #1a2022); border: 1px solid var(--gold-lo); border-radius: 999px; }
 #noteSpread .nsp-cnt { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
@@ -1351,7 +1368,7 @@ body.notes-on #shelfHud { opacity: 0; pointer-events: none; }
 body.notes-on #shelfHud * { pointer-events: none !important; }
 /* thin-lens magnifier optical distance HUD (§7.8) */
 #lensHud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 45; pointer-events: none;
-  padding: 5px 16px; border-radius: 999px; font: 12.5px/1.3 Baskerville, "Songti SC", serif; letter-spacing: .08em;
+  padding: 5px 16px; border-radius: 999px; font: 12.5px/1.3 Middot, Baskerville, "Songti SC", serif; letter-spacing: .08em;
   color: #f4e6c2; background: linear-gradient(180deg, rgba(20, 25, 26, .92), rgba(12, 16, 17, .94));
   border: 1px solid var(--gold-lo, #8a6f3a); box-shadow: 0 4px 16px rgba(0, 0, 0, .6);
   opacity: 0; transition: opacity .28s ease; }
@@ -1367,7 +1384,7 @@ body.notes-on #shelfHud * { pointer-events: none !important; }
   box-shadow: 0 0 0 1px #060808, inset 0 0 0 2px rgba(240, 212, 142, .14), 0 24px 60px rgba(0, 0, 0, .75); }
 #worldMapUI[hidden] { display: none !important; }
 #worldMapUI .wm-top { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-#worldMapUI .wm-crumb { display: inline-flex; align-items: center; gap: 4px; color: #f6e7be; font: 600 13.5px/1.2 Baskerville, "Songti SC", serif; }
+#worldMapUI .wm-crumb { display: inline-flex; align-items: center; gap: 4px; color: #f6e7be; font: 600 13.5px/1.2 Middot, Baskerville, "Songti SC", serif; }
 #worldMapUI .wm-crumb button { height: 26px; padding: 0 10px; font-size: 12.5px; }
 #worldMapUI .wm-search { display: inline-flex; gap: 5px; flex: 1; min-width: 180px; max-width: 310px; }
 #worldMapUI .wm-search input { flex: 1; height: 26px; padding: 0 9px; font: 12.5px/1 inherit; color: var(--ink);
@@ -1419,7 +1436,7 @@ body.notes-on #shelfHud * { pointer-events: none !important; }
   box-shadow: inset 0 1px 0 rgba(255, 240, 196, .22), 0 4px 14px rgba(0, 0, 0, .55); }
 #worldMapUI .wm-miles { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 2px; scrollbar-width: none; }
 #worldMapUI .wm-miles button { height: 24px; padding: 0 9px; border: 0; border-radius: 999px; background: none;
-  color: #d6c39a; font: 600 12px/24px Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
+  color: #d6c39a; font: 600 12px/24px Middot, Baskerville, "Songti SC", serif; cursor: pointer; white-space: nowrap; box-shadow: none; }
 #worldMapUI .wm-miles button:hover { color: #fff6dc; background: rgba(255, 240, 196, .08); }
 #worldMapUI .wm-miles button.on { color: #241604; background: linear-gradient(180deg, #f2deaa, #c29a4f); text-shadow: 0 1px 0 rgba(255, 248, 220, .5); }
 #worldMapUI .wm-date { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: #d6c39a; white-space: nowrap; }
@@ -1444,7 +1461,7 @@ body.notes-on #shelfHud * { pointer-events: none !important; }
 .nsp-slip-page img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; mix-blend-mode: multiply; }
 .nsp-slip-page iframe { position: absolute; left: 0; top: 0; border: 0; mix-blend-mode: multiply; }
 .nsp-slip-page i { position: absolute; height: 2px; border-radius: 1px; background: rgba(172, 44, 28, .86); }
-.nsp-slip figcaption { margin-top: 5px; text-align: right; font: 11.5px/1.35 Baskerville, "Songti SC", serif; color: #4a3a22; }
+.nsp-slip figcaption { margin-top: 5px; text-align: right; font: 11.5px/1.35 Middot, Baskerville, "Songti SC", serif; color: #4a3a22; }
 
 
 /* ================================================================ the shapes of the controls
@@ -1456,7 +1473,7 @@ button, .chk, button.toggle.on, .chk:has(input:checked), button.primary, button.
   border-style: solid; border-radius: 0; background: none; box-shadow: none; }
 button, .chk { border-image: url("img/ui-btn.png") 30 fill / 10px / 3px stretch; }
 button.toggle.on, .chk:has(input:checked) { border-image: url("img/ui-btn-on.png") 30 fill / 10px / 3px stretch; }
-button.primary { border-image: url("img/ui-btn-go.png") 30 fill / 10px / 3px stretch; }
+button.primary { border-image: url("img/ui-btn-go.png") 30 fill / 10px / 3px stretch; color: #fdf0d2; }      /* (dark on the red enamel, its sign was not to be seen) */
 button:hover, .chk:hover, button.toggle.on:hover { box-shadow: none; filter: brightness(1.18); }
 button:active { box-shadow: none; filter: brightness(.86); }
 .toolbar button, .pop button:not(.swrow), .sh-cat, .sh-back, .sh-reset-desk, #drawer button:not(.icon), #catalog button:not(.icon),
@@ -1590,13 +1607,13 @@ html.kpw .toolbar > .group.nav::before, html.kpw .toolbar > .group.nav::after, h
 
 /* a book on its way from the cloud (cloudbook.js) */
 #cloudLine { position: fixed; z-index: 60; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
-  max-width: calc(100vw - 48px); padding: 8px 12px 8px 20px; color: #efe3c4; font: 14px/22px Baskerville, "Songti SC", serif; letter-spacing: .02em;
+  max-width: calc(100vw - 48px); padding: 8px 12px 8px 20px; color: #efe3c4; font: 14px/22px Middot, Baskerville, "Songti SC", serif; letter-spacing: .02em;
   border: 1px solid transparent; border-image: url("img/ui-tray.png") 33 fill / 11px / 3px stretch; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .55));
   animation: cloud-in .25s ease-out; }
 body.shelf #cloudLine { bottom: 64px; }                         /* (over the study's row of places) */
 #cloudLine[hidden] { display: none; }
 body.at-door #cloudLine { z-index: 100000; bottom: 5vh; }         /* (told before the closed door: nothing opens till the book has come) */
-.sheet .no-page { position: absolute; z-index: 1; left: 12%; right: 12%; top: 40%; text-align: center; color: #6d5a3c; font: 15px/26px Baskerville, "Songti SC", serif; letter-spacing: .04em; }
+.sheet .no-page { position: absolute; z-index: 1; left: 12%; right: 12%; top: 40%; text-align: center; color: #6d5a3c; font: 15px/26px Middot, Baskerville, "Songti SC", serif; letter-spacing: .04em; }
 #cloudLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #cloudLine button { flex: none; height: 26px; padding: 0 12px; font-size: 13px; }
 @keyframes cloud-in { from { opacity: 0; transform: translate(-50%, 8px); } }

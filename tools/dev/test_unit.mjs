@@ -775,4 +775,21 @@ await test('BookNames.read: a file\'s name read as the book it is; a title that 
   assert.equal(ctx.__B.source('Band_03.pdf'), 'Band_03.pdf');
 });
 
+await test('patient fetch: what is read is asked for again when nobody answers; an answer, a call off, a POST are not', async () => {
+  const run = async (fails, what, how, err = () => new TypeError('Failed to fetch')) => {
+    let n = 0;
+    const ctx = { URL, TypeError, Promise, location: { href: 'http://127.0.0.1:8766/', origin: 'http://127.0.0.1:8766' }, setTimeout: (f) => setTimeout(f, 0) };
+    ctx.window = { fetch: async () => { if (n++ < fails) throw err(); return { ok: true, n }; } };
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'web/patient.js'), 'utf8'), ctx);
+    try { return [(await ctx.window.fetch(what, how)).ok, n]; } catch (e) { return [e.name, n]; }
+  };
+  assert.deepEqual(await run(0, 'data/books.json'), [true, 1]);
+  assert.deepEqual(await run(3, 'data/books.json', { cache: 'no-cache' }), [true, 4]);
+  assert.deepEqual(await run(2, '/api/state', { method: 'PUT', body: '{}' }), [true, 3]);
+  assert.deepEqual(await run(99, 'data/books.json'), ['TypeError', 6]);             // (not for ever)
+  assert.deepEqual(await run(1, '/api/notes', { method: 'POST', body: '{}' }), ['TypeError', 1]);
+  assert.deepEqual(await run(1, 'https://example.org/x'), ['TypeError', 1]);
+  assert.deepEqual(await run(1, 'x', {}, () => Object.assign(new Error('off'), { name: 'AbortError' })), ['AbortError', 1]);
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

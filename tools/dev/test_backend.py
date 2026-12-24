@@ -1285,6 +1285,14 @@ class TestPerfContracts(unittest.TestCase):
             # Single-book search
             r3 = idx.search("time", book="b2")
             self.assertEqual((r3["total"], r3["hits"][0]["book"]), (1, "b2"))
+            # The book being read first, and at most so many of any one book; all of them counted
+            self.assertEqual([h["book"] for h in idx.search("time", first="b2")["hits"]], ["b2", "b1"])
+            self.assertEqual([h["book"] for h in idx.search("time", first="b1")["hits"]], ["b1", "b2"])
+            r5 = idx.search("e", per=1)
+            self.assertEqual(sorted(h["book"] for h in r5["hits"]), ["b1", "b2"])
+            self.assertEqual(r5["total"], sum(r5["per_book"].values()))
+            self.assertEqual(r5["total"], idx.search("e")["total"])
+            self.assertEqual(r5["total"], 3)
             # Control characters never crash
             self.assertEqual(idx.search("a\x1eb")["total"], 0)
             # Incremental update: edit p1, add b1/p002, remove b2/p001

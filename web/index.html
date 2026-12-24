@@ -6,7 +6,7 @@
 <title>双语对照阅读</title>
 <script>if (!/[?&]face=/.test(location.search)) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'image', href: 'assets/door/door.webp', fetchPriority: 'high' }));</script>
 <style>#door { position: fixed; inset: 0; z-index: 99999; background: #1d140c url(assets/door/door.webp) center / auto 100% no-repeat; }</style>
-<link rel="stylesheet" href="style.css?v=1798072312">
+<link rel="stylesheet" href="style.css?v=1798074170">
 </head>
 <body class="theme-light unlaid">
 <div id="door"></div>
@@ -97,7 +97,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
         <button data-v="tb" title="双页 · 上下（原文跨页在上，译文在下）"><svg><use href="#i-tb"/></svg><span>上下</span></button>
             </div></div>
           <button id="shift" class="swrow toggle spread-only" title="跨页配对错开一页（左右页对不上时用）"><svg><use href="#i-shift"/></svg><span>跨页错开一页</span><i class="sw"></i></button>
-          <div class="vrow book-only"><span>书的大小</span>
+          <div class="vrow book-only"><span>大小</span>
             <div class="seg labeled" id="sizeSeg" role="group" aria-label="书的大小">
         <button data-v="real" title="按书的实际开本画：小书就小一些，桌上其余东西摆在旁边"><svg><use href="#i-book"/></svg><span>实际</span></button>
         <button data-v="fill" title="书尽量填满屏幕"><svg><use href="#i-fill"/></svg><span>填满</span></button>
@@ -158,20 +158,20 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
     <span class="popwrap">
       <button id="lampBtn" class="icon toggle" title="台灯：画面外一盏灯照亮书页（翻开书时）"><svg><use href="#i-lamp"/></svg></button>
       <div id="lampPop" class="pop mini" hidden>
-        <label class="chk2" title="开灯"><span class="lh"><svg><use href="#i-lamp"/></svg><span class="muted">开灯</span></span>
+        <label class="chk2" title="开灯"><span class="lh"><svg><use href="#i-lamp"/></svg>开灯</span>
           <input id="lampOn" type="checkbox"></label>
-        <label title="房间有多暗：灯照不到处的深浅"><span class="lh"><svg><use href="#i-dark"/></svg><span id="lampDarkV" class="muted"></span></span>
-          <input id="lampDark" type="range" min="0" max="0.8" step="0.02"></label>
-        <label title="灯罩开口：光圈大小"><span class="lh"><svg><use href="#i-pool"/></svg><span id="lampSizeV" class="muted"></span></span>
-          <input id="lampSize" type="range" min="0.35" max="1.6" step="0.01"></label>
-        <label title="灯罩扁圆：光圈横向拉长"><span class="lh"><svg><use href="#i-oval"/></svg><span id="lampOvalV" class="muted"></span></span>
-          <input id="lampOval" type="range" min="1" max="2.2" step="0.02"></label>
-        <label title="灯的高度：越高光越匀，影子越短"><span class="lh"><svg><use href="#i-height"/></svg><span id="lampHighV" class="muted"></span></span>
-          <input id="lampHigh" type="range" min="0.5" max="1.2" step="0.01"></label>
-        <label title="色温：暖光"><span class="lh"><svg><use href="#i-warm"/></svg><span id="lampWarmV" class="muted"></span></span>
-          <input id="lampWarm" type="range" min="0" max="1" step="0.02"></label>
-        <div class="muted lamp-hint">拖动书页上的光点调整灯头，双击复位</div>
-        <button id="lampReset" class="icon" title="恢复默认"><svg><use href="#i-reset"/></svg></button>
+        <label title="房间有多暗：灯照不到处的深浅"><span class="lh"><svg><use href="#i-dark"/></svg>屋里多暗</span>
+          <input id="lampDark" type="range" min="0" max="0.8" step="0.02"><span id="lampDarkV" class="val"></span></label>
+        <label title="灯罩开口：光圈大小"><span class="lh"><svg><use href="#i-pool"/></svg>光圈</span>
+          <input id="lampSize" type="range" min="0.35" max="1.6" step="0.01"><span id="lampSizeV" class="val"></span></label>
+        <label title="灯罩扁圆：光圈横向拉长"><span class="lh"><svg><use href="#i-oval"/></svg>扁圆</span>
+          <input id="lampOval" type="range" min="1" max="2.2" step="0.02"><span id="lampOvalV" class="val"></span></label>
+        <label title="灯的高度：越高光越匀，影子越短"><span class="lh"><svg><use href="#i-height"/></svg>高度</span>
+          <input id="lampHigh" type="range" min="0.5" max="1.2" step="0.01"><span id="lampHighV" class="val"></span></label>
+        <label title="色温：暖光"><span class="lh"><svg><use href="#i-warm"/></svg>暖色</span>
+          <input id="lampWarm" type="range" min="0" max="1" step="0.02"><span id="lampWarmV" class="val"></span></label>
+        <div class="lamp-foot"><span class="muted lamp-hint">拖动书页上的光点挪灯头，双击复位</span>
+        <button id="lampReset" class="icon" title="恢复默认"><svg><use href="#i-reset"/></svg></button></div>
       </div>
     </span>
     <button id="full" class="icon" title="全屏（F）"><svg><use href="#i-full"/></svg></button>
@@ -250,24 +250,25 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="paper.js?v=1798072312"></script>
-<script src="sane.js?v=1798072312"></script>
-<script src="tables.js?v=1798072312"></script>
-<script src="booknames.js?v=1798072312"></script>
-<script src="sched.js?v=1798072312"></script>
-<script src="zoom.js?v=1798072312"></script>
-<script src="parchment.js?v=1798072312"></script>
-<script src="desk.js?v=1798072312"></script>
-<script src="cloudbook.js?v=1798072312"></script>
-<script src="lamp.js?v=1798072312"></script>
+<script src="patient.js?v=1798074170"></script>
+<script src="paper.js?v=1798074170"></script>
+<script src="sane.js?v=1798074170"></script>
+<script src="tables.js?v=1798074170"></script>
+<script src="booknames.js?v=1798074170"></script>
+<script src="sched.js?v=1798074170"></script>
+<script src="zoom.js?v=1798074170"></script>
+<script src="parchment.js?v=1798074170"></script>
+<script src="desk.js?v=1798074170"></script>
+<script src="cloudbook.js?v=1798074170"></script>
+<script src="lamp.js?v=1798074170"></script>
 <script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
-<script type="module" src="book.js?v=1798072312"></script>
-<script src="deskplan.js?v=1798072312"></script>
-<script src="features.js?v=1798072312"></script>
-<script src="marks.js?v=1798072312"></script>
-<script src="dict.js?v=1798072312"></script>
-<script src="deck.js?v=1798072312"></script>
-<script src="app.js?v=1798072312"></script>
-<script type="module" src="magnifier.js?v=1798072312"></script>
+<script type="module" src="book.js?v=1798074170"></script>
+<script src="deskplan.js?v=1798074170"></script>
+<script src="features.js?v=1798074170"></script>
+<script src="marks.js?v=1798074170"></script>
+<script src="dict.js?v=1798074170"></script>
+<script src="deck.js?v=1798074170"></script>
+<script src="app.js?v=1798074170"></script>
+<script type="module" src="magnifier.js?v=1798074170"></script>
 </body>
 </html>
