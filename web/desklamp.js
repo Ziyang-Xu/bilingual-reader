@@ -8,7 +8,7 @@
 // World coordinates are three's: x the window's x, y its y turned up, z up off the pages. U: the
 // scene's light uniforms, shared (lampS.w 1 when the lamp is lit).
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798066116';
+import { ROOM_GLSL } from './room.js?v=1798069961';
 
 const W = ([x, y, z]) => new THREE.Vector3(x, -y, z);
 

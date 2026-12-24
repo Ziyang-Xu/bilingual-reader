@@ -170,7 +170,7 @@ body.snap .sheet { transition: none; }
 /* translation boxes placed where the original paragraphs are */
 .tbox {
   position: absolute; overflow: hidden; line-height: 1.32; color: #1d1b18;
-  text-align: justify; word-break: break-all;
+  text-align: justify; word-break: normal; overflow-wrap: anywhere; line-break: strict;   /* (no figure and no foreign word parted at a line's end) */
   font-family: var(--zh-font, "KingHwaOldSong", "Songti SC", serif);
 }
 .tbox.overflow { overflow: visible; }
@@ -180,6 +180,11 @@ body.snap .sheet { transition: none; }
 /* an enlarged heading grows upward (into the blank space above it), not over the text below */
 .tbox.own { text-align-last: auto; }
 .tbox.cell { white-space: nowrap; }      /* a table cell is one line: shrink, never wrap */
+/* (a cell of a table found again, tables.js: on one line, or on as many as it has room for; figures are never broken) */
+.tbox.grid { overflow: visible; line-height: 1.2; text-align: left; white-space: nowrap; word-break: normal; overflow-wrap: anywhere; }
+.tbox.grid.wrap, .tbox.head.wrap { white-space: normal; }
+.tbox.head.wrap { text-align: left; }
+.tbox.gb { font-weight: var(--head-weight, 900); -webkit-text-stroke: calc(var(--head-stroke, 0em) + var(--bold-stroke, 0em)) currentColor; }
 .tbox.head.overflow { display: flex; flex-direction: column; justify-content: flex-end; }
 .tbox .sent.b { font-weight: var(--head-weight, 900); -webkit-text-stroke: calc(var(--head-stroke, 0em) + var(--bold-stroke, 0em)) currentColor; }
 .popwrap { position: relative; }

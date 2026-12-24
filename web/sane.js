@@ -109,7 +109,7 @@ const Sane = (() => {
         if (z !== s.zh) { s.zh = z; delete s.g; delete s.em; }                // (their places in the text are no longer so)
       }
     }
-    return d;
+    return typeof Tables === 'undefined' ? d : Tables.page(d);              // (its tables: a cell a sentence, tables.js)
   }
   return { text, items, talk, page };
 })();

@@ -669,4 +669,33 @@ await test('Sane.text sets no talk of the model in a book, keeps a translation t
   assert.equal(page(own).paras[0][0].zh, '请提供需要翻译的英文文本', 'a page translated by a person is left as it is');
 });
 
+await test('Tables.page finds a table\'s cells again and shares the translation out among them', () => {
+  const ctx = { window: {}, fetch: async () => ({ ok: false }) };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'web/tables.js'), 'utf8'), ctx);
+  const T = ctx.window.Tables;
+  T.words({ asia: ['亚洲'], africa: ['非洲'], crop: ['作物'] });
+  // a page of 400 x 560: three columns of small type, the figures of two of them one sentence with the head of the last; prose under it
+  const h = .0125, em = h * 1.4, wide = (t) => T.wide(t) / 1000 * em, box = (t, x, y) => [x, y, wide(t), h], line = (k) => .2 + k * .02;
+  const words = ['Crop', 'maize', 'rice', 'beans', 'wheat'], one = ['1.5', '12,5', '3.0', '144.7'], two = ['41', '7', '100', '9'];
+  const prose = (y) => ({ id: `p${y}`, en: 'The yields given in the table are those of a good year, with rain enough and seed that was sound when it was sown.', zh: '表中的产量是好年景的产量，雨水充足，种子在播种时完好。', rects: [[.1, y, .78, .0175], [.1, y + .023, .5, .0175]] });
+  const page = () => ({ kind: 'pdf', width: 400, height: 560, paras: [
+    words.map((t, k) => ({ id: `a${k}`, en: t, zh: ['作物', '玉米', '水稻', '豆类', '小麦'][k], rects: [box(t, .12, line(k))], ...(k ? { nl: 1 } : { b: 1 }) })),
+    [{ id: 'b0', en: 'Yield (t)', zh: '产量（吨） 1.5 12.5 3.0 144.7', rects: [box('Yield (t)', .4, line(0))], b: 1 },
+      { id: 'b1', en: `${one.join(' ')} Loss ${two.join(' ')}`, zh: '损失 41 7 100 9', rects: [...one.map((t, k) => box(t, .4, line(k + 1))), box('Loss', .65, line(0)), ...two.map((t, k) => box(t, .65, line(k + 1)))] }],
+    [prose(.4)], [prose(.5)]] });
+  const d = T.page(page()), cells = d.paras.flat().filter((s) => s.cell);
+  assert.equal(cells.length, 15, 'fifteen cells');
+  assert.equal(cells.filter((s) => s.id.startsWith('b')).map((s) => s.zh).join('|'), '产量（吨）|1.5|12.5|3.0|144.7|损失|41|7|100|9', 'each figure in its own, the heads with their columns');
+  assert.equal(cells.filter((s) => s.id.startsWith('b1')).map((s) => s.id).slice(0, 3).join(' '), 'b1 b1x1 b1x2', 'the first keeps the sentence\'s id');
+  assert.ok(d.paras[2][0].cell === undefined && d.paras[3][0].cell === undefined, 'prose is no table');
+  // who has which words: known by the glossary; by a comma; not at all
+  const far = (n) => Array.from({ length: n }, () => [9, 0]);
+  assert.equal(T.share('亚洲小型树木', ['Asia', 'small tree'], far(2)).cells.map((c) => c[2]).join('|'), '亚洲|小型树木');
+  assert.equal(T.share('印度洋沿岸，灌木', ['Coast of the Indian ocean', 'shrub'], far(2)).cells.map((c) => c[2]).join('|'), '印度洋沿岸|灌木');
+  assert.equal(T.share('无法识别', ['Livestock', 'Vegetables', 'Fruit trees', 'Cereals'], far(4)), null, 'nothing is made up');
+  // the words of a long sentence told by the widths of its lines
+  assert.deepEqual([...T.pieces({ en: 'loose soil heavy clay', rects: [box('loose soil', .1, .1), box('heavy clay', .1, .12)] })], ['loose soil', 'heavy clay']);
+  assert.equal(T.page({ ...page(), external: true }).tables, undefined, 'a page translated by a person is left as it is');
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

@@ -1135,7 +1135,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798066116';
+    el.src = 'pagecurl.js?v=1798069961';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1349,7 +1349,9 @@ async function fetchPage(p) {
   if (pre) { S.prefetched.delete(key); const d = await pre; if (d) return d; }
   // no-cache = revalidate: pages are rebuilt in the background (new paragraphing, translations)
   const r = await fetch(`data/${S.book.id}/p${String(p).padStart(3, '0')}.json`, { cache: 'no-cache' });
-  return r.ok ? Sane.page(await r.json()) : null;
+  if (!r.ok) return null;
+  await Tables.ready;                                    // (the glossary its tables are read with)
+  return Sane.page(await r.json());
 }
 
 // ---------------------------------------------------------------- reading signal
@@ -2428,6 +2430,7 @@ function renderList(box, unit, datas) {
       const el = document.createElement('p');
       for (const s of para) {
         if ((s.nl || isBullet(s)) && el.childNodes.length) el.append(document.createElement('br'));
+        else if (s.box && el.childNodes.length) el.append('\u3000');           // (the next cell of a table's row)
         el.append(sentSpan(s, p));
       }
       frag.append(el);
@@ -2475,6 +2478,13 @@ function regionsOf(para, p) {
       R.x0 = Math.min(R.x0, L.x); R.x1 = Math.max(R.x1, L.x + L.w); R.y1 = Math.max(R.y1, L.y + L.h);
       R.lines.push(L);
     } else regs.push({ x0: L.x, y0: L.y, x1: L.x + L.w, y1: L.y + L.h, lines: [L] });
+  }
+  // (a sentence that goes on under a gap of a line or three, the entries of a glossary or of the contents taken for one: the blocks it is in are one. Set in the
+  // largest of them, it was type of 5 px there and the rest of its column white; further off there may be a picture between)
+  for (let k = regs.length - 1; k > 0; k--) {
+    const A = regs[k - 1], B = regs[k], lh = B.lines[0].h;
+    if (B.y0 < A.y1 - 0.6 * lh || B.y0 - A.y1 > 4.2 * lh || Math.abs(A.x0 - B.x0) > 2.5 * lh || !A.lines.at(-1).parts.some((q) => B.lines[0].parts.some((r) => r.id === q.id))) continue;
+    regs.splice(k - 1, 2, { x0: Math.min(A.x0, B.x0), y0: A.y0, x1: Math.max(A.x1, B.x1), y1: B.y1, lines: [...A.lines, ...B.lines] });
   }
   for (const R of regs) {
     R.weight = new Map();
@@ -2558,7 +2568,7 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
   const layer = pageLayer(null, d);
   const own = (s) => s.cell || S.rot.has(fid(p, s.id));      // placed one by one, not flowed
   const cols = tableColumns(d.paras, p);
-  for (const para of d.paras) for (const s of para) if (own(s)) placeOwn(layer, s, p, cols.get(s));
+  for (const para of d.paras) for (const s of para) if (s.box) placeCell(layer, s, p, d); else if (own(s)) placeOwn(layer, s, p, cols.get(s));
   const flowParas = d.paras.map((para) => para.filter((s) => !own(s))).filter((para) => para.length);
   // big step numbers ("1" two lines tall): the text beside them wraps around, as in the book
   const drops = flowParas.filter((para) => para.length === 1 && /^\d{1,2}$/.test(para[0].en))
@@ -2616,7 +2626,7 @@ async function renderLayout(sh, d, p, token, frameJob = null) {
       el.append(tp);
     });
     layer.append(el);
-    S.placed.push({ el, lh: F.lh, head: F.head, x0: F.x0, y0: F.y0, x1: F.x1, y1: F.y1, p,
+    S.placed.push({ el, lh: F.lh, em: typeOf(F.parts.flatMap((R) => R.sents), p), head: F.head, x0: F.x0, y0: F.y0, x1: F.x1, y1: F.y1, p,
       nlines: F.parts.reduce((n, R) => n + R.lines.length, 0) });
   }
   sh.append(layer);
@@ -2696,7 +2706,7 @@ function tableColumns(paras, p) {
   let table = 0, prevCell = false;
   const cols = [];
   for (const para of paras) {
-    const cells = para.filter((s) => s.cell);
+    const cells = para.filter((s) => s.cell && !s.box);
     if (!cells.length) { if (prevCell) table++; prevCell = false; continue; }
     prevCell = true;
     const bs = cells.flatMap((s) => S.boxes.get(fid(p, s.id)) || []);
@@ -2716,6 +2726,31 @@ function tableColumns(paras, p) {
     for (const s of c.cells) out.set(s, col);
   }
   return out;
+}
+
+// A cell of a table found again (tables.js): where the original's stands, with the room it has there; all of a table are set together (fitGrids)
+function placeCell(layer, s, p, d) {
+  const boxes = S.boxes.get(fid(p, s.id));
+  if (!boxes?.length) return;
+  const el = document.createElement('div'), lh = median(boxes.map((b) => b.h)), [x, y, w, h] = [s.box[0] * d.width, s.box[1] * d.height, s.box[2] * d.width, s.box[3] * d.height];
+  el.className = 'tbox own grid' + (s.h && !s.b ? ' gb' : '');
+  // (figures that share their right edge, or their middle: held there)
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w)), out = 0.8 * lh, [left, width] = s.al === 'r' ? [x - 2 * out, x1 - x + 2 * out] : s.al === 'c' ? [x - out, x1 - x + 2 * out] : [x, w];
+  Object.assign(el.style, { left: `${left}px`, top: `${y}px`, width: `${width}px`, textAlign: { r: 'right', c: 'center' }[s.al] || 'left' });
+  el.append(sentSpan(s, p));
+  layer.append(el);
+  S.placed.push({ el, lh, own: true, grid: `${p}:${s.tb}`, W: width, H: h, y, mid: boxes[0].y + boxes[0].h / 2, em: typeOf([s], p) });
+}
+// The size of the type a text is set in, by how wide its lines are for the letters in them. (The height of its boxes says little: that is each cut's own,
+// the italics' a fifth more than the roman's of the same size, and by it a paragraph of one page was taken for larger type than the next)
+function typeOf(sents, p) {
+  let w = 0, t = 0;
+  for (const s of sents) {
+    const bs = S.boxes.get(fid(p, s.id));
+    if (!bs?.length || isBullet(s) || !s.en) continue;
+    w += bs.reduce((a, b) => a + b.w, 0); t += Tables.wide(s.en) - 278 * (bs.length - 1);
+  }
+  return t > 2000 ? 1000 * w / t : 0;
 }
 
 // A table cell or a rotated label: one box exactly where the original sits.
@@ -2790,44 +2825,47 @@ function setByHand() {
     const q = S.placed[i];
     const h = Parchment.hash(`${S.ui}:${i}:${q.el.textContent.slice(0, 24)}`);
     const u = (k) => (((h >>> k) & 255) / 255 - .5) * 2;          // -1 .. 1
-    q.el.style.rotate = `${(u(0) * (longs[i] ? .22 : .5)).toFixed(3)}deg`;
-    q.el.style.translate = `${(u(8) * .5).toFixed(2)}px ${(u(16) * .45).toFixed(2)}px`;
+    // (a table's rows are ruled: hardly at all there)
+    const less = q.grid ? .3 : 1;
+    q.el.style.rotate = `${(u(0) * less * (longs[i] ? .22 : .5)).toFixed(3)}deg`;
+    q.el.style.translate = `${(u(8) * less * .5).toFixed(2)}px ${(u(16) * less * .45).toFixed(2)}px`;
   }
 }
 
+// How large the translation is set, of the type of the original: a Chinese page holds the same words in a third of the letters, and fills a page of
+// ordinary leading at about this. No larger where there is more room, so that all pages of a book are in one size: only the lines are wider apart
+const SET = 1.2, LEAD = 1.62;
 function fitAllNow() {
-  // captions and labels (a few lines) are never set larger than the original type: Chinese is
-  // shorter, and a 4-line English label would come out as 2 lines of huge characters. Columns
-  // of body text fill their column; headings fill their box (and are enlarged below).
+  // Columns of body text fill their column, up to SET; captions and small print by their own type; headings fill their box (and are enlarged below).
   // A heading is not set larger than its own line either: "HARVESTING FROM / COMPOST" is two
   // lines in English and one in Chinese, and would come out twice the size of the headings
   // beside it (real headings are brought up to the body size below)
   if (!S.placed.length) return;
-  const phase1 = new Array(S.placed.length);
-  for (let i = 0; i < S.placed.length; i++) {
-    const q = S.placed[i];
+  for (const q of S.placed) q._tlen = q.el.textContent.length;
+  // the page's body type: what most of its words are set in
+  const flows = S.placed.filter((q) => !q.head && !q.own);
+  const most = (f) => { const v = flows.filter(f).sort((a, b) => f(a) - f(b)), all = v.reduce((n, q) => n + q._tlen, 0); let n = 0; for (const q of v) if ((n += q._tlen) >= all / 2) return f(q); return 0; };
+  const bodyLh = most((q) => q.lh), bodyEm = most((q) => q.em), ofBody = (q) => !q.head && !q.own && !q.table && (q.em && bodyEm ? Math.abs(q.em - bodyEm) < (q._tlen > 90 ? 0.1 : 0.16) * bodyEm : Math.abs(q.lh - bodyLh) < 0.15 * bodyLh);
+  const phase1 = [];
+  for (const q of S.placed) {
+    if (q.grid) continue;                                   // (a table's cells: fitGrids)
     if (!q.own) { q.el.style.height = `${q.y1 - q.y0 + q.lh * 0.25}px`; q.el.style.top = `${q.y0}px`; }   // (headRoom may have cut it, roomBelow grown it, apart moved it)
-    const tlen = q.el.textContent.length;
-    q._tlen = tlen;
-    phase1[i] = { el: q.el, lh: q.lh, maxScale: q.head ? 1.1 : q.nlines && q.nlines <= 6 ? 0.95 : 2.5, n: tlen };
+    // (a heading is one line, unless it is too long for that and had more in the original)
+    if (q.head) q.el.classList.toggle('wrap', q.nlines > 1 && zhWide(q.el) * 0.9 * q.lh > q.el.clientWidth);
+    phase1.push({ el: q.el, lh: q.lh, maxScale: q.head ? 1.1 : q.own ? 2.5 : (ofBody(q) && bodyEm ? bodyEm : q.em || 0.8 * q.lh) * SET / q.lh, n: q._tlen });
   }
   fitBoxes(phase1);
   // headings: bold and at least 15% larger than the page's body text (their own line box is
   // often smaller than the body's, e.g. small caps), allowed to spill out of their box
-  const bodies = S.placed.filter((q) => !q.head && q._tlen > 40);
-  const body = median(bodies.map((q) => parseFloat(q.el.style.fontSize)));
-  const bodyLh = median(bodies.map((q) => q.lh));
-  // a paragraph set in the body type in the original stays at the body size in Chinese, even if
-  // its box would take larger characters (Chinese is shorter: a 7-line paragraph would otherwise
-  // come out in big type next to the normal-sized columns)
-  // ... and a short paragraph in the body type (capped above as a caption) comes up to the body
-  // size, or as near it as it fits, so the paragraphs of one column don't differ much in size
+  const bodies = flows.filter((q) => q._tlen > 40);
+  const body = most((q) => (q._tlen > 40 && ofBody(q) ? parseFloat(q.el.style.fontSize) : 0)) || median(bodies.map((q) => parseFloat(q.el.style.fontSize)));
+  // the paragraphs in the body type: one that found room for more is held to the size most are in, one in a tight place grows into the white under it
   if (bodies.length) {
     const toSpread = [], toGrow = [];
     for (const q of S.placed) {
       const f = parseFloat(q.el.style.fontSize);
-      if (q.head || q.table || q.own || Math.abs(q.lh - bodyLh) >= 0.15 * bodyLh) continue;
-      if (f > 1.12 * body) toSpread.push({ el: q.el, f: body });
+      if (!ofBody(q)) continue;
+      if (f > 1.01 * body) toSpread.push({ el: q.el, f: body });
       else if (f < 0.97 * body) toGrow.push(q);
     }
     const growH = toGrow.length ? toGrow.map((q) => q.el.offsetHeight + roomBelow(q)) : null;
@@ -2846,9 +2884,9 @@ function fitAllNow() {
     }
     // ... and then all of them in one size, as a page is composed: the smallest, where that takes no more than a seventh off the others
     // (a block in a tighter place than that keeps its own); the lines of each spread over its box, but no block half as open again as another
-    const same = S.placed.filter((q) => !q.head && !q.table && !q.own && Math.abs(q.lh - bodyLh) < 0.15 * bodyLh);
-    const sizeOf = (q) => parseFloat(q.el.style.fontSize), most = Math.max(...same.map(sizeOf));
-    const even = same.filter((q) => sizeOf(q) >= 0.86 * most);
+    const same = S.placed.filter(ofBody);
+    const sizeOf = (q) => parseFloat(q.el.style.fontSize), top = Math.max(...same.map(sizeOf));
+    const even = same.filter((q) => sizeOf(q) >= 0.86 * top);
     if (even.length > 1) {
       const f = Math.min(...even.map(sizeOf));
       for (const q of even) q.el.style.fontSize = `${f}px`;
@@ -2872,7 +2910,7 @@ function fitAllNow() {
     && b.y0 >= q.y1 - 0.5 * b.lh && b.y0 - q.y1 < 3.5 * Math.max(q.lh, b.lh));
   const headQs = [];
   for (const q of S.placed) {
-    if (q.head && q.lh >= 0.88 * bodyLh && heads(q)) {
+    if (q.head && q.lh >= 0.88 * bodyLh && !q.el.classList.contains('wrap') && heads(q)) {
       const f = parseFloat(q.el.style.fontSize);
       if (body && f < body * PREFS.headScale) {
         q.el.style.fontSize = `${body * PREFS.headScale}px`;
@@ -2883,7 +2921,41 @@ function fitAllNow() {
     if (q.head && !q.own) headQs.push(q);
   }
   if (headQs.length) headRooms(headQs, body);
+  fitGrids(bodies.length ? body : Infinity);
   setApart();
+}
+
+// how wide a block's translation is on one line, in its own size
+function zhWide(el) { let n = 0; for (const z of el.querySelectorAll('.zh')) for (const c of z.textContent) n += c > '\u2e80' ? 1 : 0.52; return n; }
+
+// The tables found again (tables.js), each in one size: as large as its type is in the original, beside the body's, or a little less where that is what
+// its cells have room for; a cell too long for its line goes on under it as far as the next one, and only what will not do so is set smaller by itself.
+// The first line of each on the original's, so that the rows are rows.
+function fitGrids(body) {
+  const G = new Map();
+  for (const q of S.placed) if (q.grid) (G.get(q.grid) || G.set(q.grid, []).get(q.grid)).push(q);
+  const lead = 1.2;
+  for (const qs of G.values()) {
+    const em = median(qs.map((q) => q.em).filter(Boolean)) || 0.8 * median(qs.map((q) => q.lh)), full = Math.min(body, SET * em);
+    const set = (list, f) => {
+      for (const q of list) { q.f = f; q.el.style.fontSize = `${f}px`; q.el.classList.remove('wrap'); }
+      const long = list.filter((q) => q.el.scrollWidth > q.W + 1);
+      for (const q of long) q.el.classList.add('wrap');
+      return long.filter((q) => q.el.offsetHeight > q.y + q.H - (q.mid - lead * f / 2) + 0.15 * f || q.el.scrollWidth > q.W + 1);
+    };
+    let f = full, bad = qs;
+    for (const k of [1, 0.94, 0.88, 0.82]) { f = full * k; bad = set(qs, f); if (bad.length <= 0.05 * qs.length) break; }
+    for (let k = 0.92; bad.length && k > 0.6; k -= 0.08) bad = set(bad, f * k);
+    for (const q of qs) q.el.style.top = `${q.mid - lead * q.f / 2}px`;
+    // (a cell gone on under its line, over the words of another that has come out longer than its original: the first in less height, or both smaller)
+    for (let turn = 0; turn < 3; turn++) {
+      const B = qs.map((q) => { const w = q.el.classList.contains('wrap') ? q.W : q.el.firstElementChild.offsetWidth, x = q.el.offsetLeft + (q.el.style.textAlign === 'right' ? q.W - w : q.el.style.textAlign === 'center' ? (q.W - w) / 2 : 0), y = q.mid - lead * q.f / 2; return { q, x, y, r: x + w, b: y + q.el.offsetHeight }; });
+      const over = new Set();
+      for (const a of B) for (const b of B) if (a !== b && a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.y - 1 && a.b > b.y + 0.25 * b.q.f) { over.add(a.q); if (b.x < a.x) over.add(b.q); }
+      if (!over.size) break;
+      for (const q of over) { q.f *= 0.88; q.el.style.fontSize = `${q.f}px`; q.el.style.top = `${q.mid - lead * q.f / 2}px`; }
+    }
+  }
 }
 
 // No words lie on others. In a scanned book the boxes of two paragraphs often reach into each other (a line's box as high as its tallest
@@ -3057,7 +3129,7 @@ function fitBoxes(items) {
     const last = lastTpOf(el);
     const textH = last ? last.offsetTop + last.offsetHeight : el.scrollHeight;
     const lines = Math.round(textH / (st.lo * 1.3));
-    if (lines > 1) expanded.push({ el, H: st.H, W: st.W, lh: Math.min(st.H / lines, st.lo * 2.0) });
+    if (lines > 1) expanded.push({ el, H: st.H, W: st.W, lh: Math.min(st.H / lines, st.lo * LEAD) });
   }
   for (let i = 0; i < overflowed.length; i++) overflowed[i].classList.add('overflow');
   if (expanded.length) {
@@ -3084,7 +3156,7 @@ function spreadBoxes(list) {
     const last = lastTpOf(el);
     const textH = last ? last.offsetTop + last.offsetHeight : el.scrollHeight;
     const lines = Math.round(textH / (f * 1.3));
-    if (lines > 1) expanded.push({ el, H, W, lh: Math.min(H / lines, f * 2.0) });
+    if (lines > 1) expanded.push({ el, H, W, lh: Math.min(H / lines, f * LEAD) });
   }
   if (!expanded.length) return;
   for (let i = 0; i < expanded.length; i++) expanded[i].el.style.lineHeight = `${expanded[i].lh}px`;

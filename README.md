@@ -59,6 +59,7 @@ A local, layout-preserving bilingual reader for your own PDFs and EPUBs. The lef
 
 - **带上下文**：每次把一整段交给模型，每句一行，前面附上本节标题和上一句话。翻完按行拆回各句，所以句子级高亮仍然准确。比如 "1 One-Year Ley" 能译成"一年的轮作草地"，而不是"一年期利率"。
 - **检查和重翻**：`python3 tools/translation/check.py` 扫描全部书页，找出混进别的文字、整句没译、循环重复、把模型的话写进正文、凭空编造、漏译、数字对不上的句子，写报告到 `cache/translation-report.md`；`check.py fix` 用本地模型重译并写提案，`check.py apply` 备份后写回，`check.py undo <备份目录>` 撤销。
+- **表格用的词表**：加了新书后跑一次 `python3 tools/translation/glossary.py`，把全库单独译过的短词汇成 `web/data/glossary.json`；译文里的表格靠它把合在一起翻译的内容分回各格。
 - **术语表**：`glossary.tsv` 里每行是"英文、Tab、中文"，翻译时只把这一段里出现的术语加进提示词。改了某个词条，含这个词的句子会在下一轮自动重翻。
 - **版面修复**：
   - 拼回被换行拆开的标题（"The Complete Book of / SELF-SUFFICIENCY"）。
@@ -148,6 +149,7 @@ native.py       不用翻译的书（默认所有书）：整理成对开页，�
 faces.py        后台无头 Chrome：给翻页和书本动画拍页面图
 web/            阅读器（index.html、app.js 排版与指句、features.js 搜索/笔记/目录/书签、style.css）
   sane.js       译文显示前的清理：去掉翻译模型自己的话，清单补回符号、逐条分行（数据不改）
+  tables.js     译文里的表格：找回每一格的位置，把合在一起翻译的内容分回各格（数据不改）
   sched.js      后台工作什么时候跑，一处决定
   cloudbook.js  书库在云端时，打开前先把书取到本机
   dict.js       小说里点一个词查德语助手（只把这个词发给 www.godic.net）
