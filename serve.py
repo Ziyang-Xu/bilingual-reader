@@ -2406,6 +2406,8 @@ def desk_save(ids):
     with LOCK:
         st = read_json(STATE, {"progress": {}, "bookmarks": []})
         st = dict(st) if isinstance(st, dict) else {"progress": {}, "bookmarks": []}
+        if st.get("desk") == ids:
+            return
         st["desk"] = ids
         write_json(STATE, st)
 
@@ -2546,6 +2548,8 @@ def rack_save(lst):
     with LOCK:
         st = read_json(STATE, {"progress": {}, "bookmarks": []})
         st = dict(st) if isinstance(st, dict) else {"progress": {}, "bookmarks": []}
+        if st.get("local") == lst:
+            return                                    # (each minute's look at the rack, nothing changed: written all the same, it wrote over the file's .bak)
         st["local"] = lst
         write_json(STATE, st)
 
