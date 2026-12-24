@@ -499,7 +499,14 @@ function leafSeed(k) {
   return seed;
 }
 // variant 0 the original (verso: the back of leaf p-1), 1 the translation (recto: leaf p)
-const seedFor = (d, p, variant, book) => (book ? leafSeed(variant ? p : p - 1) : Parchment.seedOf(d, p, variant));
+// unit: the pages laid out with it. [the seed its paper is grown from, the side its spine is on: no worn edge there]
+function paperOf(d, p, variant, unit) {
+  if (isBook()) return [leafSeed(variant ? p : p - 1), variant ? 'l' : 'r'];
+  // (two pages side by side: leaves that follow one another in the book, so of like paper — each grown from its own text, one was grey, the other yellow.
+  // The translation's spread is of leaves far from these)
+  if (unit.length > 1 && !isDeck()) return [leafSeed(p - 1 + (variant ? 500 : 0)), p === unit[0] ? 'r' : 'l'];
+  return [Parchment.seedOf(d, p, variant), null];
+}
 
 // one page of each side by side: an open book, original on the left (verso), translation on the
 // right (recto), meeting at the spine; turning a page turns the recto over onto the verso
@@ -1152,7 +1159,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798077826';
+    el.src = 'pagecurl.js?v=1798081562';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1232,13 +1239,22 @@ function curlRows(rows, dir) {
     if (!r.isConnected) { rowGone(r, id); continue; }
     if (r.classList.contains('curling')) continue;
     r.classList.add('curling');
-    // a spread turns its outer leaf over the spine; a single page curls off the same way (pagecurl.js)
-    const sheets = [...r.querySelectorAll('.sheet:not(.blank)')];
-    const leaf = sheets.length > 1 ? sheets[dir > 0 ? sheets.length - 1 : 0] : sheets[0];
+    // a spread turns its right leaf over the spine, and what is printed on that leaf's back is the next
+    // spread's left page; a single page curls off the same way, its back bare (pagecurl.js)
+    const sheets = [...r.querySelectorAll('.sheet:not(.blank)')], leaf = sheets[sheets.length - 1];
     if (!leaf) { rowGone(r, id); continue; }
-    turnArm(id, PageCurl.turn(r, leaf, dir, () => rowGone(r, id)));
+    const back = r.classList.contains('pair') ? leftOf(r.parentElement.querySelector(':scope > .row:not(.turning)')) : null;
+    const finish = PageCurl.turn(r, leaf, 1, () => { UNTURN.delete(finish); rowGone(r, id); }, false, { back });
+    // (that page is in the air: turned on meanwhile, it is put down first, so that the next leaf finds it in its place)
+    if (back) UNTURN.add(finish);
+    turnArm(id, finish);
   }
   turnFly(id, 3000);
+}
+// a spread's left page, if there is one (row: its pages, or one and a blank)
+function leftOf(row) {
+  const s = row?.classList.contains('pair') ? row.querySelector('.sheet') : null;
+  return s && !s.classList.contains('blank') ? s : null;
 }
 // the new pages' stacks, held back while old pages lay over them (openUnit), drawn
 function showEdges() { for (const e of document.querySelectorAll('.edges.wait')) e.classList.remove('wait'); }
@@ -1353,7 +1369,9 @@ function layBack(rows) {
     const leaf = sheets[sheets.length - 1];
     if (!leaf) { rowGone(old, id); continue; }
     old.classList.add('curling', 'beneath');
-    const finish = PageCurl.turn(now, leaf, 1, () => { UNTURN.delete(finish); rowGone(old, id); }, true);
+    // (a spread's leaf coming back shows its back first: the left page that was being read)
+    const back = now.classList.contains('pair') ? leftOf(old) : null;
+    const finish = PageCurl.turn(now, leaf, 1, () => { UNTURN.delete(finish); rowGone(old, id); }, true, { back });
     UNTURN.add(finish);
     turnArm(id, finish);
   }
@@ -1405,8 +1423,9 @@ async function fetchPage(p) {
 function unitJobs(i, d, p) {
   if (isDeck()) return [];                  // (a slide has nothing grown or cut for it)
   const aspect = d.height / d.width, bk = isBook() && S.units[i].length === 1, jobs = [];
-  jobs.push(() => Parchment.prepare(seedFor(d, p, 0, bk), aspect, bk ? 'r' : null));
-  if (modeNow() === 'layout') jobs.push(() => Parchment.prepare(seedFor(d, p, 1, bk), aspect, bk ? 'l' : null));
+  const grow = (variant) => { const [seed, spine] = paperOf(d, p, variant, S.units[i]); Parchment.prepare(seed, aspect, spine); };
+  jobs.push(() => grow(0));
+  if (modeNow() === 'layout') jobs.push(() => grow(1));
   // the book's worn outlines: this page's two sheets and the two pages under each (a PNG
   // each, encoded: 30 ms and more, and the turn to it waited)
   if (bk && S.leafHash) {
@@ -1709,7 +1728,7 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
   // laid out again where it is (the drawer, a new size): the pages as they are, not asked for again
   // (that took a moment, in which the old pages stood squeezed into their new room)
   const dkey = `${S.book.id}|${unit.join(',')}`;
-  const leavesJob = isBook() ? loadLeaves() : null;        // fetch leaf hashes concurrently with page JSON
+  const leavesJob = isBook() || unit.length > 1 ? loadLeaves() : null;        // fetch leaf hashes concurrently with page JSON
   const datas = keepScroll && S.lastDatas?.key === dkey ? S.lastDatas.datas
     : await Promise.all(unit.map((p) => (avail.has(p) ? fetchPage(p) : null)));
   S.lastDatas = { key: dkey, datas };
@@ -1745,11 +1764,10 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
     so.dataset.p = p; if (st) st.dataset.p = p;
     if (!d) return;
     // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet (a deck's slide is its picture, nothing grown under it)
-    // (r, l: the side its spine is on, which has no worn edge)
-    const spine = pair ? (j ? 'l' : 'r') : null;
-    if (spine) for (const e of [so, st]) e?.classList.add('spine-' + spine);
-    if (!deck) Parchment.apply(so, seedFor(d, p, 0, book), ref.height / ref.width, book ? 'r' : spine);
-    if (st) Parchment.apply(st, seedFor(d, p, 1, book), ref.height / ref.width, book ? 'l' : spine);
+    if (pair) for (const e of [so, st]) e?.classList.add(j ? 'spine-l' : 'spine-r');
+    const grow = (el, variant) => { const [seed, spine] = paperOf(d, p, variant, unit); Parchment.apply(el, seed, ref.height / ref.width, spine); };
+    if (!deck) grow(so, 0);
+    if (st) grow(st, 1);
     S.sheets.set(p, so);
     origJobs.push(d.kind === 'pdf' ? renderPdf(so, d, p) : renderEpub(so, d, p, token));
     // Start loading the hidden-text translation EPUB iframe concurrently with the original iframe

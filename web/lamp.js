@@ -21,8 +21,11 @@ const Lamp = (() => {
   const face = /[?&]face=/.test(location.search);
   let el = null, box = null, knob = null;
 
-  const LIT = ['book', 'deck', 'spread'];                 // (what lies on the desk under it: an open book, a sheet of a deck, two spreads side by side)
-  const on = () => { const c = document.body.classList; return !face && L.on && !c.contains('mode-list') && LIT.some((k) => c.contains(k)); };
+  const LIT = ['book', 'deck', 'spread', 'mode-list'];    // (what lies on the desk under it: an open book, a sheet of a deck, two spreads side by side, a page and its translation as a list)
+  const has = (k) => document.body.classList.contains(k);
+  const on = () => !face && L.on && LIT.some(has);
+  // (pages with no desk behind them, from edge to edge of the window)
+  const flat = () => has('mode-list') || (has('spread') && !has('deck'));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -248,6 +251,15 @@ void main() {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     return true;
   }
+  // over pages from edge to edge of the window: hung higher and further back, its pool half as wide again, so that the outer ones are not left in the dark.
+  // By day the room is light of itself: it takes little away (there is no desk drawn there to have the hour's own light)
+  function flatVals() {
+    const W = innerWidth, H = innerHeight, R = turned([0.18 * W, -0.45 * H, (L.high + 0.95) * H], [0.5 * W, L.y * H + 0.06 * H, 0], W * 1.55, H * 1.55);
+    const v = valsOf({ ...R, size: 110 * H / 950 }), t = clamp((0.85 - (window.BookAnim?.hour?.() ?? 0)) / 0.6, 0, 1);   // (hour: 1 day, .5 dusk, 0 night)
+    v.lampK[3] = 1 - L.dark * (0.3 + 0.6 * t * t * (3 - 2 * t));
+    return v;
+  }
+  const seen = () => (!on() ? null : flat() ? flatVals() : vals());
   function setUniforms(g, l, v) {
     for (const [k, x] of Object.entries(v)) {
       if (!l[k]) continue;
@@ -329,12 +341,12 @@ void main() {
     document.getElementById('lampBtn')?.classList.toggle('on', L.on);
     const [ax, ay] = aimed();
     knob.style.left = `${ax / innerWidth * 100}%`; knob.style.top = `${ay / innerHeight * 100}%`;
-    const v = lit ? vals() : null;
-    if (lit) paintLight(v);
+    const v = seen();
+    if (v) paintLight(v);
     paintCast(v);
   }
   // (the reader has laid its pages out anew: app.js, bookShadow)
-  const placed = () => { if (!el) return; const v = on() ? vals() : null; if (v) paintLight(v); paintCast(v); };
+  const placed = () => { if (!el) return; const v = seen(); if (v) paintLight(v); paintCast(v); };
   // (changed: what shows it made anew, the scene's lamp too)
   const changed = () => { save(); paint(); document.dispatchEvent(new Event('lampchange')); };
 

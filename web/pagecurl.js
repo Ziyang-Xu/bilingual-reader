@@ -41,7 +41,8 @@ const PageCurl = (() => {
   // over the spine, covering what lies beneath it. Returns finish(): ends it at once.
   // opts.host / opts.pos: draw the curl in another element, at the leaf's place in it (an open book:
   // the leaf turns over onto the facing page, out of its own pane). opts.back: an element that is the
-  // back of the leaf (the facing page to come), moved onto the back, mirrored as paper's back is.
+  // back of the leaf (the facing page to come), moved onto the back, mirrored as paper's back is, and
+  // taken home again as the leaf lies down.
   function turn(row, leaf, dir, done, reverse = false, opts = {}) {
     const w = leaf.offsetWidth, h = leaf.offsetHeight, rect = [[0, 0], [w, 0], [w, h], [0, h]];
     const fwd = dir > 0;
@@ -65,16 +66,29 @@ const PageCurl = (() => {
     Object.assign(sheen.style, { width: `${D}px`, height: `${Math.max(w, h)}px` });
     // the back of the leaf is the same sheet seen from behind: its parchment, mirrored by the fold
     const parch = leaf.querySelector('.parch');
+    let home = null;                                               // (opts.back taken back to its place)
     if (opts.back) {
       // a point x of the leaf turns over the spine to w - x of the facing page: its back shows that page flipped
-      try { back.moveBefore(opts.back, null); } catch { back.append(opts.back); }
-      Object.assign(opts.back.style, { position: 'absolute', left: '0', top: '0', margin: '0', transformOrigin: '0 0',
-        transform: `matrix(-1,0,0,1,${w},0)` });
+      const pg = opts.back, hole = document.createElement('div'), was = {};
+      const lay = { position: 'absolute', left: '0', top: '0', margin: '0', transformOrigin: '0 0', transform: `matrix(-1,0,0,1,${pg.offsetWidth || w},0)` };
+      Object.assign(hole.style, { flex: 'none', width: `${pg.offsetWidth}px`, height: `${pg.offsetHeight}px` });
+      pg.before(hole);                                             // (its place kept: the page beside it does not move)
+      const move = (to, before) => { try { to.moveBefore(pg, before); } catch { to.insertBefore(pg, before); } };
+      for (const k in lay) was[k] = pg.style[k];
+      move(back, null);
+      Object.assign(pg.style, lay);
+      back.classList.add('page');
+      home = () => {
+        home = null;
+        if (hole.isConnected) { move(hole.parentElement, hole); Object.assign(pg.style, was); }
+        hole.remove();
+      };
     } else if (parch) back.style.setProperty('--leaf-back', `url(${parch.toDataURL()}) 0 0 / 100% 100%, #e9d8b0`);
 
     const m = (a, b, c, d, e, f) => `matrix(${a.toFixed(5)},${b.toFixed(5)},${c.toFixed(5)},${d.toFixed(5)},${e.toFixed(2)},${f.toFixed(2)})`;
     const t0 = performance.now();
     function frame(now) {
+      if (over) return;                          // (put down meanwhile: drawn once more, it cut the page's corner off for good)
       const t = Math.min(1, (now - t0) / DUR), e = ease(reverse ? 1 - t : t);
       // pull point: across to the other side of the spine, lifted along an arc
       let P = [C[0] + (fwd ? -1 : 1) * 2 * w * e, h - lift * Math.sin(Math.PI * e) - 1e-3];
@@ -93,18 +107,20 @@ const PageCurl = (() => {
       wrap.style.transform = m(tg[0], tg[1], n[0], n[1], o[0], o[1]);
       back.style.transform = m(tg[0], n[0], tg[1], n[1], -(tg[0] * o[0] + tg[1] * o[1]), -(n[0] * o[0] + n[1] * o[1]));
       sheen.style.transform = `scaleY(${(.5 + .5 * k).toFixed(3)})`;
+      // (a back that is the next page stays when the leaf is down: the shade on it goes as it comes to lie flat)
+      if (opts.back) sheen.style.opacity = Math.min(1, (1 - e) * 6).toFixed(3);
       const a = 1 - 2 * n[0] * n[0], b = -2 * n[0] * n[1], d = 1 - 2 * n[1] * n[1], r = 2 * (M[0] * n[0] + M[1] * n[1]);
       refl.style.transform = m(a, b, b, d, r * n[0], r * n[1]);
-      if (over) return;
       if (t < 1) requestAnimationFrame(frame);
-      else if (reverse || opts.host) finish();
+      else if (reverse || opts.host || opts.back) finish();
       else { box.classList.add('end'); setTimeout(done, 160); }
     }
     let over = false;
     function finish() {
       if (over) return;
       over = true;
-      if (opts.host) { done(); box.remove(); return; }      // (done first: it takes the back page home)
+      home?.();
+      if (opts.host) { done(); box.remove(); return; }
       if (reverse) { box.remove(); leaf.style.clipPath = ''; }
       done();
     }

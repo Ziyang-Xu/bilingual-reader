@@ -20,6 +20,8 @@ body {
   --accent: var(--gold);
   --shadow: 0 2px 4px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.5);
   --sheet-filter: none;
+  /* what is drawn on a sheet or about it and goes through its filter: shadow, the paper's cut edge, the gutter's dark, its light */
+  --cast: 0, 0, 0; --rim: 70, 45, 15; --gut: 40, 24, 6; --gleam: 255, 250, 236;
   --serif: "Middot", "Baskerville", "KingHwaOldSong", "Songti SC", Georgia, serif;
   --damask: url("img/foliage-slate.svg");
   --fans: url("img/fans.svg"), url("img/mottle.svg");
@@ -28,7 +30,8 @@ body {
   --wine-bg: var(--noise), url("img/foliage-red.svg"), linear-gradient(180deg, #5e2333, var(--wine) 55%, var(--wine-2));
 }
 body.theme-dim { --sheet-filter: brightness(.68) contrast(1.06) saturate(.9); }
-body.theme-invert { --sheet-filter: invert(.9) hue-rotate(180deg) brightness(1.04); }
+/* (inverted with it: so the other way round here, or a shadow is a white glow and the gutter a strip of light) */
+body.theme-invert { --sheet-filter: invert(.9) hue-rotate(180deg) brightness(1.04); --cast: 255, 255, 255; --rim: 210, 215, 225; --gut: 225, 232, 245; --gleam: 255, 255, 255; }
 
 body {
   display: flex; flex-direction: column;
@@ -157,7 +160,7 @@ body:not(.book) .book-only { display: none; }
 body.book .flat-only { display: none; }
 #right { border-left: 1px solid var(--line); }
 body.layout-tb #right { display: none; }
-body.mode-list #right { background: var(--panel); padding: 22px 30px 60vh; }
+body.mode-list #right { background: var(--panel); padding: 64px 44px 60vh; }
 .row { display: flex; gap: 6px; justify-content: center; margin: 0 auto; }
 .row.pair { gap: 0; }                                      /* (a spread: its two pages meet at the spine) */
 .row:not(.turning) + .row:not(.turning) { margin-top: 6px; }   /* (a leaf still turning away is out of the flow) */
@@ -232,7 +235,7 @@ body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13
 .marks .ink .line, .marks .rule, .marks .word path { stroke: var(--rubric); }
 .marks text { fill: var(--hand); font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols2', serif; }
 body.theme-dim .sheet > .marks { --rubric: #bf371f; }
-body.mode-list:not(.theme-light) #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --rubric: #e56a4c; --hand: #e4d9c3; }
+body.mode-list.theme-invert #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --rubric: #e56a4c; --hand: #e4d9c3; }
 
 /* ---------------------------------------------------------------- the dictionary card (dict.js):
    德语助手's page in a card on the desk, tinted as the book's paper is (a filter on the whole frame:
@@ -268,7 +271,7 @@ body.theme-invert .dict-page { filter: invert(1) hue-rotate(180deg) sepia(.12) b
 .sent.tnoted .zh::after { content: "※"; font-size: .58em; line-height: 0; vertical-align: super;
   color: #9a2a18; -webkit-text-stroke: 0; font-weight: 400; font-style: normal; }
 body.theme-dim .sheet .sent.tnoted .zh::after { color: #bf371f; }
-body.mode-list:not(.theme-light) #trans .sent.tnoted .zh::after { color: #e56a4c; }
+body.mode-list.theme-invert #trans .sent.tnoted .zh::after { color: #e56a4c; }
 .ncard.tcard .nmeta { color: var(--gold-hi); letter-spacing: .08em; }
 .ncard.tcard .ntext { white-space: normal; }
 .ncard.tcard .ntext b { color: var(--gold-hi); font-weight: 600; }
@@ -453,7 +456,7 @@ body.unlaid #right { border-left-color: transparent; box-shadow: none; }
 .sheet.blank { color: var(--ink-2); box-shadow: none; }
 .sheet.blank.todo { border: 1px dashed var(--gold-lo); }
 body.mode-list #right { background: var(--slate-bg); }
-body.theme-light.mode-list #right { background: var(--noise), linear-gradient(180deg, #f3ecda, #e9dec3); color: #2a241a; --muted: #7d6c4e; }
+body:is(.theme-light, .theme-dim).mode-list #right { background: var(--noise), linear-gradient(180deg, #f3ecda, #e9dec3); color: #2a241a; --muted: #7d6c4e; }
 #trans h4 { font: 400 13px/1 var(--serif); color: #f6ecd4; letter-spacing: .25em; margin: 26px -8px 14px; padding: 7px 12px;
   background: var(--wine-bg); border-top: 1px solid var(--gold-lo); border-bottom: 1px solid var(--gold-lo); text-shadow: 0 1px 2px #000; }
 
@@ -676,7 +679,7 @@ select:hover { filter: brightness(1.06); box-shadow: 0 0 0 1px #060808, 0 0 5px 
 }
 
 /* ---- the pages: aged parchment (yellowed, darker edges, faint stains, fibres) and a curled corner */
-.sheet:not(.blank) { box-shadow: 0 0 0 1px rgba(70,45,15,.7), 0 16px 36px rgba(0,0,0,.65), 0 4px 10px rgba(0,0,0,.5); }
+.sheet:not(.blank) { box-shadow: 0 0 0 1px rgba(var(--rim),.7), 0 16px 36px rgba(var(--cast),.65), 0 4px 10px rgba(var(--cast),.5); }
 /* parchment: a canvas painted from the page's text (parchment.js), multiplied over the page,
    with a fine fibre tile on top */
 .parch { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; mix-blend-mode: multiply; display: none; }
@@ -687,13 +690,16 @@ body:is(.theme-light, .theme-dim) .sheet:not(.blank)::before {
   box-shadow: inset 0 0 3px rgba(80,48,12,.5);
 }
 /* list mode in the light theme: the same parchment */
-body.theme-light.mode-list #right {
+body:is(.theme-light, .theme-dim).mode-list #right {
   background:
-    radial-gradient(ellipse 90% 80% at 50% 40%, rgba(255,255,255,0) 55%, rgba(168,116,46,.22) 100%),
-    url("img/paper.svg") 0 0 / 300px, linear-gradient(170deg, #f8efd5, #efe0bb);
+    radial-gradient(ellipse 90% 80% at 50% 40%, rgba(255,255,255,0) 55%, rgba(150,110,60,.18) 100%),
+    url("img/paper.svg") 0 0 / 300px, linear-gradient(170deg, #f4ecdb, #e9dec8);   /* (of the paper of the page beside it) */
   background-blend-mode: multiply, multiply, normal;
   box-shadow: inset 0 0 40px rgba(120,74,22,.35), inset 3px 0 6px rgba(0,0,0,.4);
 }
+/* (dimmed as the page beside it is; inverted, plain and dark as that is: type on the damask was hard to read) */
+body.theme-dim.mode-list #right { filter: var(--sheet-filter); }
+body.theme-invert.mode-list #right { background: linear-gradient(170deg, #1a1b1b, #161717); color: #cfcbc0; box-shadow: inset 0 0 40px rgba(0,0,0,.35), inset 3px 0 6px rgba(0,0,0,.4); }
 .seg button.on {
   background: radial-gradient(circle at 50% 30%, rgba(220,190,120,.16), rgba(120,95,50,.18) 70%) padding-box,
     linear-gradient(180deg, #232a2b, #151a1b) padding-box, var(--gold-ring) border-box;
@@ -724,6 +730,7 @@ body.theme-light.mode-list #right {
 .curl-under { display: none; background: linear-gradient(180deg, rgba(0,0,0,.42), rgba(0,0,0,.14) 30%, rgba(0,0,0,0)); }
 .curl-back { background: var(--leaf-back, #ecdcb6); filter: var(--sheet-filter);
   box-shadow: inset 0 0 0 1px rgba(110,75,35,.55), inset 0 0 0 2px rgba(255,246,225,.35), inset 0 0 14px rgba(110,75,35,.22); }
+.curl-back.page { background: none; filter: none; box-shadow: none; }   /* (the next page itself, with its own paper) */
 /* across the flap from the fold: the crease, the rounded bend catching the light, then the flat back */
 .curl-sheen { display: none; background: linear-gradient(180deg, rgba(50,30,8,.42) 0, rgba(50,30,8,.16) 3px, rgba(255,250,235,.36) 10px,
   rgba(255,248,230,.12) 40px, rgba(255,248,230,0) 110px, rgba(255,248,230,0) 55%, rgba(60,36,10,.16) 100%); }
@@ -744,10 +751,10 @@ body.book .row .sheet:not(.blank), .row.pair .sheet { border-radius: 0; }
 body.spread:not(.mode-list) #right { border-left-color: transparent; }
 /* the spine: each page darkens and dips into the gutter */
 .sheet.verso::after, .sheet.recto::after, .sheet.spine-r::after, .sheet.spine-l::after { content: ''; position: absolute; inset: 0; z-index: 7; pointer-events: none; }
-.sheet.verso::after, .sheet.spine-r::after { background: linear-gradient(270deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
-  linear-gradient(270deg, rgba(0,0,0,0) 70px, rgba(255,250,236,.10) 110px, rgba(0,0,0,0) 160px); }
-.sheet.recto::after, .sheet.spine-l::after { background: linear-gradient(90deg, rgba(40,24,6,.42), rgba(40,24,6,.2) 6px, rgba(40,24,6,.07) 26px, rgba(40,24,6,0) 70px),
-  linear-gradient(90deg, rgba(0,0,0,0) 70px, rgba(255,250,236,.10) 110px, rgba(0,0,0,0) 160px); }
+.sheet.verso::after, .sheet.spine-r::after { background: linear-gradient(270deg, rgba(var(--gut),.42), rgba(var(--gut),.2) 6px, rgba(var(--gut),.07) 26px, rgba(var(--gut),0) 70px),
+  linear-gradient(270deg, rgba(0,0,0,0) 70px, rgba(var(--gleam),.10) 110px, rgba(0,0,0,0) 160px); }
+.sheet.recto::after, .sheet.spine-l::after { background: linear-gradient(90deg, rgba(var(--gut),.42), rgba(var(--gut),.2) 6px, rgba(var(--gut),.07) 26px, rgba(var(--gut),0) 70px),
+  linear-gradient(90deg, rgba(0,0,0,0) 70px, rgba(var(--gleam),.10) 110px, rgba(0,0,0,0) 160px); }
 /* no shadow of its own on a page of the book: one shadow lies under the whole book (#bookShadow) */
 body.book .sheet:not(.blank) { box-shadow: none; }
 body.book main { isolation: isolate; }
@@ -811,7 +818,7 @@ body.deck .hlrect.pin { background: rgba(255, 216, 96, .3); box-shadow: 0 0 0 2p
 .deck-stack { z-index: 0; }
 .deck-pile { z-index: 1; }
 .pile-sheet, .stack-sheet { position: absolute; left: 0; top: 0; background: #f1ece1; filter: var(--sheet-filter);
-  box-shadow: 0 0 0 1px rgba(70,45,15,.55), 0 6px 14px rgba(0,0,0,.5); }
+  box-shadow: 0 0 0 1px rgba(var(--rim),.55), 0 6px 14px rgba(var(--cast),.5); }
 .stack-sheet { background: #e7e0d0; }
 .pile-sheet > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 /* a sheet in the air: the shadow under it, its own element (only its opacity and place change as it moves) */

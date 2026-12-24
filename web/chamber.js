@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798077826';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798077826';
-import { forever } from './letgo.js?v=1798077826';
-import { roseFace, coveRelief } from './mounts.js?v=1798077826';
-import { furnish } from './furnish.js?v=1798077826';
-import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798077826';
-import { makeOutdoor, crown } from './outdoor.js?v=1798077826';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798077826';
-import { along, windowLight } from './daytime.js?v=1798077826';
-import { loadGLB } from './glb.js?v=1798077826';
-import { makeCrest } from './crest.js?v=1798077826';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798077826';
-import { makeFlame, flicker } from './flame.js?v=1798077826';
+import { ROOM_GLSL } from './room.js?v=1798081562';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798081562';
+import { forever } from './letgo.js?v=1798081562';
+import { roseFace, coveRelief } from './mounts.js?v=1798081562';
+import { furnish } from './furnish.js?v=1798081562';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798081562';
+import { makeOutdoor, crown } from './outdoor.js?v=1798081562';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798081562';
+import { along, windowLight } from './daytime.js?v=1798081562';
+import { loadGLB } from './glb.js?v=1798081562';
+import { makeCrest } from './crest.js?v=1798081562';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798081562';
+import { makeFlame, flicker } from './flame.js?v=1798081562';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798077826';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798081562';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;

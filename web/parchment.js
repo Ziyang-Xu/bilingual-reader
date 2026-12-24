@@ -122,7 +122,7 @@ const Parchment = (() => {
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
 
     // ---- character of this sheet
-    const { age, base, brown, toneAmp, toneScale, edgeW, edgeDark, edgeRough } = character(r);
+    const { age, base, brown, toneAmp, toneScale, edgeW, edgeDark, edgeRough } = character(r, seed);
     const vig = .08 + .25 * r() * (.4 + age);
     const corners = [r(), r(), r(), r()].map((v) => (v > .55 ? (v - .55) * 2.2 * (.4 + age) : 0));
     const grainDir = r() < .5;                               // streaky fibres run across or down
@@ -388,9 +388,19 @@ const Parchment = (() => {
 
   // the first draws of a sheet's generator: how old it is, its tint, and its edges (shared by
   // paint, the worn outline (mask) and the colour of its edge in the stack of pages (edgeColor))
-  function character(r) {
+  // A bound book is printed on one stock: its leaves share its tint, each a little off it (grown one by
+  // one from their texts, a grey page faced a yellow one). How worn each is stays its own.
+  const STOCK = .25, stocks = new Map();
+  function stock(book) {
+    if (!stocks.has(book)) { const r = rng((book ^ 0x51ed270b) >>> 0); stocks.set(book, [41 + r() * 6, 36 + r() * 10, 1.25]); }
+    return stocks.get(book);
+  }
+  function character(r, seed) {
     const age = r();                                         // 0 fresh … 1 very old
-    const hue = 38 + r() * 12, sat = 30 + r() * 22, lig = 94.5 - age * 4 - r() * 2.5;
+    let hue = 38 + r() * 12, sat = 30 + r() * 22, pale = r() * 2.5;
+    const at = leaves.get(seed);
+    if (at) [hue, sat, pale] = stock(at[0]).map((v, i) => v + ([hue, sat, pale][i] - v) * STOCK);
+    const lig = 94.5 - (at ? 2 + (age - .5) * 2 : age * 4) - pale;
     const base = hsl(hue, sat, lig);
     const brown = [.50 + r() * .1, .33 + r() * .06, .16 + r() * .06];   // the colour things darken toward
     const toneAmp = .10 + .32 * age * r() + .06;
@@ -402,7 +412,7 @@ const Parchment = (() => {
   // the colour of the sheet's edge, as it shows in the stack of pages: its tint darkened as its
   // worn edge is, [r, g, b] 0..255, and how worn it is (0..1)
   function edgeColor(seed) {
-    const c = character(rng(seed)), dark = Math.min(.8, (c.edgeDark * 1.15 + .3 * c.age + .12) * STRENGTH * 1.15);   // (as dark as its outermost rim)
+    const c = character(rng(seed), seed), dark = Math.min(.8, (c.edgeDark * 1.15 + .3 * c.age + .12) * STRENGTH * 1.15);   // (as dark as its outermost rim)
     return { rgb: c.base.map((v, i) => Math.round(255 * v * (1 - dark * (1 - c.brown[i])))), wear: c.age * (.5 + .5 * Math.min(1, c.edgeRough / 1.7)) };
   }
 
@@ -549,7 +559,7 @@ const Parchment = (() => {
   }
   function maskCanvas(seed, aspect, spine, mirror = false) {
     const MW = 480, MH = Math.round(MW * aspect), r = rng(seed ^ 0x5bd1e995);
-    const c = character(rng(seed)), wear = .6 + c.age * 1.5;            // in px of the mask (~1.5 px on screen)
+    const c = character(rng(seed), seed), wear = .6 + c.age * 1.5;            // in px of the mask (~1.5 px on screen)
     const cv = document.createElement('canvas'); cv.width = MW; cv.height = MH;
     const ctx = cv.getContext('2d', { willReadFrequently: true }), img = ctx.createImageData(MW, MH), px = img.data;   // (read back to be encoded)
     const nEdge = lattice(r, 64), nFine = lattice(r, 256);
@@ -655,6 +665,6 @@ const Parchment = (() => {
   }
 
   // the paper of the sheet itself, its tint (an RGB triple 0..255)
-  const paper = (seed) => character(rng(seed)).base.map((v) => Math.round(255 * v));
+  const paper = (seed) => character(rng(seed), seed).base.map((v) => Math.round(255 * v));
   return { seedOf, apply, prepare, hash, edgeColor, paper, mask, maskPic, leaf };
 })();

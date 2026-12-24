@@ -73,6 +73,7 @@ try {
   // the lifecycle's state, and what is left over of the turn
   const state = () => ev(`JSON.stringify({ st: S.turn.state, pend: S.turn.pend.size, turning: document.querySelectorAll(".row.turning").length, id: S.book.id, ui: S.ui, units: S.units.length, quiet: Sched.quiet(),
     held: !!window.__bkDbg?.shelf()?.items.some((i) => i.way?.hand), sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, browsing: !!window.__bkState?.().browsing,
+    bits: [...document.querySelectorAll('.curl, .row .sheet')].filter((e) => e.matches('.curl') || e.style.clipPath || /^matrix/.test(e.style.transform) || (e.closest('.row.pair') && e.parentElement.children.length !== 2)).length,
     left: ['bk-hide', 'shelf-going', 'shelf', 'bk-wait'].filter((c) => document.body.classList.contains(c)) })`);
   // (the study: opened from what is read, a deck of the pile or of a case picked out of what lies in it, and asked for)
   const picked = { id: null };
@@ -119,7 +120,9 @@ try {
     drawer: [() => ev('openDrawer("toc"); 1'), 1800, 5, 5], 'drawer shut': [() => ev('closeDrawer(); 1'), 1800, 5, 5],
     fill: [() => key('z', 90), 2200, 5, 5], 'fill off': [() => key('z', 90), 2200, 5, 5],
     'bar pinned': [pressed('#barPin'), 1500, 5, 5], 'bar let go': [pressed('#barPin'), 1500, 5, 5],
-    'two spreads': [pressed('#layoutSeg button[data-v="lr"]'), 2500, 5, 90], 'one above the other': [pressed('#layoutSeg button[data-v="tb"]'), 2500, 5, 90], 'one book': [pressed('#layoutSeg button[data-v="single"]'), 2500, 5, 90],
+    'two spreads': [pressed('#layoutSeg button[data-v="lr"]'), 2500, 5, 90], 'spread on': [() => key('ArrowRight', 39), 2500, 20, 20], 'spread back': [() => key('ArrowLeft', 37), 2500, 20, 20],
+    'as a list': [pressed('#modeSeg button[data-v="list"]'), 2500, 5, 90], 'on the page': [pressed('#modeSeg button[data-v="layout"]'), 2500, 5, 90],
+    'one above the other': [pressed('#layoutSeg button[data-v="tb"]'), 2500, 5, 90], 'one book': [pressed('#layoutSeg button[data-v="single"]'), 2500, 5, 90],
     'traditional characters': [pressed('#hant'), 1800, 5, 5], 'simplified ones': [pressed('#hant'), 1800, 5, 5],
     'lamp out': [pressed('#lampOn'), 1500, 5, 5], 'lamp lit': [pressed('#lampOn'), 1500, 5, 5],
     'paper dimmed': [() => key('d', 68), 1500, 5, 5], 'paper black': [() => key('d', 68), 1500, 5, 5], 'paper light': [() => key('d', 68), 1500, 5, 5],
@@ -154,6 +157,9 @@ try {
     'resize-mid-turn-500': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => size(1180, 760), after: () => size(W, H) },
     'resize-mid-turn-900': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 900, then: () => size(1180, 760), after: () => size(W, H) },
     'resize-mid-turn-1300': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 1300, then: () => size(1180, 760), after: () => size(W, H) },
+    // (two spreads: the leaf's back is the next left page itself; turned on and back before it is down, every page is to be whole and in its place)
+    'spreads-turned-mid-turn': { book: [BOOK, PAGE], go: async () => { await pressed('#layoutSeg button[data-v="lr"]')(); await sleep(2500); await settle(); await key('ArrowRight', 39); }, wait: 700,
+      then: async () => { for (const [k, c] of [['ArrowRight', 39], ['ArrowLeft', 37], ['ArrowLeft', 37], ['ArrowRight', 39], ['ArrowLeft', 37]]) { await key(k, c); await sleep(420); } } },
     'fill-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => key('z', 90), after: () => key('z', 90) },
     'drawer-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => ev('openDrawer("toc"); 1'), after: () => ev('closeDrawer?.(); 1') },
     'contents-jump-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => ev('go(S.book.id, S.units[Math.min(S.units.length - 1, S.ui + 20)][0], null); 1') },
@@ -246,6 +252,7 @@ try {
     if (s.pend || s.turning) why.push(`left over: pend ${s.pend}, rows turning ${s.turning}`);
     const want = typeof c.expect === 'function' ? c.expect() : c.expect;
     if (want && s.id !== want) why.push(`book is ${s.id}, not ${want}`);
+    if (s.bits) why.push(`${s.bits} pages not whole or not in their place`);
     if (s.sheets) why.push('sheets left in the scene');
     if (s.held) why.push('a book left in the hand');
     if (s.left.length) why.push(`classes left: ${s.left.join(' ')}`);
