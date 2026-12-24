@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798085965';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798085965';
-import { forever } from './letgo.js?v=1798085965';
-import { roseFace, coveRelief } from './mounts.js?v=1798085965';
-import { furnish } from './furnish.js?v=1798085965';
-import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798085965';
-import { makeOutdoor, crown } from './outdoor.js?v=1798085965';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798085965';
-import { along, windowLight } from './daytime.js?v=1798085965';
-import { loadGLB } from './glb.js?v=1798085965';
-import { makeCrest } from './crest.js?v=1798085965';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798085965';
-import { makeFlame, flicker } from './flame.js?v=1798085965';
+import { ROOM_GLSL } from './room.js?v=1798088355';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798088355';
+import { forever } from './letgo.js?v=1798088355';
+import { roseFace, coveRelief } from './mounts.js?v=1798088355';
+import { furnish } from './furnish.js?v=1798088355';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798088355';
+import { makeOutdoor, crown } from './outdoor.js?v=1798088355';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798088355';
+import { along, windowLight } from './daytime.js?v=1798088355';
+import { loadGLB } from './glb.js?v=1798088355';
+import { makeCrest } from './crest.js?v=1798088355';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798088355';
+import { makeFlame, flicker } from './flame.js?v=1798088355';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798085965';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798088355';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -1329,6 +1329,6 @@ export function makeChamber(kit) {
       wicks.forEach((m, i) => { m.uniforms.k.value = dusk * f[i].light; });
       waxGlows.forEach((m, i) => { m.uniforms.k.value = dusk * f[i].light; });
     },
-    textures: out.textures,
+    slope: out.slope, textures: out.textures,
   };
 }

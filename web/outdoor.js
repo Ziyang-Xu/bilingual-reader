@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798085965';
-import { effectiveSunDate } from './solar.js?v=1798085965';
-import { skyMode } from './daytime.js?v=1798085965';
-import { forever } from './letgo.js?v=1798085965';
+import { starMap, CELL, WIDE } from './stars.js?v=1798088355';
+import { effectiveSunDate } from './solar.js?v=1798088355';
+import { skyMode } from './daytime.js?v=1798088355';
+import { forever } from './letgo.js?v=1798088355';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -898,7 +898,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798085965'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798088355'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with
@@ -944,6 +944,7 @@ const paint = () => (paintings ||= { far: paintFar(), mid: paintMid(), near: pai
 // (world); at: { eye0, yw, win } as photoPane
 const blank = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
 export function makeOutdoor(kit, quad, at) {
+  const { org, unitM } = kit;
   const { material: m, textures } = view && at ? photoPane(kit, at) : paintedPane(kit);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(quad.flat(2), 3));
@@ -956,6 +957,14 @@ export function makeOutdoor(kit, quad, at) {
   return { mesh, material: m, textures, photo: !!(view && at), credit: view?.meta.credit,
     // (the field glass: to hand, its picture got; and before the eye)
     lens(near, held) { if (!m.uniforms.tFine) return; m.uniforms.fine.value = held ? 1 : 0; fineTex(near, (t) => { m.uniforms.tFine.value = t; }); },
+    // Seen from E (world), what lies far off along the slopes a (aside), b (up) is drawn as if along k·a + x, k·b + z: [k, x, z],
+    // PHOTO_FS's drawing toward the desk's view. As one walks it changes, and what is out there moves on the window by more than the eye's turn
+    slope(E) {
+      const e = m.uniforms.eye0?.value; if (!e) return [1, 0, 0];
+      const r = E.clone().sub(org).divideScalar(unitM).sub(e), q = m.uniforms.qn.value, ss = (t) => t * t * (3 - 2 * t);
+      const back = .62 * ss(clamp((r.length() - .35) / 2.05, 0, 1)) * ss(clamp(r.y / -.3, 0, 1)) * q;
+      return [1 - back * r.y, back * r.x, back * r.z];
+    },
     set(phase, time) {
       m.uniforms.phase.value = phase; m.uniforms.time.value = time;
       if (phase < .5 && m.uniforms.tStars?.value) starMap(effectiveSunDate(skyMode()));

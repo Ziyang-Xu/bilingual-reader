@@ -277,9 +277,9 @@ const MIX_FS = `
 #define MOVERS ${MOVERS}
 uniform sampler2D tCur, tHist, tDepth, tAO, tAOPrev;
 uniform mat4 invVP, prevVP, prevView;
-uniform vec3 eye;
+uniform vec3 eye, slope;                            // (slope: how the view out of the window has moved against the way one looks since the last frame, outdoor.js)
 uniform vec2 texel, aoTexel;
-uniform float alpha, prevEyeZ, unit, loose, outY, settle;
+uniform float alpha, prevEyeZ, unit, loose, outY, settle, going;   // (going: the view moves)
 uniform vec4 less;                                  // (the frame has fewer pixels than the window: how many across and up, and where in its pixels it was drawn; 0: as many)
 uniform vec4 roomOrg;
 // (what moves of itself, not with the view: where it is and was on the window, uv x0 y0 x1 y1; and how far about it its shadow and its
@@ -311,7 +311,9 @@ void main() {
   // (what is seen out of the window, marked so by the shade's pass, is as far off as can be: where it
   // then was goes by the way one looks, not by where the pane is)
   bool outdoors = away((w.xyz - roomOrg.xyz) * roomOrg.w, outY);
-  vec4 p = outdoors ? prevVP * vec4(normalize(w.xyz - eye), 0.0) : prevVP * w;
+  vec3 way = normalize(w.xyz - eye);
+  way.xz = way.xz * slope.x + slope.yz * max(way.y, 0.0);
+  vec4 p = outdoors ? prevVP * vec4(way, 0.0) : prevVP * w;
   vec2 uv = p.xy / p.w * 0.5 + 0.5;
   // how near it then was (dioptres), against what then stood there and round about
   float then = 1000.0 / max((prevEyeZ - (prevView * w).z) / unit, 60.0), lo = 1e3, hi = 0.0;
@@ -349,7 +351,11 @@ void main() {
     mn = min(mn, s); mx = max(mx, s);
   }
   // (far off, past the rail: nothing let by that is not about it now, or the ironwork leaves its shade behind on the sky and the trees)
-  float slk = hidden || outdoors ? 0.0 : 0.05 + loose;
+  // (nor where something nearer stood close by a frame ago and does not now: of what is thin no tap need fall on it squarely, and a candle's
+  // tip left its colour up the ceiling behind it)
+  bool bared = going > 0.5 && hi > then * 1.2 + slack;
+  // (and the faster it all goes by, the less: a trace of what had passed, let by, stayed on plain plaster for a dozen frames)
+  float slk = hidden || outdoors || bared ? 0.0 : mix(0.05, 0.01, smoothstep(1.0, 4.0, length((uv - vUv) / texel))) + loose;
   // (what moves of itself is not where the view alone would have it: there the frame as it is, its light and shade about it nearly so)
   for (int i = 0; i < MOVERS; i++) {
     if (i >= moverN) break;
@@ -402,7 +408,7 @@ export function makePost() {
     bright: mat(BRIGHT_FS, { tSrc: u(null), texel: u(new THREE.Vector2()), from: u(.8) }),
     spread: mat(SPREAD_FS, { tSrc: u(null), tAdd: u(null), texel: u(new THREE.Vector2()), keep: u(1) }),
     out: mat(OUT_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tDof: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()) }),
-    mix: mat(MIX_FS, { less: u(new THREE.Vector4()), settle: u(1), moverN: u(0), movers: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), about: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
+    mix: mat(MIX_FS, { less: u(new THREE.Vector4()), settle: u(1), moverN: u(0), movers: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), about: u(Array.from({ length: MOVERS }, () => new THREE.Vector4())), tCur: u(null), tHist: u(null), tDepth: u(null), tAO: u(null), tAOPrev: u(null), eye: u(new THREE.Vector3()), slope: u(new THREE.Vector3(1, 0, 0)), going: u(0), invVP: u(new THREE.Matrix4()), prevVP: u(new THREE.Matrix4()),
       prevView: u(new THREE.Matrix4()), texel: u(new THREE.Vector2()), aoTexel: u(new THREE.Vector2()), loose: u(0), outY: u(0), roomOrg: u(new THREE.Vector4()), alpha: u(1), prevEyeZ: u(0), unit: u(1) }),
     copy: mat(COPY_FS, { tSrc: u(null) }),
     part: mat(PART_FS, { tScene: u(null), tAO: u(null), tGlass: u(null), tBloom: u(null), glare: u(0), winK: u(0), grade: u(new THREE.Vector4()), part: u(new THREE.Vector4()) }),
@@ -602,6 +608,7 @@ export function makePost() {
     // world px a mm; roomOrg, the room's origin (xyz) and 1/unit (w); outY, the window's view (mm);
     // win, the window's opening {x0, x1, z0, z1} and winY its wall (mm); at, the point looked at (uv);
     // dof, off or on; night, 0..1; low, whether the scene may be drawn smaller while the view moves fast (the camera's flights, not the desk behind the pages);
+    // slope, how what lies far off out of the window is drawn from where the eye is (outdoor.js);
     // reach, [{x, y, z, far}]: what throws light about it as it turns, and how far (world px);
     // astir, something in it is on its way though the view is still (a book brought): not the four samples a still picture is given
     render(gl, scene, cam, o) {
@@ -770,7 +777,10 @@ export function makePost() {
         const P = cam.projectionMatrix.elements;
         m.eye.value.set(-(P[8] * eyeZ + P[12]) / P[0], -(P[9] * eyeZ + P[13]) / P[5], eyeZ).applyMatrix4(a.invView.value);
         m.invVP.value.copy(VP).invert();
+        m.going.value = moved ? 1 : 0;
         m.prevVP.value.copy(was.VP);
+        const s1 = o.slope, s0 = was.slope;
+        if (s1 && s0) m.slope.value.set(s1[0] / s0[0], (s1[1] - s0[1]) / s0[0], (s1[2] - s0[2]) / s0[0]); else m.slope.value.set(1, 0, 0);
         m.prevView.value.copy(was.view);
         m.prevEyeZ.value = was.eyeZ;
         m.loose.value = steady && still > 2 && !o.astir ? .08 : 0;
@@ -795,7 +805,7 @@ export function makePost() {
         pass(gl, M.out, null);
         kept = false;
       }
-      was.VP.copy(VP); was.view.copy(cam.matrixWorldInverse); was.eyeZ = eyeZ; seen = true;
+      was.VP.copy(VP); was.view.copy(cam.matrixWorldInverse); was.eyeZ = eyeZ; was.slope = o.slope; seen = true;
       const ao = t.ao; t.ao = t.aoPrev; t.aoPrev = ao;
     },
     dispose() {

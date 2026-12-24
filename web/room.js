@@ -9,7 +9,7 @@
 // which way the eye is: the room's light does not go by where one looks from); studyTint: the room's
 // light as the day goes by; envSky: the sky in the study's window ahead, mirrored. roomOff: 1 where
 // the room's own light is switched off (书房光照 off) and the reader's pages are as printed
-import { IRR_GLSL } from './irradiance.js?v=1798085965';
+import { IRR_GLSL } from './irradiance.js?v=1798088355';
 
 export const ROOM_GLSL = `
 ${IRR_GLSL}
@@ -66,12 +66,12 @@ vec4 flatAt(vec4 r, vec2 mm) { return texture(irrFlat, r.xy + mm * r.zw); }
 bool inCove(vec3 mm, vec3 n) { return mm.z > 1814.0 && mm.z < 1919.5 && n.z < 0.6 && (mm.x < -1326.0 || mm.y > winY - 94.0 || mm.x > 1570.0); }
 vec3 offCove(vec3 mm) { return vec3(clamp(mm.x, -1290.0, 1545.0), min(mm.y, winY - 130.0), min(mm.z, 1790.0)); }
 // (the edge of the window's lining stands in the opening, where the wall's map has nothing: it has the wall's light beside the
-// architrave, from over or under it, as the wall behind a rail is black)
+// architrave, there or from over or under it, as the wall behind a rail is black: at the crown over it is the cornice, under it the architrave)
 vec4 wallAt(vec4 r, vec2 p) {
   float R = 0.5 * (winRect.y - winRect.x); vec2 c = vec2(winRect.x + R, min(p.y, winRect.w - R)), d = p - c; float l = length(d);
   if (l < R - 34.0 || l > R + 1.0 || p.y < winRect.z) return flatAt(r, p);
   vec2 q = c + d * ((R + 54.0) / l);
-  return max(flatAt(r, q + vec2(0.0, 42.0)), flatAt(r, q - vec2(0.0, 42.0)));
+  return max(flatAt(r, q), max(flatAt(r, q + vec2(0.0, 42.0)), flatAt(r, q - vec2(0.0, 42.0))));
 }
 vec4 flatLight(vec3 mm, vec3 n) {
   if (irrFlOn > 0.5) {

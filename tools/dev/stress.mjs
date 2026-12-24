@@ -208,6 +208,27 @@ try {
       for (let i = 0; i < 200 && (await ev('!!window.__bkState?.().browsing')); i++) await sleep(50);
     }, wait, then: () => (what === 'other' ? ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`) : what === 'size' ? size(1180, 760) : what === 'esc' ? key('Escape', 27) : 0),
       after: () => size(W, H), expect: what === 'other' ? OTHER : SHELVED }])),
+    // (one walks back from the desk through the study: the frame drawn on the way is the picture one would stand still before, nothing of the frames
+    // before it dragged along. The town out of the window once was, drawn as it stands from the desk and laid over itself as if it did not move)
+    'walked-through': { book: [BOOK, PAGE], go: async () => {
+      await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: false }); await sleep(1500);
+      await up(); await sleep(2500); await ev(`document.querySelector('.sh-places button[data-i="-1"]').click(); 1`); await sleep(1500);
+      for (let i = 0; i < 100 && !(await ev('!!window.__studyLook?.()?.settled')); i++) await sleep(100);
+      const off = await ev(`(() => { const D = __bkDbg, gl = D.R().gl, src = gl.domElement, raf = window.requestAnimationFrame, N = 50; let far = 0;
+        window.requestAnimationFrame = () => 0;
+        window.__eyeAt = (st, org) => { const eye = st.eye.clone(); eye.y += far / org.w; return { ...st, eye }; };
+        const town = () => { const c = document.createElement('canvas'); c.width = src.width >> 2; c.height = src.height >> 2; const x = c.getContext('2d', { willReadFrequently: true });
+          x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return x.getImageData(c.width * .42 | 0, c.height * .47 | 0, c.width * .13 | 0, c.height * .05 | 0).data; };
+        for (let i = 0; i <= N; i++) { far = (1 - i / N) * 1100; D.frame(); }
+        const on = town(); for (let i = 0; i < 40; i++) D.frame(); const at = town();
+        window.__eyeAt = null; window.requestAnimationFrame = raf;
+        let d = 0, m = 0, q = 0; for (let i = 0; i < at.length; i++) { d += Math.abs(on[i] - at[i]); m += at[i]; q += at[i] * at[i]; }
+        const n = at.length; return JSON.stringify([d / n * 4 / 3, Math.sqrt(q / n - (m / n) ** 2)]); })()`);
+      const [d, rich] = JSON.parse(off); if (process.env.TELL) console.log(`     walked-through: off by ${d.toFixed(1)} (a picture that varies by ${rich.toFixed(0)})`);
+      if (rich < 15) throw new Error(`nothing to see out of the window (${rich.toFixed(1)})`);
+      if (d > 6) throw new Error(`the town out of the window dragged along: off by ${d.toFixed(1)}`);
+      await key('Escape', 27);
+    }, wait: 3000, then: () => {}, after: () => size(W, H) },
     // (the field glass on the balcony: raised, put down on its way up, the window changed while one looks through it, another book asked for then;
     // and the study left with it at the eyes)
     ...Object.fromEntries([['', 2600, () => {}], ['-back-300', 300, () => key('Escape', 27)], ['-back-900', 900, () => key('Escape', 27)], ['-resize', 2600, () => size(1180, 760)], ['-leave-700', 700, () => {}], ['-other', 2600, 'other']]

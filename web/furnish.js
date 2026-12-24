@@ -4,8 +4,8 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798085965';
-import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798085965';
+import { loadGLB } from './glb.js?v=1798088355';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798088355';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -75,6 +75,12 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     for (const o of [...(light || []), ...standing]) o.visible = lightK > 0 && !(away && clock.includes(o));
   }
   function aside(on) { if (away !== on) { away = on; for (const o of clock) o.visible = lightK > 0 && !on; } }
+  // Clear glass drawn, how far off it is put down after it (order: after whatever is seen through it): the frames are laid over one another by
+  // that (post.js), and by the ceiling's behind it each dish left a trail on the plaster as one walked
+  function depthOf(o, order) {
+    const d = new THREE.Mesh(o.geometry, own(new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide })));
+    d.matrixAutoUpdate = false; d.matrix.copy(o.matrix); d.matrixWorldNeedsUpdate = true; d.renderOrder = order; grp.add(d); return d;
+  }
   // the crystal dish under each candle, about its bulb's axis: every point's place from that (cutGlass). Drawn as plain thin glass they
   // could not be seen but for a hair of a line here and there, where one looked along their rims
   function dishes(o) {
@@ -128,7 +134,7 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
         await piece('marble_bust_01', [L + 232, -1920, F + 690], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
         shade(L + 6, -2500, L + 520, -1340);
       })(),
-      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66], metal: 1.3 }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, own(cutGlass(LU))], HANG.k); dishes(light[1]); bulbs(); })(),
+      (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66], metal: 1.3 }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, own(cutGlass(LU))], HANG.k); dishes(light[1]); bulbs(); light.push(depthOf(light[1], 8)); })(),
     ];
     const all = await Promise.allSettled(set); hang(lightK);
     for (const r of all) if (r.status === 'rejected') console.warn('furnish', r.reason);

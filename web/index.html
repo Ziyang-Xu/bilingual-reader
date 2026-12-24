@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>双语对照阅读</title>
 <script>if (!/[?&]face=/.test(location.search)) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'image', href: 'assets/door/door.webp', fetchPriority: 'high' }));</script>
-<style>#door { position: fixed; inset: 0; z-index: 99999; background: #1d140c url(assets/door/door.webp) center / auto 100% no-repeat; }</style>
-<link rel="stylesheet" href="style.css?v=1798085965">
+<style>#door { position: fixed; inset: 0; z-index: 99999; background: #1d140c; }
+#door::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .22s ease-out; }
+#door.lit::before { opacity: 1; background: url(assets/door/door.webp) center / auto 100% no-repeat; }</style>
+<link rel="stylesheet" href="style.css?v=1798088355">
 </head>
 <body class="theme-light unlaid">
 <div id="door"></div>
 <script>/[?&]face=/.test(location.search) ? document.getElementById('door').remove() : document.body.classList.add('at-door');   // (the study's door, shut, until all behind it is ready: door.js)
+{ const d = document.getElementById('door'), im = new Image(), lit = () => d?.classList.add('lit'); im.src = 'assets/door/door.webp'; if (d) im.decode().then(lit, lit); }   // (the picture whole, never its upper half first)
 setTimeout(() => { document.getElementById('door')?.remove(); document.body.classList.remove('at-door'); }, 25000);</script>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -250,25 +253,25 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="patient.js?v=1798085965"></script>
-<script src="paper.js?v=1798085965"></script>
-<script src="sane.js?v=1798085965"></script>
-<script src="tables.js?v=1798085965"></script>
-<script src="booknames.js?v=1798085965"></script>
-<script src="sched.js?v=1798085965"></script>
-<script src="zoom.js?v=1798085965"></script>
-<script src="parchment.js?v=1798085965"></script>
-<script src="desk.js?v=1798085965"></script>
-<script src="cloudbook.js?v=1798085965"></script>
-<script src="lamp.js?v=1798085965"></script>
+<script src="patient.js?v=1798088355"></script>
+<script src="paper.js?v=1798088355"></script>
+<script src="sane.js?v=1798088355"></script>
+<script src="tables.js?v=1798088355"></script>
+<script src="booknames.js?v=1798088355"></script>
+<script src="sched.js?v=1798088355"></script>
+<script src="zoom.js?v=1798088355"></script>
+<script src="parchment.js?v=1798088355"></script>
+<script src="desk.js?v=1798088355"></script>
+<script src="cloudbook.js?v=1798088355"></script>
+<script src="lamp.js?v=1798088355"></script>
 <script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
-<script type="module" src="book.js?v=1798085965"></script>
-<script src="deskplan.js?v=1798085965"></script>
-<script src="features.js?v=1798085965"></script>
-<script src="marks.js?v=1798085965"></script>
-<script src="dict.js?v=1798085965"></script>
-<script src="deck.js?v=1798085965"></script>
-<script src="app.js?v=1798085965"></script>
-<script type="module" src="magnifier.js?v=1798085965"></script>
+<script type="module" src="book.js?v=1798088355"></script>
+<script src="deskplan.js?v=1798088355"></script>
+<script src="features.js?v=1798088355"></script>
+<script src="marks.js?v=1798088355"></script>
+<script src="dict.js?v=1798088355"></script>
+<script src="deck.js?v=1798088355"></script>
+<script src="app.js?v=1798088355"></script>
+<script type="module" src="magnifier.js?v=1798088355"></script>
 </body>
 </html>
