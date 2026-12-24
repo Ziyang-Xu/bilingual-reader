@@ -75,6 +75,9 @@ try {
     held: !!window.__bkDbg?.shelf()?.items.some((i) => i.way?.hand), sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, stage: window.__bkState?.().stage, browsing: !!window.__bkState?.().browsing,
     bits: [...document.querySelectorAll('.curl, .row .sheet')].filter((e) => e.matches('.curl') || e.style.clipPath || /^matrix/.test(e.style.transform) || (e.closest('.row.pair') && e.parentElement.children.length !== 2)).length,
     left: ['bk-hide', 'shelf-going', 'shelf', 'bk-wait'].filter((c) => document.body.classList.contains(c)) })`);
+  // (the tissue, laid or not as it should be, and nothing of it still on its way)
+  const laidRight = async (on) => { const t = await ev(`(() => { const t = __bkDbg.tissue; return [t.on(), t.moving(), t.at(), !!PREFS.tissue, document.body.classList.contains('tissue'), t.inAir()].join(); })()`), want = [on, false, on ? 1 : 0, on, on, false].join();
+    if (t !== want) { bad++; console.log(`FAIL tissue: ${t}, not ${want}`); } };
   // (the study: opened from what is read, a deck of the pile or of a case picked out of what lies in it, and asked for)
   const picked = { id: null };
   const study = (where, ms = 0) => async () => {
@@ -283,6 +286,18 @@ try {
     }, wait: 3000, then: () => {}, expect: SHELVED, whole: true },
     'server-away-changing': { book: [BOOK, PAGE], go: () => ev(`window.__away = performance.now() + 5000; openBook(${JSON.stringify(OTHER)}, 1); 1`), wait: 5000,
       then: async () => { if (!(await ev('window.__lost'))) throw new Error('nothing was asked for while the server was away'); }, expect: OTHER, whole: true },
+    // (the tissue over the translation: pointed at, a sentence is pressed down and no other; something else done while the sheet is still in the air, it is
+    // as asked for in the end, and no sheet left hanging)
+    'tissue-pressed': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 1600, then: async () => {
+      const [f, x, y] = await ev(`(() => { const f = [...S.zh.keys()].find((k) => S.zh.get(k)[0].textContent.length > 20), r = S.zh.get(f)[0].getClientRects()[0]; return [f, r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(600);
+      const got = await ev(`(() => { const p = __bkDbg.tissue.pressed(); return [Tissue.on(), Tissue.held().size, Tissue.held().has(${JSON.stringify(f)}), p, document.querySelectorAll('.sent.pressed').length > 0].join(); })()`);
+      if (got !== 'true,1,true,1,true') { bad++; console.log(`FAIL tissue-pressed: ${got}`); } }, after: () => laidRight(true) },
+    'tissue-lifted-mid-lay': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 420, then: () => key('v', 86), after: () => laidRight(false) },
+    'tissue-turn-mid-lay': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 420, then: () => key('ArrowRight', 39), after: () => laidRight(true) },
+    'tissue-laid-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => key('v', 86), after: () => laidRight(true) },
+    'tissue-other-book-mid-lay': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 420, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), after: () => laidRight(true), expect: OTHER },
+    'tissue-study-mid-lay': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 420, then: async () => { await key('s', 83); await sleep(4200); await key('Escape', 27); }, after: () => laidRight(true) },
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');

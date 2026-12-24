@@ -20,26 +20,27 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798093056';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798093056';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798093056';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798093056';
-import { viewReady } from './outdoor.js?v=1798093056';
-import { mountsReady } from './mounts.js?v=1798093056';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798093056';
-import { ROOM, MAP_ON } from './chamber.js?v=1798093056';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798093056';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798093056';
-import { outOf } from './cull.js?v=1798093056';
-import { letGo } from './letgo.js?v=1798093056';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798093056';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798093056';
+import { deskLamp } from './desklamp.js?v=1798095646';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798095646';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798095646';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798095646';
+import { viewReady } from './outdoor.js?v=1798095646';
+import { mountsReady } from './mounts.js?v=1798095646';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798095646';
+import { ROOM, MAP_ON } from './chamber.js?v=1798095646';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798095646';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798095646';
+import { outOf } from './cull.js?v=1798095646';
+import { letGo } from './letgo.js?v=1798095646';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798095646';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798095646';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798093056';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798093056';
-import { deskWatch } from './deskwatch.js?v=1798093056';
-import { makePost } from './post.js?v=1798093056';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798093056';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798095646';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798095646';
+import { deskWatch } from './deskwatch.js?v=1798095646';
+import { makePost } from './post.js?v=1798095646';
+import { makeTissue, TISSUE_GLSL } from './tissue3d.js?v=1798095646';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798095646';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1101,6 +1102,7 @@ varying vec2 vUv; varying vec3 vN; varying vec3 vN0; varying vec3 vP;
 #ifdef RELIEF
 uniform sampler2D relief; varying vec3 vAcross, vOut;
 #endif
+${TISSUE_GLSL}
 ${lampGLSL()}
 ${SHELF_GLSL}
 ${ROOM_GLSL}
@@ -1252,6 +1254,9 @@ void main() {
 #ifndef SOLID
   if (c.a < 0.004) discard;
 #endif
+#ifdef TISSUE
+  c = tissued(c, vUv);
+#endif
 #ifdef INK
   // (what the reader has marked on the page — pencil, red ink, a noted line, the selection — laid on its paper as
   // it is on the sheet: multiplied)
@@ -1272,8 +1277,8 @@ function litMat(tex, o = {}) {
       occ: { value: new THREE.Vector2(...(o.occ || [0, 0])) },
       gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 }, sunK: { value: o.sunK ?? 1 },
       lqSelf: { value: o.relative ? 1 : 0 }, trans: { value: o.trans || 0 }, amb: { value: o.amb || 0 }, bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) },
-      relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...LU },
-    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}), ...(o.caseBack ? { CASEBACK: 1 } : {}) },
+      relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...(o.tissue ? { ...tissue.TI, ...o.tissue } : {}), ...LU },
+    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.tissue ? { TISSUE: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}), ...(o.caseBack ? { CASEBACK: 1 } : {}) },
     vertexShader: LIT_VS, fragmentShader: litFS(),
     transparent: !opaque, depthWrite: true, depthTest: true, side: o.side ?? THREE.FrontSide,
     ...(opaque ? { blending: THREE.NoBlending } : {
@@ -1732,7 +1737,7 @@ function block(g, side, pics, o) {
   const HID = 16 + 2.5 * Math.max(o.Tz, o.To || 0);
   // (its text as sharp seen aslant as the reader's: a finer mipmap than the GPU would pick, the
   // text a smear of grey, too bold, otherwise. Drawn 1:1 the same)
-  const top = strip(left, left + pw, 0, ph, (x, y) => [(x - left) / pw, y / ph], litMat(o.texs.face, { relative: true, bias: -.7, ink: o.texs.ink }));
+  const top = strip(left, left + pw, 0, ph, (x, y) => [(x - left) / pw, y / ph], litMat(o.texs.face, { relative: true, bias: -.7, ink: o.texs.ink, tissue: o.texs.tissue }));
   top.renderOrder = o.order + 3;
   // what lies under the page (the pages beneath, seen where its edge is chipped): flat, behind it
   const ux0 = base ? base.x : left, uy0 = base ? base.y : 0, uw = base ? base.w : pw, uh = base ? base.h : ph;
@@ -2047,6 +2052,8 @@ function build(g, pics, book, p) {
     T.ink = e.tex;
     return e;
   }) : null;
+  // (... and the tissue over the translation, tissue3d.js: whether this page has any, and where it is pressed down)
+  if (TB) { vT.tissue = tissue.own(); rT.tissue = tissue.own(); rT.tissue.tisOn.value = book.native || book.deck ? 0 : 1; }
   B = boardOf(H, book);
   const th = thickOf(H, book, p);
   const right = block(g, 1, pics, { texs: rT, order: 10, Tz: th.r, To: th.l, cs, paper: g.rp });
@@ -2148,7 +2155,7 @@ function build(g, pics, book, p) {
   root.add(mark.grp);
   fr.add(root);
   s.add(fr);
-  const sc = { g, rv, fr, root, hinge, right, left, spineMesh, liner, heads, cast, mark, zt, W, H, book, p, N, shadow, cs, box: caseNow(cs, 0), ink, pics: { ...pics },
+  const sc = { g, rv, fr, root, hinge, right, left, spineMesh, liner, heads, cast, mark, zt, W, H, book, p, N, shadow, cs, box: caseNow(cs, 0), ink, press: null, pressed: rT.tissue, pics: { ...pics },
     mats: [], phi: 0, pr: 0, place: { dx: 0, dy: 0, dz: 0, rz: 0 }, B };
   Faces.hold(...Object.values(sc.pics));                // (the pictures its textures are made of stay open as long as it stands: dispose)
   root.traverse((m) => { if (m.material?.uniforms?.L) sc.mats.push(m.material); });
@@ -2164,6 +2171,7 @@ function dispose(sc, spare = null) {
   if (!sc) return;
   Faces.release(...Object.values(sc.pics || {}));
   if (sc.ink) { for (const e of sc.ink) giveInk(e); sc.ink = null; }
+  tissue?.gone(sc);
   R.scene.remove(sc.fr, sc.shadow);
   sc.shadow.geometry.dispose(); sc.shadow.material.dispose();
   sc.root.traverse((m) => {
@@ -2721,6 +2729,7 @@ function frame(region = null, crop = null) {
   if (!region && !crop) deskStill = '';                // (the desk's whole picture no longer the last drawn)
   if (scene) scene.root.updateMatrixWorld(true);
   if (sheets) for (const m of sheets.mats) m.uniforms.most.value = roomLit() ? 1 : 9;   // (no lighter than its own paper, as in the reader)
+  tissue?.look();
   const now = performance.now(), u = cam.u, study = !!shelf?.grp.parent;
   const ph = phase(now), lampOn = window.Lamp?.on?.(), lit = study && roomLit();
   const lights = study && (lit || u > 1e-3);
@@ -3535,7 +3544,7 @@ function lyingMade() {
     : build({ ...g, vp: g.vp && PAPER, rp: g.rp && PAPER },
       { verso: face(sheets[0]), recto: face(sheets[1]), vbase: sheet(4, 4), rbase: sheet(4, 4) }, S.book, p);
   lying.live = !!pics; lying.what = what;
-  if (pics) { trueInk(lying); warmSoon(1500); }
+  if (pics) { trueInk(lying); tissue.pressNow(lying, pressedOn()); warmSoon(1500); }
   setPlace(lying); setPhi(lying, 0, light()); markMove(lying, 1);
   // (a program is let go of with the last material that has it, and taken up by a material as the program is found for it: the old
   // model's gone only after the new one's shaders are got, for the scene's own target)
@@ -3751,6 +3760,24 @@ function trueInk(sc, sides = [0, 1]) {
     ink.drew = drew;
   }
 }
+// ---- the tissue over the translation (tissue3d.js the sheet, tissue.js when it is there and what is pressed down)
+const tissue = !TB ? null : makeTissue({ THREE, litMat, texOf, canvas, draw: () => deskFrame(true),
+  page: () => { const sc = lying; return sc?.live && !sc.held && !mounted && deskUp && !leafUp() && document.body.classList.contains('bk-true') ? { root: sc.root, W: sc.W, H: sc.H, top: sc.right.top, reach: innerWidth - sc.g.X + 60 } : null; } });
+// the sentences pressed down, and where on the page each stands
+function pressedOn() {
+  const want = new Map(), host = document.querySelector(HOSTS[1]);
+  if (!host || !tissue.on() || !window.Tissue?.on()) return want;
+  const base = host.getBoundingClientRect(), z = base.width / host.offsetWidth || 1;
+  for (const f of window.Tissue.held()) {
+    const rects = [];
+    for (const el of S.zh.get(f) || []) if (host.contains(el)) for (const r of el.getClientRects()) if (r.width > .5) rects.push([(r.left - base.left) / z, (r.top - base.top) / z, r.width / z, r.height / z]);
+    if (rects.length) want.set(f, rects);
+  }
+  return want;
+}
+const tissuePress = () => { if (tissue && lying?.live && !lying.held) tissue.press(lying, pressedOn()); };
+// (seen: its coming or going shown, where the page is)
+const tissueLay = (on, seen) => tissue?.move(on, seen).then(() => { if (!on && lying) tissue.pressNow(lying, new Map()); });
 let inkRaf = 0;
 function inkSoon() {
   if (!TB || inkRaf) return;
@@ -4049,7 +4076,7 @@ function trueTurn(dir, done, n = 1, probe = null, flying = null) {
   const mk = (geo, tex, ink, sd, like, slot, order) => {
     let m = leafMats[slot];
     if (m && !!m.uniforms.ink.value === !!ink && m.side === sd) { m.uniforms.map.value = tex; m.uniforms.ink.value = ink; }
-    else m = leafMats[slot] = litMat(tex, { relative: true, bias: -.7, ink, side: sd, trans: .5, k: .3, amb: .78 });   // (k, amb: a leaf a little turned from the light darkens as a page in a room does, not as a board under one lamp)
+    else m = leafMats[slot] = litMat(tex, { relative: true, bias: -.7, ink, side: sd, trans: .5, k: .3, amb: .78, tissue: tissue.own() });   // (k, amb: a leaf a little turned from the light darkens as a page in a room does, not as a board under one lamp)
     // (all else the page's own, shared: the light, the lamp's, its occlusion by the cover: the leaf is lit as its page is)
     for (const k of Object.keys(m.uniforms)) if (!['map', 'ink', 'relief', 'lqSelf', 'trans', 'amb', 'k', 'bias'].includes(k) && like.uniforms[k]) m.uniforms[k] = like.uniforms[k];
     m.uniforms.lqSelf.value = 0;                          // (the leaf takes no shadow of its own chords)
@@ -6808,7 +6835,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798093056')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798095646')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
@@ -6878,7 +6905,7 @@ function setDeskLensHeld(held) {
   rec.g.visible = !held;
   if (mounted && R) frame(); else if (deskUp) redesk();
 }
-window.BookAnim = { hour: () => phase(performance.now()), trueReady, deskSeen, deskMove, deskDepth, readerView, open, close, reach, ok, markLook, caseLook, bendLook, lampLook, busy, skip, rush,
+window.BookAnim = { tissue: tissue && { press: tissuePress, lay: tissueLay, moving: () => tissue.moving() }, hour: () => phase(performance.now()), trueReady, deskSeen, deskMove, deskDepth, readerView, open, close, reach, ok, markLook, caseLook, bendLook, lampLook, busy, skip, rush,
   openShelf, leaveShelf, closeShelfNow, shelfKey, shelfZoom, choose, openMap, notesView, notesDesk,
   flipDeskWatch, lensScreenPos, setDeskLensHeld, deskCrop, deskCropDone, deskAnew, trueRelease, trueTurnOk, trueTurn, trueAhead: () => TT, leafBusy: () => !!tl, leafSlow: TTS,
   deckLit, deckLight, sheetFace,
@@ -6887,7 +6914,7 @@ window.BookAnim = { hour: () => phase(performance.now()), trueReady, deskSeen, d
 window.__bkState = () => ({ busy: !!cur, browsing, sheets: !!sheets, u: cam.u, shelf: !!shelf?.grp.parent, stage: cur?.stage, mounted, scene: !!scene, phi: scene?.phi, pr: scene?.pr, place: scene?.place,
   pos: scene?.root.position.toArray(), nan: scene && (() => { const o = []; scene.root.traverse((m) => { const a = m.geometry?.attributes?.position?.array; if (a && a.some((v) => !Number.isFinite(v))) o.push(m.renderOrder + ':' + a.length); }); return o; })(), quat: scene?.root.quaternion.toArray(), cam: { ...cam }, Tz: scene && [scene.left.Tz, scene.right.Tz], B });
 // (for tests: the leaf turning, simulated, as it is now; the scene's renderer and a frame drawn on demand, for timing the parts of one)
-window.__bkDbg = { stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, held: !!lying?.held, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), cups: () => cups(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
+window.__bkDbg = { tissue, stage: () => cur?.stage || "", R: () => R, THREE, wst: () => ({ tl: !!tl, tb: S.turn.state, cur: !!cur, browsing, quiet: Sched.quiet(), TT, live: !!lying?.live, held: !!lying?.held, bk: document.body.classList.contains('bk-true') }), warm: () => warmWork().map((t) => [t.image?.width, t.image?.height, onCard(t)]), frame: () => frame(), cups: () => cups(), deskFrame: (f = true) => deskFrame(f), post: () => post, shelf: () => shelf, ensureShelf: () => ensureShelf(), scene: () => scene, lying: () => lying, tl: () => tl, cover: (w, h, t, s) => cover(w, h, t, s), spine: (w, h, t, o) => spineArt(w, h, t, o) };
 window.__tbLeaf = () => {
   if (!tl) return null;
   // (every leaf of the turn, a jump's six as the one: how far each is under the page it is over — the one it left or the one it comes to —, how far its rows are

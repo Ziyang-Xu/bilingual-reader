@@ -8,7 +8,7 @@
 <style>#door { position: fixed; inset: 0; z-index: 99999; background: #1d140c; }
 #door::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .22s ease-out; }
 #door.lit::before { opacity: 1; background: url(assets/door/door.webp) center / auto 100% no-repeat; }</style>
-<link rel="stylesheet" href="style.css?v=1798093056">
+<link rel="stylesheet" href="style.css?v=1798095646">
 </head>
 <body class="theme-light unlaid">
 <div id="door"></div>
@@ -46,6 +46,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <symbol id="i-overlay" viewBox="0 0 24 24"><rect x="4.5" y="3" width="15" height="18" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 7h9M7.5 10.5h4M7.5 14h9M7.5 17.5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="13" y="9.3" width="3.5" height="2.6" fill="currentColor" opacity=".55"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.8" cy="6" r="1.3" fill="currentColor"/><circle cx="4.8" cy="12" r="1.3" fill="currentColor"/><circle cx="4.8" cy="18" r="1.3" fill="currentColor"/></symbol>
   <symbol id="i-font" viewBox="0 0 24 24"><text x="12" y="18.5" text-anchor="middle" font-size="17" font-family="KingHwaOldSong, Songti SC, serif" fill="currentColor">字</text></symbol>
+  <symbol id="i-tissue" viewBox="0 0 24 24"><path d="M5 3.5h9.5l4.5 4.5v12.5H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 3.5c.2 2.2-.1 3.4-.9 4.9 1.700-.5 3.300-.6 5.400-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 12h8M8 15.500h6" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" opacity=".45"/></symbol>
   <symbol id="i-hant" viewBox="0 0 24 24"><text x="12" y="18.5" text-anchor="middle" font-size="17" font-family="KingHwaOldSong, Songti SC, serif" fill="currentColor">繁</text></symbol>
   <symbol id="i-en" viewBox="0 0 24 24"><text x="12" y="16.8" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Georgia, serif" fill="currentColor">En</text><path d="M4 20h16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".6"/></symbol>
   <symbol id="i-shelf" viewBox="0 0 24 24"><path d="M3.5 3.5v17M20.5 3.5v17M3.5 11h17M3.5 19h17M6.5 11V5.5h3V11M9.5 11V6.5h2.6V11M13.2 11l2.4-5.2 2.7 1.2-1.8 4M6 19v-4h7v4M14 19v-6h3v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
@@ -118,6 +119,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
         <button data-v="list" title="译文按段落列出"><svg><use href="#i-list"/></svg><span>列表</span></button>
             </div></div>
           <label class="swrow list-only" title="列表里每句附英文原句"><svg><use href="#i-en"/></svg><span>附英文原句</span><input type="checkbox" id="showEn"><i class="sw"></i></label>
+          <button id="tissueBtn" class="swrow toggle tissue-can" title="译文上盖一张薄纸，先读原文；指到译文的一句，那一句按下去就看得清，点一下就留着（V）"><svg><use href="#i-tissue"/></svg><span>护页纸 · 盖住译文</span><i class="sw"></i></button>
           <button id="hant" class="swrow toggle" title="译文显示为繁体（香港字形）"><svg><use href="#i-hant"/></svg><span>繁体（香港字形）</span><i class="sw"></i></button>
           <div class="vrow"><span>字体</span><span class="selwrap"><svg><use href="#i-font"/></svg><select id="font" title="中文字体"></select></span></div>
           <label class="vrange" title="标题放大"><span>标题大小</span><input id="headScale" type="range" min="1" max="2" step="0.05"><span id="headScaleV" class="muted"></span></label>
@@ -187,6 +189,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <div class="legend">
     <span class="li"><svg><use href="#i-overlay"/></svg></span><span>悬停对照原文与译文 · 点击固定</span><span class="k"><kbd>Esc</kbd></span>
     <span class="li"><svg><use href="#i-search"/></svg></span><span>逐词对应的小说：点德语词查德语助手（联网），再点收起；⌥-点击只固定句子</span><span class="k"></span>
+    <span class="li"><svg><use href="#i-tissue"/></svg></span><span>护页纸：盖住译文，指到哪一句哪一句清楚，点一下留着</span><span class="k"><kbd>V</kbd></span>
     <span class="li"><svg><use href="#i-prev"/></svg><svg><use href="#i-next"/></svg></span><span>翻页</span><span class="k"><kbd>←</kbd><kbd>→</kbd></span>
     <span class="li"><svg><use href="#i-shelf"/></svg></span><span>书房：左上角书名牌。到书架前挑书、换书；看过的书留在桌上</span><span class="k"><kbd>S</kbd></span>
     <span class="li"><svg><use href="#i-lib"/></svg></span><span>书房里：点书取阅 · 右键挪到书桌或放回 · 书目按中英文书名找书</span><span class="k"><kbd>P</kbd><kbd>C</kbd></span>
@@ -253,25 +256,26 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="patient.js?v=1798093056"></script>
-<script src="paper.js?v=1798093056"></script>
-<script src="sane.js?v=1798093056"></script>
-<script src="tables.js?v=1798093056"></script>
-<script src="booknames.js?v=1798093056"></script>
-<script src="sched.js?v=1798093056"></script>
-<script src="zoom.js?v=1798093056"></script>
-<script src="parchment.js?v=1798093056"></script>
-<script src="desk.js?v=1798093056"></script>
-<script src="cloudbook.js?v=1798093056"></script>
-<script src="lamp.js?v=1798093056"></script>
+<script src="patient.js?v=1798095646"></script>
+<script src="paper.js?v=1798095646"></script>
+<script src="sane.js?v=1798095646"></script>
+<script src="tables.js?v=1798095646"></script>
+<script src="booknames.js?v=1798095646"></script>
+<script src="sched.js?v=1798095646"></script>
+<script src="zoom.js?v=1798095646"></script>
+<script src="parchment.js?v=1798095646"></script>
+<script src="desk.js?v=1798095646"></script>
+<script src="cloudbook.js?v=1798095646"></script>
+<script src="lamp.js?v=1798095646"></script>
 <script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
-<script type="module" src="book.js?v=1798093056"></script>
-<script src="deskplan.js?v=1798093056"></script>
-<script src="features.js?v=1798093056"></script>
-<script src="marks.js?v=1798093056"></script>
-<script src="dict.js?v=1798093056"></script>
-<script src="deck.js?v=1798093056"></script>
-<script src="app.js?v=1798093056"></script>
-<script type="module" src="magnifier.js?v=1798093056"></script>
+<script type="module" src="book.js?v=1798095646"></script>
+<script src="deskplan.js?v=1798095646"></script>
+<script src="features.js?v=1798095646"></script>
+<script src="marks.js?v=1798095646"></script>
+<script src="tissue.js?v=1798095646"></script>
+<script src="dict.js?v=1798095646"></script>
+<script src="deck.js?v=1798095646"></script>
+<script src="app.js?v=1798095646"></script>
+<script type="module" src="magnifier.js?v=1798095646"></script>
 </body>
 </html>

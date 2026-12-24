@@ -11,7 +11,7 @@ const PREFS = Object.assign({ layout: 'single', fit: 'width', mode: 'layout', th
   headScale: 1.3, headWeight: 4, hant: false, bookSize: 'real' },
   JSON.parse(localStorage.getItem('readerPrefs') || '{}'));
 // those of them a page's own picture depends on, and nothing else (the bar pinned or not, the page turned or not, took every picture again)
-const pageLook = () => { const { barPin, bookAnim, bookSize, shift, ...look } = PREFS; return look; };
+const pageLook = () => { const { barPin, bookAnim, bookSize, shift, tissue, ...look } = PREFS; return look; };
 const S = {
   books: [], book: null, units: [], ui: 0, hover: null, pinned: null,
   sel: [],            // selected sentence fids (click = one, shift-click = range); S.pinned = sel[0]
@@ -169,6 +169,7 @@ function applyChrome() {
   c.toggle('book', isBook());
   c.toggle('deck', isDeck());
   c.toggle('native', isNative());
+  window.Tissue?.chrome();
   c.remove('unlaid');
 }
 // The book's shadow on the table: one, under the whole book, that stays put while its pages turn
@@ -586,6 +587,7 @@ function onKey(e) {
     PREFS.theme = order[(order.indexOf(PREFS.theme) + 1) % 3]; savePrefs(); applyChrome();
   } else if (e.key === 'f' || e.key === 'F') toggleFull();
   else if ((e.key === 'z' || e.key === 'Z') && (isBook() || isDeck())) toggleFill();
+  else if (e.key === 'v' || e.key === 'V') window.Tissue?.toggle();
   else if (e.key === '?') { $('helpPop').hidden = !$('helpPop').hidden; showBar(); }
 }
 
@@ -1162,7 +1164,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798093056';
+    el.src = 'pagecurl.js?v=1798095646';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1403,7 +1405,9 @@ async function fetchPage(p) {
     const now = Date.now();
     if (now - lastSent < (input ? 2000 : 9000)) return;
     lastSent = now;
-    fetch('api/reading', { method: 'POST', body: JSON.stringify({ input }), keepalive: true }).catch(() => {});
+    // (and what lies open, for the reading diary: diary.py. In the study, or another book on its way, nothing)
+    const at = S.book && !S.opening && !window.BookAnim?.shelfOpen?.() ? { book: S.book.id, page: S.units[S.ui]?.[0] } : {};
+    fetch('api/reading', { method: 'POST', body: JSON.stringify({ input, ...at }), keepalive: true }).catch(() => {});
   };
   for (const ev of ['pointerdown', 'keydown', 'wheel']) {
     addEventListener(ev, () => { lastInput = Date.now(); send(true); }, { passive: true, capture: true });
@@ -1764,7 +1768,7 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
     const d = datas[j];
     const so = sheet(origRow, ref, d ? null : p);
     const st = transRow ? sheet(transRow, ref, d ? null : p) : null;
-    so.dataset.p = p; if (st) st.dataset.p = p;
+    so.dataset.p = p; if (st) { st.dataset.p = p; window.Tissue?.leaf(st); }
     if (!d) return;
     // parchment grown from the page's own text (parchment.js); the translation gets its facing sheet (a deck's slide is its picture, nothing grown under it)
     if (pair) for (const e of [so, st]) e?.classList.add(j ? 'spine-l' : 'spine-r');
@@ -3321,7 +3325,7 @@ function setupFonts() {
 
 // ---------------------------------------------------------------- highlight + scrolling
 function hover(f, from) {
-  S.hover = f;
+  S.hover = f; S.hoverFrom = f ? from : null;
   if (S.word && S.word.f !== f) S.word = null;
   paint();
   if (f && from === 'page' && modeNow() === 'list') bring(f, 'trans', true);
@@ -3423,6 +3427,7 @@ function paint() {
     for (const f of nextNoted) if (!_painted.noted.has(f)) _setCls(f, 'noted', true);
     _painted.noted = new Set(nextNoted);
   }
+  window.Tissue?.paint();                              // (what is pressed down under the tissue, tissue.js)
   Marks.draw();                                        // (the reader's pencil and red ink, marks.js)
 }
 
