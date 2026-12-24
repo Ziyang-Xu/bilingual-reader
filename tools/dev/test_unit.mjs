@@ -1041,4 +1041,87 @@ await test('gramophone: the title on the label', async () => {
   assert.equal(long.length, 3); assert.ok(long.every((l) => l.length <= 15) && long[2].endsWith('…'), JSON.stringify(long));
 });
 
+// 30. The commonplace book: its order, its lines, what stands on which page, the index
+await test('commonplace book: the notes in their order, broken into lines and pages, the index by subject and by book', async () => {
+  const { order, ranges, wrap, dated, tipText, entryLines, layout, spreadOf, hitPage, LINES, MEASURE, UNSORTED } = await import(path.join(ROOT, 'web/commonplace.js'));
+  const { notes } = await import('./notes_sample.mjs'), t = (name, f) => { try { f(); } catch (x) { x.message = `${name}: ${x.message}`; throw x; } };
+  const CJK = /[⺀-鿿豈-﫿＀-｠　-〿]/;
+  const width = (s) => [...s].reduce((a, c) => a + (CJK.test(c) ? 4.1 : 2.1), 0);     // (a made-up ruler)
+  const meta = (x) => ({ name: x.book.split('-')[0], page: x.page });
+  const note = (i, over = {}) => ({ id: `n${i}`, book: 'a-1', page: i + 1, anchors: [{ page: i + 1, sid: `s${i}`, en: 'Lorem ipsum dolor sit amet', zh: '一二三四五' }], text: '', tags: [], created: `2026-01-${String(i % 28 + 1).padStart(2, '0')}T10:00:00`, ...over });
+
+  t('the order of an index: letters, then pinyin, the unsorted last', () => {
+    assert.deepEqual(['时间', UNSORTED, 'mémoire', '爱', 'Zeit', 'amour', '死亡'].sort(order), ['amour', 'mémoire', 'Zeit', '爱', '时间', '死亡', UNSORTED].sort(order));
+    assert.deepEqual(['时间', UNSORTED, 'Zeit', '爱', 'amour', '死亡'].sort(order), ['amour', 'Zeit', '爱', '时间', '死亡', UNSORTED]);
+  });
+  t('page numbers drawn together', () => {
+    assert.deepEqual(ranges([5, 3, 4, 9, 9, 11, 12]).map((r) => r.text), ['3–5', '9', '11', '12']);
+    assert.deepEqual(ranges([]), []);
+  });
+  t('a date as written', () => { assert.equal(dated('2026-12-24T20:12:00'), '24. XII. 2026'); assert.equal(dated(''), ''); });
+  t('lines: none too wide, words kept whole, no stop at a line\'s head', () => {
+    const en = 'the quick brown fox jumps over the lazy dog and then some more of it '.repeat(5);
+    const L = wrap(en, 60, width);
+    assert.ok(L.length > 3 && L.every((l) => width(l) <= 60));
+    assert.equal(L.join(' '), en.trim());
+    const zh = wrap('我们看见的从来只是时间的背面，而时间的正面，我们是看不见的。'.repeat(4), 33, width);
+    assert.ok(zh.every((l) => width(l) <= 33 && !/^[，。]/.test(l)), JSON.stringify(zh));
+    assert.equal(zh.join(''), '我们看见的从来只是时间的背面，而时间的正面，我们是看不见的。'.repeat(4));
+    assert.ok(wrap('Donaudampfschifffahrtsgesellschaftskapitän', 20, width).every((l) => width(l) <= 20));
+    assert.deepEqual(wrap('', 20, width), []);
+  });
+  t('an entry: original, translation, one\'s own words, whence', () => {
+    const L = entryLines(note(0, { text: '记下' }), { name: '魔山', page: 7 }, width);
+    assert.deepEqual(L.map((l) => l.kind), ['en', 'zh', 'note', 'foot']);
+    assert.equal(L.at(-1).t, '《魔山》第 7 页 · 1. I. 2026');
+    const zh = entryLines(note(0, { anchors: [{ en: '学而时习之', zh: '学而时习之' }] }), { name: '论语', page: 1 }, width);
+    assert.deepEqual(zh.map((l) => l.kind), ['own', 'foot']);
+  });
+  t('no notes: one empty opening', () => {
+    const b = layout([], meta, width);
+    assert.deepEqual([b.pages.map((p) => p.kind), b.home], [['empty', 'blank'], 0]);
+  });
+  t('sixty notes laid out: in order of date, every line once, no page too full', () => {
+    const b = layout(notes, meta, width), body = b.pages.filter((p) => p.kind === 'body');
+    assert.equal(b.pages.length % 2, 0); assert.equal(b.front % 2, 0);
+    assert.ok(body.every((p, i) => p.no === i + 1 && p.rows.length && p.rows.every((r) => r.k >= 0 && r.k < LINES)));
+    for (const p of body) assert.equal(new Set(p.rows.map((r) => r.k)).size, p.rows.length, 'two lines on one rule');
+    const rows = body.flatMap((p) => p.rows);
+    assert.ok(rows.every((r, i) => !i || r.n >= rows[i - 1].n), 'dates out of order');
+    const sorted = [...notes].sort((a, c) => a.created.localeCompare(c.created));
+    sorted.forEach((x, i) => assert.equal(rows.filter((r) => r.n === i).length, entryLines(x, meta(x), width).length, `note ${i}`));
+    // (where it is from never alone at a page's head)
+    assert.ok(body.every((p) => !(p.rows[0].kind === 'foot' && p.rows[0].k === 0)));
+    assert.ok(body.some((p, i) => i && p.spans[0].n === body[i - 1].spans.at(-1).n), 'none runs over a page');
+    assert.equal(b.home, spreadOf(b, b.starts.at(-1)));
+  });
+  t('the index: every subject and book, its pages right, clickable', () => {
+    const b = layout(notes, meta, width), body = b.pages.filter((p) => p.kind === 'body');
+    const rows = (title) => b.pages.filter((p) => p.kind === 'index' && p.title === title).flatMap((p) => p.rows);
+    const topics = rows('题目').filter((r) => r.name);
+    assert.equal(topics.length, new Set(notes.flatMap((x) => x.tags)).size + 1);
+    assert.equal(topics.at(-1).name, UNSORTED);
+    assert.equal(rows('书目').filter((r) => r.name).length, new Set(notes.map((x) => x.book)).size);
+    const sorted = [...notes].sort((a, c) => a.created.localeCompare(c.created));
+    const tag = topics[0].name, want = new Set(body.filter((p) => p.spans.some((s) => sorted[s.n].tags.includes(tag))).map((p) => p.no));
+    const got = new Set();
+    let on = false;
+    for (const r of rows('题目')) {
+      if (r.name) on = r.name === tag;
+      if (on) for (const x of r.nums) { const [a, z] = x.text.split('–').map(Number); for (let q = a; q <= (z || a); q++) got.add(q); }
+    }
+    assert.deepEqual([...got], [...want]);
+    const page = b.pages[0], r = page.rows[0], x = r.nums[0];
+    assert.deepEqual(hitPage(page, 0, 34 + x.x + .5, 22 + r.k * 7 - 2), { to: x.page });
+    assert.ok(r.nums.every((q) => q.x + q.w <= MEASURE + 4));
+  });
+  t('a click on an entry', () => {
+    const b = layout([note(0)], meta, width), p = b.pages.find((q) => q.kind === 'body');
+    const h = hitPage(p, 0, 60, 22 - 2);
+    assert.equal(h.entry.sid, 's0'); assert.equal(h.entry.book, 'a-1');
+    assert.equal(hitPage(p, 0, 60, 190), null);
+  });
+  t('the tip', () => assert.equal(tipText([note(0, { tags: ['a', 'b'] }), note(1, { tags: ['a'] })]), '摘抄本 · 2 条，2 个题目'));
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

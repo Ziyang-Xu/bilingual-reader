@@ -2,7 +2,7 @@
 // are thrown along the light onto the desk (the room's light, a direction; the lamp's, a point), the outline about them found here, and how
 // far a pixel is from that outline worked out there: soft past what throws it, darkest where the thing stands. In the thing's own mm.
 import * as THREE from './vendor/three.module.js';
-import { lampShare } from './pbr_mat.js?v=1798106019';
+import { lampShare } from './pbr_mat.js?v=1798107616';
 
 const N = 8;                                               // (sides an outline may have)
 // the outline about some points, counter-clockwise

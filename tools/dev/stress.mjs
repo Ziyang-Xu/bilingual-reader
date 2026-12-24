@@ -76,6 +76,8 @@ try {
     for (let i = 0; i < 150 && !(await ev('!!window.__bkState?.().browsing')); i++) await sleep(100);
     if (!(await ev('!!window.__bkState?.().browsing'))) throw new Error('the study did not open');
   };
+  // (and there: the camera come to rest, what stands on the desk answering keys and presses; a busy machine takes longer than any fixed wait)
+  const arrived = async () => { await up(); for (let i = 0; i < 200 && (await ev('!!window.__bkState().busy || !__bkDbg.shelf()?.holds?.length')); i++) await sleep(100); await sleep(700); };
   // the lifecycle's state, and what is left over of the turn
   const state = () => ev(`JSON.stringify({ st: S.turn.state, pend: S.turn.pend.size, turning: document.querySelectorAll(".row.turning").length, id: S.book.id, ui: S.ui, units: S.units.length, quiet: Sched.quiet(),
     held: !!window.__bkDbg?.shelf()?.items.some((i) => i.way?.hand), sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, stage: window.__bkState?.().stage, browsing: !!window.__bkState?.().browsing,
@@ -339,7 +341,7 @@ try {
       await key('Escape', 27); await until('stopped', (q) => q.state === 'off' && !q.said && !q.blue, 600); }, wait: 300, then: async () => {} },
     // (the gramophone in the corner: pressed on its horn, the record goes round; pressed again, it comes to rest; another book, another label)
     'gramophone': { book: [BOOK, PAGE], go: async () => {
-      await mute(); await key('s', 83); await sleep(5000);
+      await mute(); await arrived();
       const G = '__bkDbg.shelf().chamber.gramophone', q = async () => JSON.parse(await ev(`JSON.stringify({ a: ${G}.angle(), label: ${G}.label(), title: S.book.title, ...Phonograph.state() })`));
       const want = (what, ok, got) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`); };
       // (the middle of its horn's mouth, in the window)
@@ -357,7 +359,7 @@ try {
         const said = () => document.dispatchEvent(new CustomEvent('cardschange'));
         Object.assign(Cards, { list: () => list, today: () => today, load: async () => list, due: () => list.filter((c) => c.due <= today),
           answer: async (id, ok) => { const c = list.find((x) => x.id === id); c.box = ok ? Math.min(6, c.box + 1) : 1; c.due = '2026-02-02'; said(); return c; }, drop: async (id) => { list = list.filter((c) => c.id !== id); said(); return true; } }); return 1; })()`);
-      await key('s', 83); await sleep(4500);
+      await arrived();
       const box = '__bkDbg.shelf().holds.find((h) => h.id === "cards")', tell = async () => JSON.parse(await ev(`JSON.stringify(${box}.probe())`)), want = async (what, f) => { const q = await tell(); if (!f(q)) throw new Error(`${what}: ${JSON.stringify(q).slice(0, 260)}`); };
       await ev(`${box}.open(); 1`); await sleep(450); await ev(`${box}.close(); 1`); await sleep(1800); await want('shut half way', (q) => q.p === 0 && !q.air);
       await ev(`${box}.open(); 1`); await sleep(3600); await want('the first asked', (q) => q.reading?.id === 'c0' && q.reading.u === 1 && q.queue === 3);
@@ -372,7 +374,7 @@ try {
     // open; back to reading with it open. The days are the test's own)
     'reading-diary': { book: [BOOK, PAGE], go: async () => {
       await ev(`window.__diaryTest = { today: '2026-12-24', days: { '2026-12-08': { [S.book.id]: { s: 900, p: [3, 4], from: '10:00', to: '10:20' } }, '2026-12-23': { [S.book.id]: { s: 2520, p: [7, 8], from: '20:12', to: '21:03' } } } }; Cards.load = async () => []; 1`);
-      await key('s', 83); await sleep(4500);
+      await arrived();
       const it = (id) => `__bkDbg.shelf().holds.find((h) => h.id === "${id}")`, tell = async (id = 'diary') => JSON.parse(await ev(`JSON.stringify(${it(id)}.probe())`)), want = async (what, f, id) => { const q = await tell(id); if (!f(q)) throw new Error(`${what}: ${JSON.stringify(q).slice(0, 260)}`); };
       const open_ = (id) => ev(`${it(id)}.open(); 1`);
       await open_('diary'); await sleep(500); await key('Escape', 27); await sleep(1700); await want('called off half way', (q) => q.p === 0);
@@ -381,13 +383,27 @@ try {
       await open_('cards'); await sleep(2600); await want('put back as the box was opened', (q) => q.p === 0); await want('the box open', (q) => q.p === 1, 'cards');
       await open_('diary'); await sleep(2600); await want('the box shut as it was opened', (q) => q.p === 0, 'cards'); await size(1180, 760); await sleep(4500); await want('open still in another window', (q) => q.p === 1 && q.want === 1); }, wait: 0,
     then: async () => { await key('s', 83); await sleep(3500); }, after: () => size(W, H) },
+    // (the commonplace book: opened where one last wrote, gone to the index and back into it, put away by the diary, open in another window; an entry gone to)
+    'commonplace': { book: [BOOK, PAGE], go: async () => {
+      const { notes } = await import('./notes_sample.mjs');
+      await ev(`window.__notesTest = ${JSON.stringify([...notes, { id: 'own', book: BOOK, page: +PAGE + 2, anchors: [{ page: +PAGE + 2, sid: '', en: 'Zuletzt geschrieben.', zh: '最后写的。' }], text: '', tags: ['Zeit'], created: '2026-12-23T21:00:00', updated: '' }])}; window.__diaryTest = { today: '2026-12-24', days: {} }; 1`);
+      await arrived();
+      const it = (id) => `__bkDbg.shelf().holds.find((h) => h.id === "${id}")`, tell = async (id = 'commonplace') => JSON.parse(await ev(`JSON.stringify(${it(id)}.probe())`)), want = async (what, f, id) => { const q = await tell(id); if (!f(q)) throw new Error(`${what}: ${JSON.stringify(q).slice(0, 300)}`); return q; };
+      const open_ = (id) => ev(`${it(id)}.open(); 1`);
+      await open_('commonplace'); await sleep(500); await key('Escape', 27); await sleep(1700); await want('called off half way', (q) => q.p === 0);
+      await open_('commonplace'); await sleep(2800); const q0 = await want('open where one last wrote', (q) => q.p === 1 && q.spread > 0);
+      await key('ArrowLeft', 37); await sleep(1200); await want('a leaf back', (q) => q.spread === q0.spread - 1 && !q.turning);
+      await key('Home', 36); await sleep(1800); await want('the index', (q) => q.spread === 0 && !q.turning);
+      await open_('diary'); await sleep(2800); await want('put back as the diary was opened', (q) => q.p === 0); await want('the diary open', (q) => q.p === 1, 'diary');
+      await open_('commonplace'); await sleep(2800); await size(1180, 760); await sleep(4500); await want('open still in another window', (q) => q.p === 1 && q.want === 1); }, wait: 0,
+    then: async () => { await key('s', 83); await sleep(3500); }, after: () => size(W, H) },
     // (the sandglasses: turned from the reader and told of, seen running in the study, let run down there, turned over again and left at once)
     'sandglass': { book: [BOOK, PAGE], go: async () => {
       const said = () => ev(`document.getElementById('sayLine')?.textContent || ''`), glass = async () => JSON.parse(await ev(`JSON.stringify(__bkDbg.shelf().holds.find((h) => h.id === 'glasses').probe())`));
       const want = (what, ok, got) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`); };
       await ev(`Hourglass.set({ at: 0 }); 1`); await key('h', 72); want('turned from the reader', /翻过来/.test(await said()), await said());
       await ev(`Hourglass.set({ at: Date.now() - 899400 }); 1`); await sleep(1200); want('the quarter said', /一刻钟到了/.test(await said()), await said());
-      await key('s', 83); await sleep(4500); let q = await glass(); want('the first run out, the last three quarters full', q.at[1][0] < -1e3 && q.at[7][0] > 20 && q.way === 1, q);
+      await arrived(); let q = await glass(); want('the first run out, the last three quarters full', q.at[1][0] < -1e3 && q.at[7][0] > 20 && q.way === 1, q);
       await ev(`Hourglass.press(); 1`); await sleep(2200); q = await glass(); want('let run down', q.ran === null && q.at[7][0] < -1e3, q);
       await ev(`Hourglass.press(); 1`); await sleep(700); q = await glass(); want('on its way over', q.way > .2 && q.way < .8 && q.up > 5, q);
       await size(1180, 760); await sleep(3500); q = await glass(); want('set down in another window', q.way === 1 && q.turn === 0 && q.ran > 0 && q.ran < 9, q);

@@ -14,27 +14,28 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798106019';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798106019';
-import { settle } from './shelfstand.js?v=1798106019';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798107616';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798107616';
+import { settle } from './shelfstand.js?v=1798107616';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798106019';
-import { deskProps } from './props.js?v=1798106019';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798106019';
-import { makeChamber, ROOM } from './chamber.js?v=1798106019';
-import { flicker } from './flame.js?v=1798106019';
-import { makeCrystals } from './crystal.js?v=1798106019';
-import { pbrCanvas } from './pbr.js?v=1798106019';
-import { letGo, forever } from './letgo.js?v=1798106019';
-import { make3DNoteStack } from './notepaper.js?v=1798106019';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798106019';
-import { noteCovers } from './binding.js?v=1798106019';
-import { makeParrot } from './parrot.js?v=1798106019';
-import { makeCardBox } from './cardbox.js?v=1798106019';
-import { makeHourglass } from './hourglass.js?v=1798106019';
-import { makeDiary } from './diary.js?v=1798106019';
-import { listen as holdListen } from './held.js?v=1798106019';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798106019';
+import { LEATHER } from './room.js?v=1798107616';
+import { deskProps } from './props.js?v=1798107616';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798107616';
+import { makeChamber, ROOM } from './chamber.js?v=1798107616';
+import { flicker } from './flame.js?v=1798107616';
+import { makeCrystals } from './crystal.js?v=1798107616';
+import { pbrCanvas } from './pbr.js?v=1798107616';
+import { letGo, forever } from './letgo.js?v=1798107616';
+import { make3DNoteStack } from './notepaper.js?v=1798107616';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798107616';
+import { noteCovers } from './binding.js?v=1798107616';
+import { makeParrot } from './parrot.js?v=1798107616';
+import { makeCardBox } from './cardbox.js?v=1798107616';
+import { makeHourglass } from './hourglass.js?v=1798107616';
+import { makeDiary } from './diary.js?v=1798107616';
+import { makeCommonplace } from './commonplace.js?v=1798107616';
+import { listen as holdListen } from './held.js?v=1798107616';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798107616';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -2171,7 +2172,7 @@ export function makeShelf(kit, es, win) {
     // (the candlestick past the books' right-hand stack, whatever their size; its foot 40 mm)
     deskCandle = lay('candle', made.candle, 505, 345, -.32, 66, '黄铜桌烛（按住拖动可挪动）');
     deskCandle.foot = 40;
-    const noteRec = lay('notes', () => make3DNoteStack({ mat: dmat, T, canvas, once }), 560, 65, -.12, 82, '笔记信笺（点击在桌面上摊开 · 按住拖动）');
+    const noteRec = lay('notes', () => make3DNoteStack({ mat: dmat, T, canvas, once }), 600, 130, -.1, 82, '笔记信笺（点击在桌面上摊开 · 按住拖动）');
     { const sl = makeBookSlide({ mat: dmat, T, canvas, grain, gold, rng, once, own: (m) => { materials.add(m); return m; }, LU }); lay('rack', () => {
       const g = sl.make(SLIDE.MIN);
       // (its two ends, turned brass, panels and rosettes, some thirty pieces each, and each end all one thing)
@@ -2183,9 +2184,12 @@ export function makeShelf(kit, es, win) {
     { const kitOf = (id) => ({ THREE, mat: dmat, T, canvas, gold, grain, once, own: (m) => { materials.add(m); return m; }, LU, pbrCanvas, S, tableZ, mm,
       host: kit.host, rec: () => deskThings.get(id), view: () => view, go: (v) => go(v), look: (q, instant) => lookAtHeld(deskThings.get(id), q, instant) });
       const box = makeCardBox(kitOf('cards')), diary = makeDiary(kitOf('diary')); box.id = 'cards'; diary.id = 'diary'; const glasses = makeHourglass(kitOf('glasses')); glasses.id = 'glasses'; holds.push(box, diary, glasses);
+      const excerpts = makeCommonplace(kitOf('commonplace')); excerpts.id = 'commonplace'; holds.push(excerpts);
       lay('diary', () => diary.g, -445, -40, .21, 86, '阅读日记（点一下翻开 · 按住拖动可挪动）'); deskThings.get('diary').foot = 80;
       lay('cards', () => box.g, -640, -25, .16, 108, '生词卡片匣（点一下打开 · 按住拖动可挪动）'); deskThings.get('cards').foot = 96;
       { const r = lay('glasses', () => glasses.g, 258, 345, -.14, 100, '沙漏（点一下翻过来 · 按住拖动可挪动）'); r.foot = 62; r.stands = glasses.stands(); }
+      // (lying across, its back to the reader: upright it reached into the note sheets or off the window's foot)
+      lay('commonplace', () => excerpts.g, 532, -46, 1.45, 100, '摘抄本（点一下翻开 · 按住拖动可挪动）'); deskThings.get('commonplace').foot = 112;
       if (holdsMade) for (const it of holds) it.need(); }   // (a desk made again has them at once)
     holdListen({ ...kit.host, things: () => holds });
     for (const s of crystals.stands) crystals.bind(s.at, lay(null, () => s.g, s.X, s.Y, 0, 40));
