@@ -26,6 +26,9 @@ python3 "$here/test_cloud.py"
 echo "== 2e. Cover tests (bookcovers.py: EPUB / PDF / scan covers, the cache keyed by fingerprint, stubs never opened, /api/cover, the background round, tools/library/covers.py) =="
 python3 "$here/test_cover.py"
 
+echo "== 2f. Place names in books (places.py) =="
+python3 "$here/test_places.py"
+
 echo "== 3. JS unit tests =="
 node "$here/test_unit.mjs"
 

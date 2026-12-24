@@ -409,6 +409,39 @@ try {
       await size(1180, 760); await sleep(3500); q = await glass(); want('set down in another window', q.way === 1 && q.turn === 0 && q.ran > 0 && q.ran < 9, q);
       await ev(`Hourglass.press(); 1`); await sleep(1800); await ev(`Hourglass.press(); 1`); await sleep(300); }, wait: 0,
     then: async () => { await key('s', 83); await sleep(3500); }, after: () => size(W, H) },
+    // (the wax seal: pressed and broken in on by a key, a resize, the study; taken off and pressed again at once; no record is written to the server)
+    'seal': { book: [BOOK, PAGE], go: async () => {
+      await ev(`window.__finishedTest = { books: {} }; 1`);
+      const q = async () => JSON.parse(await ev(`JSON.stringify({ busy: Sealed.busy(), has: Sealed.has(S.book.id), seals: document.querySelectorAll('.row:not(.turning) svg.marks g.seal image').length, loose: !!document.getElementById('sealTaken'), ui: S.ui })`));
+      const want = async (what, f) => { let s; for (let i = 0; i < 100; i++) { s = await q(); if (f(s)) return s; await sleep(150); } throw new Error(`${what}: ${JSON.stringify(s)}`); };
+      const e = () => key('e', 69);
+      const from = (await q()).ui;
+      await e(); await want('under way', (s) => s.busy); await sleep(1500); await key('ArrowRight', 39); await want('a key: there at once, the page not turned', (s) => !s.busy && s.has && s.seals === 1 && s.ui === from);
+      await key('ArrowRight', 39); await want('turned on', (s) => s.ui === from + 1 && s.seals === 0); await sleep(2500);
+      await key('ArrowLeft', 37); await want('turned back, the seal there', (s) => s.ui === from && s.seals === 1); await sleep(2500);
+      await e(); await sleep(400); await e(); await sleep(300); await size(1180, 760); await want('taken off as the window changed', (s) => !s.busy && !s.has && s.seals === 0 && !s.loose); for (let i = 0; i < 150 && !(await ev('BookAnim.seal.can()')); i++) await sleep(150);
+      await sleep(1000); await e(); await want('under way again', (s) => s.busy); await sleep(2000); await ev('Sealed.settle(); 1'); await want('settled', (s) => !s.busy && s.has && s.seals === 1);
+      await e(); await sleep(400); await e(); await sleep(150); await e(); await want('pressed again as it was taken off: the first taken off whole', (s) => !s.busy && !s.has && !s.loose);
+      await sleep(800); await e(); await want('under way a third time', (s) => s.busy); await sleep(900); await key('s', 83); await want('a key in the air only puts it there', (s) => !s.busy && s.has); await arrived(); }, wait: 0,
+    then: async () => { await key('s', 83); await sleep(3500); if ((await ev('Sealed.busy()')) !== false) throw new Error('seal still in the air'); }, after: () => size(W, H) },
+    // (the globe: gone up to by its key, stepped over quicker than it turns, seized on its way, left half way and come back to, another window; its sentence opened)
+    'globe': { book: [BOOK, PAGE], go: async () => {
+      const at = (page, k, form) => [page, `c1.p${k}.s1`, form];
+      await ev(`window.__placesTest = ${JSON.stringify([
+        { id: 'a', name: 'Davos', zh: '达沃斯', kind: 'city', lat: 46.8, lon: 9.83, n: 2, at: [at(PAGE, 1, 'Davos'), at(PAGE + 1, 1, 'Davos')] }, { id: 'b', name: 'Hamburg', zh: '汉堡', kind: 'city', lat: 53.55, lon: 9.99, n: 1, at: [at(PAGE, 2, 'Hamburg')] },
+        { id: 'c', name: 'Java', zh: '爪哇', kind: 'island', lat: -7.5, lon: 110, n: 1, at: [at(PAGE + 1, 2, 'Java')] }, { id: 'd', name: 'Buenos Aires', zh: '布宜诺斯艾利斯', kind: 'city', lat: -34.6, lon: -58.4, n: 1, at: [at(PAGE + 1, 3, 'Buenos Aires')] }])}; 1`);
+      const q = async () => JSON.parse(await ev(`JSON.stringify(__bkDbg.shelf().holds.find((h) => h.id === 'globe').probe())`));
+      const want = async (what, f) => { let s; for (let i = 0; i < 80; i++) { s = await q(); if (f(s)) return s; await sleep(150); } throw new Error(`${what}: ${JSON.stringify(s)}`); };
+      const rest = (s) => s.view === 'globe' && !s.busy && s.pin?.k === 1 && !s.pin.out && s.ink === 1, mouse = (type, x, y, o = {}) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...o });
+      await arrived(); await key('g', 71); await want('gone up to, the pin in', (s) => rest(s) && s.n === 5 && s.k === 0 && s.slip);
+      for (let i = 0; i < 3; i++) { await key('ArrowRight', 39); await sleep(180); } await want('three on at once', (s) => rest(s) && s.k === 3);
+      await key('ArrowRight', 39); await sleep(300); await mouse('mousePressed', W * .33, H * .55); for (let i = 1; i < 9; i++) { await mouse('mouseMoved', W * .33 + i * 12, H * .55); await sleep(16); } await mouse('mouseReleased', W * .33 + 96, H * .55);
+      await want('seized on its way, let go', (s) => rest(s) && s.k === 4);
+      await key('ArrowLeft', 37); await sleep(250); await key('Escape', 27); await want('left half way', (s) => !s.on && s.view === 'desk' && !s.slip);
+      await sleep(400); await key('g', 71); await sleep(500); await key('g', 71); await sleep(300); await key('g', 71); await want('come, gone and come again', (s) => rest(s) && s.on && s.slip);
+      await size(1180, 760); await sleep(4500); await want('there still in another window', (s) => s.on && s.view === 'globe' && s.slip && s.pin?.k === 1);
+      await key('Home', 36); await want('back to the open page', (s) => rest(s) && s.k === 0); }, wait: 0,
+    then: async () => { await key('Enter', 13); await sleep(3500); if ((await ev('S.units[S.ui].includes(' + PAGE + ')')) !== true) throw new Error('not at the sentence\'s page'); }, after: () => size(W, H) },
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');

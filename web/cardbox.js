@@ -6,8 +6,8 @@
 // Pressed, one leans over to it where it stands; its lid goes up, and the cards of the day come up out of it one after another, are read, turned
 // over, ticked, and go down behind the guide where they now belong. A paper pasted in the lid says how many stand where, and how the asking went.
 // In the box's own mm: x along its front, y away from the reader, z up from the desk; it stands about its middle.
-import { makeSolidShadow } from './solidshadow.js?v=1798107616';
-import { hold, letGoOf } from './held.js?v=1798107616';
+import { makeSolidShadow } from './solidshadow.js?v=1798115315';
+import { hold, letGoOf } from './held.js?v=1798115315';
 
 const W = 146, D = 150, BASE = 5, HB = 58, RING = 34, TOP = 8, WALL = 7, FLOOR = 6;    // (the foot board, the box to its rim, the lid's sides, its top)
 const CW = 127, CH = 76.2, LEAN = .17, GAP = 19.4, Y0 = -D / 2 + WALL + 2;             // (a card; how far the cards lean back; from guide to guide)
@@ -57,7 +57,7 @@ export function breakLines(text, room, measure, most) {
 }
 
 export function makeCardBox(kit) {
-  const { THREE, mat, T: tex, canvas, once, pbrCanvas, host } = kit;
+  const { THREE, mat, T: tex, canvas, once, pbrCanvas, oldBrass, host } = kit;
   // (a paper's grain, or a board's, at the picture's own fineness)
   const grain = (x, w, h, amt) => { const k = x.getTransform().a; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); kit.grain(x, w * k, h * k, amt); x.restore(); };
   const g = new THREE.Group(), lid = new THREE.Group();
@@ -108,9 +108,9 @@ export function makeCardBox(kit) {
   const oakM = once('cardboxOakM', () => { const m = mat(oakSheet(), { k: .4, lo: .5, gloss: .3, rough: .5, f0: .04, bump: .3, solid: true }); m.uniforms.tint?.value.setScalar(.7); return m; });
   const oakIn = once('cardboxOakInM', () => { const m = mat(oakSheet(), { k: .4, lo: .3, solid: true }); m.uniforms.tint?.value.setScalar(.62); return m; });
   const brass = once('cardboxBrass', () => {
-    let c = pbrCanvas('brass', { w: 128, h: 128, tint: [226, 184, 110], tintAlpha: .42, contrast: 1.04 });
+    let c = oldBrass(128);
     if (!c) { const [cc, x] = canvas(32, 32, 1); x.fillStyle = 'rgb(176,136,70)'; x.fillRect(0, 0, 32, 32); c = cc; }
-    const m = mat(tex(c, { repeat: true }), { k: .3, lo: .7, gloss: .9, rough: .3, metal: .4, lift: .06, solid: true }); m.uniforms.tint.value.setScalar(1.35); return m;
+    const m = mat(tex(c, { repeat: true }), { k: .3, lo: .7, gloss: .9, rough: .3, metal: .4, lift: .06, solid: true }); m.uniforms.tint.value.setScalar(1.15); return m;
   });
   const uvAt = ([X, Y], u, v) => [(X + u) / SHEET, (Y + v) / SHEET];
 

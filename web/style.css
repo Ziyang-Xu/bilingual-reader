@@ -225,6 +225,9 @@ body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13
 .marks .pencil .line { stroke: var(--pencil); }
 .marks .blue .line { stroke: var(--blue); }
 .marks .ink .line, .marks .rule, .marks .word path { stroke: var(--rubric); }
+.marks .seal text { font-family: "Snell Roundhand", "Xingkai SC", "HanziPen SC", cursive; }
+/* (the wax keeps its own colour on an inverted page: the page's filter undone beforehand) */
+body.theme-invert .sheet > .marks .seal image { filter: brightness(.9615) hue-rotate(180deg) invert(1) contrast(1.25); }
 .marks text { fill: var(--hand); font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols2', serif; }
 body.theme-dim .sheet > .marks { --rubric: #bf371f; }
 body.mode-list.theme-invert #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --blue: #7fa2e0; --rubric: #e56a4c; --hand: #e4d9c3; }
@@ -294,6 +297,33 @@ body.theme-invert #wordCard { filter: brightness(.5); }
 #wordCard .wc-btns button { height: 25px; padding: 0 11px; font: 12.5px/23px "Songti SC", serif; color: #f6ecd4; background: linear-gradient(180deg, #232a2b, #151a1b); border: 1px solid var(--gold-lo); border-radius: 3px; cursor: pointer; }
 #wordCard .wc-btns button:hover { border-color: var(--gold-hi); color: #fff; }
 #wordCard .wc-hole { position: absolute; left: 50%; bottom: 8px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #100a06, #2a1a12 70%); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .8), 0 0 0 .5px rgba(110, 84, 48, .7); }
+/* the slip beside the globe (atlas.js): a place, where it lies, the sentence that speaks of it. A leaf of the same catalogue, in the light of the room */
+#placeSlip { --lit: 1; position: fixed; z-index: 40; right: max(26px, 7vw); top: 47%; width: min(392px, 34vw); min-height: 236px; box-sizing: border-box; padding: 16px 24px 12px 26px; border-radius: 2px; color: #2a2016;
+  display: flex; flex-direction: column; transform: translateY(-50%) rotate(.6deg); filter: brightness(calc(.6 + .34 * var(--lit))) sepia(calc(.22 * (1 - var(--lit))));
+  background: linear-gradient(180deg, transparent 50px, rgba(176, 52, 38, .55) 50px 51px, transparent 51px), url("img/paper.svg") 0 0 / 300px, linear-gradient(172deg, #f8f1df, #ede2c8);
+  background-blend-mode: normal, multiply, normal; box-shadow: 0 0 0 .5px rgba(96, 70, 34, .5), 0 1px 2px rgba(0, 0, 0, .4), 0 14px 30px rgba(0, 0, 0, .55); transition: transform .55s cubic-bezier(.22, .8, .3, 1); }
+#placeSlip[hidden] { display: none; }
+#placeSlip.below { transform: translateY(100vh) rotate(5deg); transition-timing-function: cubic-bezier(.6, 0, .8, .4); }
+#placeSlip .ps-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; height: 34px; white-space: nowrap; }
+#placeSlip .ps-name { font: 600 23px/30px Baskerville, "Libre Baskerville", "Songti SC", Georgia, serif; overflow: hidden; text-overflow: ellipsis; }
+#placeSlip .ps-kind { font: 13px/30px "Kaiti SC", "STKaiti", serif; color: #7a6448; }
+#placeSlip .ps-zh { margin-top: 10px; font: 17px/24px "Kaiti SC", "STKaiti", serif; color: #1c2740; }
+#placeSlip .ps-zh:empty { display: none; }
+#placeSlip .ps-lies { margin-top: 8px; font: 12.5px/18px Baskerville, "Kaiti SC", serif; color: #7a5f3c; letter-spacing: .03em; }
+#placeSlip .ps-zh + .ps-lies { margin-top: 2px; }
+#placeSlip p { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; }
+#placeSlip p:empty { display: none; }
+#placeSlip .ps-said { margin-top: 10px; font: 14.5px/22px Baskerville, "Libre Baskerville", "Songti SC", Georgia, serif; -webkit-line-clamp: 5; }
+#placeSlip .ps-said b { font-weight: inherit; box-shadow: inset 0 -1.6px 0 #a8321f; }
+#placeSlip .ps-tr { margin-top: 5px; font: 13px/21px "Kaiti SC", "STKaiti", serif; color: #5c4a34; -webkit-line-clamp: 3; }
+#placeSlip .ps-foot { margin-top: auto; padding-top: 12px; display: flex; align-items: center; gap: 8px; font: 12.5px/20px "Kaiti SC", "STKaiti", Baskerville, serif; color: #7a5f3c; }
+#placeSlip .ps-foot button { height: auto; min-width: 0; padding: 0 6px; border: 0; border-radius: 0; background: none; box-shadow: none; text-shadow: none; letter-spacing: 0; color: #8c2f1f; font: 13.5px/22px "Songti SC", Baskerville, serif; cursor: pointer; }
+#placeSlip .ps-foot button[data-a=back], #placeSlip .ps-foot button[data-a=on] { font: 22px/22px Baskerville, serif; }
+#placeSlip .ps-foot button[data-a=go] { margin-left: auto; padding: 0; box-shadow: inset 0 -1px 0 rgba(140, 47, 31, .5); }
+#placeSlip .ps-foot button:hover { color: #c23a22; }
+#placeSlip.bare .ps-foot { visibility: hidden; }
+@media (max-width: 900px) { #placeSlip { right: 50%; top: auto; bottom: 64px; min-height: 0; width: min(420px, 92vw); transform: translateX(50%); } #placeSlip.below { transform: translate(50%, 100vh); } }
+#shelfHud ~ canvas.grip, canvas.shelf.grip { cursor: grabbing; }
 
 /* ---------------------------------------------------------------- the Correspondenz-Karte (postcard.js): two faces of one card, turned about its
    middle, with the thickness of its board; its buttons lie under it and do not turn */

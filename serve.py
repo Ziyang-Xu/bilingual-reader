@@ -18,6 +18,7 @@ API (all JSON):
   GET    /api/diary[?from=..&to=..]          the reading diary, by day and book (diary.py) -> {today, days}
   GET    /api/finished -> {books}, PUT /api/finished {book, page, side, x, y}, DELETE /api/finished/<book>
                                              the books read to their end, and where the seal stands (finished.py)
+  GET    /api/places?book=<id>               the places the book speaks of, and in which sentences (places.py) -> {places}
   GET    /api/cards, POST /api/cards {w, lemma, zh, de, tr, book, page, sid}, PUT /api/cards/<id> {ok | note | zh}, DELETE /api/cards/<id>
   POST   /api/speak {text, lang, rate}       a sentence read aloud (speak.py) -> audio/mp4; 404 {error} when the Mac has no voice for it
                                              the words looked up, on cards (wordcards.py) -> {today, cards} | {card, new} | card
@@ -95,6 +96,7 @@ import cloud
 import confio
 import diary
 import finished
+import places
 import speak
 import wordcards
 from flights import Flights
@@ -884,6 +886,28 @@ def _compute_leaf_hashes(book_id, n, d):
         _LEAF_PAGES[book_id] = new_pages
         _LEAVES[book_id] = ((n, stamp, len(file_vers), dir_mt), out, now + 5.0)
     return out
+
+
+def _place_pages(book_id):
+    """For places.py: None if there is no such book, else (stamp of its page files, a reader of their paragraphs)."""
+    if not _books_snapshot()[1].get(book_id):
+        return None
+    files = []
+    try:
+        with os.scandir(os.path.join(DATA, book_id)) as entries:
+            for e in entries:
+                m = _PAGE_JSON_RE.match(e.name)
+                if m:
+                    st = e.stat()
+                    files.append((int(m.group(1)), e.path, st.st_mtime_ns, st.st_size))
+    except OSError:
+        pass
+    files.sort()
+    stamp = hashlib.sha1(repr([(p, mt, size) for p, _, mt, size in files]).encode()).hexdigest()
+    return stamp, lambda: ((p, read_json(path, {}).get("paras", [])) for p, path, _, _ in files)
+
+
+PLACES = places.Places(os.path.join(HERE, "places.tsv"), os.path.join(HERE, "cache", "places"), _place_pages)
 
 
 def leaf_hashes(book_id):
@@ -2047,6 +2071,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(_JSON_CACHE.get(TITLES, {}))
         if u.path == "/api/finished":
             return self.send_json({"books": FINISHED.all()})
+        if u.path == "/api/places":
+            found = PLACES.of(parse_qs(u.query).get("book", [""])[0])
+            return self.send_json(found) if found is not None else self.send_json({"error": "no such book"}, 404)
         if u.path == "/api/cards":
             return self.send_json({"today": diary.day_of(time.time()), "cards": CARDS.all()})
         if u.path == "/api/diary":

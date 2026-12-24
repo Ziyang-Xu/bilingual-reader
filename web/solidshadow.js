@@ -2,9 +2,8 @@
 // are thrown along the light onto the desk (the room's light, a direction; the lamp's, a point), the outline about them found here, and how
 // far a pixel is from that outline worked out there: soft past what throws it, darkest where the thing stands. In the thing's own mm.
 import * as THREE from './vendor/three.module.js';
-import { lampShare } from './pbr_mat.js?v=1798107616';
+import { lampShare } from './pbr_mat.js?v=1798115315';
 
-const N = 8;                                               // (sides an outline may have)
 // the outline about some points, counter-clockwise
 export function hull(pts) {
   const p = pts.map(([x, y]) => [x, y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -23,8 +22,8 @@ function fewer(h, n) {
   return h;
 }
 
-// solids: how many there are. -> { mesh, set([{ pts: [Vector3], faint: how much of the light it takes, glass (1: all) }], foot, room, lamp) }
-export function makeSolidShadow(kit, solids) {
+// solids: how many there are, N: the sides an outline may have (more for what is round and stands near its shadow). -> { mesh, set([{ pts: [Vector3], faint: how much of the light it takes, glass (1: all) }], foot, room, lamp) }
+export function makeSolidShadow(kit, solids, N = 8) {
   // (an outline: of each side the way out of it and how far out it lies)
   const outline = (n = N * solids) => ({ value: Array.from({ length: n }, () => new THREE.Vector3(0, 0, 1e6)) });
   const u = { byRoom: outline(), byLamp: outline(), foot: outline(N), high: { value: Array.from({ length: solids }, () => new THREE.Vector3()) }, ...kit.LU };
@@ -62,7 +61,7 @@ export function makeSolidShadow(kit, solids) {
   };
   function set(list, foot, room, lamp) {
     const all = [...foot];
-    fill(u.foot.value, 0, hull(foot));
+    if (foot.length) fill(u.foot.value, 0, hull(foot)); else for (const v of u.foot.value) v.set(0, 0, -1e6);   // (nothing standing on the desk)
     for (let s = 0; s < solids; s++) {
       const it = list[s];
       if (!it) { u.high.value[s].set(0, 0, 0); continue; }

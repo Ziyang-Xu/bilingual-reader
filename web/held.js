@@ -1,6 +1,6 @@
 // What is taken up in the study and looked at near (the diary, the box of cards): while it is open the pointer and the keys are its, and
 // nothing under it on the desk answers them. One at a time. Each has
-//   wanted() is it open; click(x, y); hover(x, y) -> { tip, over: does it answer a press }; wheel(e); key(e) -> was it its; close(then); load()
+//   wanted() is it open; click(x, y); down(e) -> is it held and drawn along, then drag(e), up(e); owns(element of the page) is it of it; hover(x, y) -> { tip, over: does it answer a press }; wheel(e); key(e) -> was it its; close(then); load()
 let current = null, host = null;
 export const hold = (it) => { if (current && current !== it) current.close(); current = it; };
 export const letGoOf = (it) => { if (current === it) current = null; };
@@ -14,14 +14,18 @@ export function listen(h) {
   const mine = () => (host.browsing() ? held() : null);
   const onDesk = (e) => e.target === host.el();
   const stop = (e) => { e.stopImmediatePropagation(); };
-  for (const type of ['pointerdown', 'pointerup', 'contextmenu', 'dblclick']) addEventListener(type, (e) => { if (mine() && onDesk(e)) { stop(e); if (type === 'contextmenu') e.preventDefault(); } }, true);
+  let drawn = null;                                        // (what is held under the finger)
+  addEventListener('pointerdown', (e) => { const d = mine(); if (!d || !onDesk(e)) return; stop(e); if (e.button === 0 && d.down?.(e)) { drawn = d; host.el().setPointerCapture?.(e.pointerId); } }, true);
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => { const d = drawn; drawn = null; if (d) { stop(e); d.up(e); } else if (mine() && onDesk(e)) stop(e); }, true);
+  for (const type of ['contextmenu', 'dblclick']) addEventListener(type, (e) => { if (mine() && onDesk(e)) { stop(e); if (type === 'contextmenu') e.preventDefault(); } }, true);
   addEventListener('click', (e) => {
     const d = mine();
     if (!d) return;
     if (onDesk(e)) { stop(e); d.click(e.clientX, e.clientY); }
-    else if (e.target.closest?.('button, a, select, input')) d.close();   // (to the cases, back to reading: put away, the click gone on)
+    else if (!d.owns?.(e.target) && e.target.closest?.('button, a, select, input')) d.close();   // (to the cases, back to reading: put away, the click gone on)
   }, true);
   addEventListener('pointermove', (e) => {
+    if (drawn) { stop(e); drawn.drag(e); return; }
     const d = mine();
     if (!d || !onDesk(e)) return;
     stop(e);

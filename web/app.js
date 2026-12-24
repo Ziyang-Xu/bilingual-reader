@@ -589,6 +589,8 @@ function onKey(e) {
   else if ((e.key === 'z' || e.key === 'Z') && (isBook() || isDeck())) toggleFill();
   else if (e.key === 'v' || e.key === 'V') window.Tissue?.toggle();
   else if (e.key === 'h' || e.key === 'H') window.Hourglass?.key();
+  else if (e.key === 'g' || e.key === 'G') window.BookAnim?.globe?.();   // (the globe, and where this page is on it: atlas.js)
+  else if (e.key === 'e' || e.key === 'E') window.Sealed?.key();   // (the wax seal of a book read to its end, seal.js)
   else if (e.key === 'l' || e.key === 'L') window.Phonograph?.key();
   else if (e.key === '?') { $('helpPop').hidden = !$('helpPop').hidden; showBar(); }
 }
@@ -624,7 +626,7 @@ function setupAutoHide() {
 async function openShelfView() {
   await window.BookAnimReady;
   if (FACE || window.BookAnim?.busy() || S.opening || S.turn.state !== 'idle') return;
-  closePops(); window.Cards?.away(); window.Postcard?.away();
+  closePops(); window.Cards?.away(); window.Postcard?.away(); window.Sealed?.settle();
   if (window.BookAnim?.shelfOpen()) return;
   await Zoom.reset(true);
   await shutDrawer();
@@ -1058,7 +1060,7 @@ async function turnTo(i) {
     $('page').value = S.ui;
     return;
   }
-  window.Postcard?.away();
+  window.Postcard?.away(); window.Sealed?.settle();
   // zoomed in (zoom.js): drawn back to the whole page, the leaf turned, and in again after, at the
   // head of the new page if turned on (a page laid out zoomed kept its picture at that size)
   const view = Zoom.view();
@@ -1167,7 +1169,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798107616';
+    el.src = 'pagecurl.js?v=1798115315';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);

@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ASSETS = os.path.join(ROOT, "web", "assets")
@@ -115,14 +116,15 @@ PBR_ASSETS = {
         },
         "Poly Haven: brown_leather (CC0)",
     ),
-    "brass": (
-        "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/metal_plate/",
+    # (old brass, stained and scratched: a pack, its pictures taken out of it)
+    "old_brass": (
+        "https://ambientcg.com/get?file=Metal007_1K-JPG.zip",
         {
-            "diff.jpg": "metal_plate_diff_1k.jpg",
-            "nor.jpg": "metal_plate_nor_gl_1k.jpg",
-            "rough.jpg": "metal_plate_rough_1k.jpg",
+            "diff.jpg": "Metal007_1K-JPG_Color.jpg",
+            "nor.jpg": "Metal007_1K-JPG_NormalGL.jpg",
+            "rough.jpg": "Metal007_1K-JPG_Roughness.jpg",
         },
-        "Poly Haven: metal_plate (CC0)",
+        "ambientCG: Metal007 (CC0)",
     ),
 }
 
@@ -156,6 +158,10 @@ def fetch(url, path, sha=None):
 def jpeg(path):
     with open(path, "rb") as f:
         return f.read(3) == b"\xff\xd8\xff"
+
+
+def jpeg_at(path):
+    return os.path.exists(path) and jpeg(path)
 
 
 def model():
@@ -254,16 +260,31 @@ def materials():
         sub = os.path.join(out, key)
         os.makedirs(sub, exist_ok=True)
         got = {}
+        if meta.get(key, {}).get("credit", credit) != credit:      # (another picture than the one here before)
+            for local_name in files:
+                if os.path.exists(os.path.join(sub, local_name)):
+                    os.remove(os.path.join(sub, local_name))
+        if ".zip" in base_url and not all(jpeg_at(os.path.join(sub, n)) for n in files):
+            pack = os.path.join(CACHE, key + ".zip")
+            try:
+                fetch(base_url, pack)
+                with zipfile.ZipFile(pack) as z:
+                    for local_name, name in files.items():
+                        with open(os.path.join(sub, local_name), "wb") as f:
+                            f.write(z.read(name))
+                os.remove(pack)
+            except (SystemExit, KeyError, zipfile.BadZipFile) as e:
+                say("no %s: %s" % (key, e))
         for local_name, remote_name in files.items():
             dst = os.path.join(sub, local_name)
-            if not os.path.exists(dst) or not jpeg(dst):
+            if not jpeg_at(dst) and ".zip" not in base_url:
                 try:
                     fetch(base_url + remote_name, dst)
                 except SystemExit:
                     if os.path.exists(dst):
                         os.remove(dst)
                     continue
-            if jpeg(dst):
+            if jpeg_at(dst):
                 got[local_name] = f"{key}/{local_name}"
         if got:
             meta[key] = {"files": got, "credit": credit}

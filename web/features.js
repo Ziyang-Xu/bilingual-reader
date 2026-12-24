@@ -884,6 +884,7 @@ function drawLibrary() {
         if (filt === 'active' && b.state !== 'current' && b.state !== 'partial' && b.state !== 'preparing') continue;
         if (filt === 'done' && b.state !== 'done' && b.state !== 'native') continue;
         if (filt === 'todo' && b.state !== 'queued' && b.state !== 'skipped') continue;
+        if (filt === 'read' && !window.Sealed?.has(b.id)) continue;
       }
       if (q) {
         const m0 = metaList[bi], c = catInfoOf[bi];
@@ -908,10 +909,11 @@ function drawLibrary() {
     }
     parts.push('</div></details>');
   }
-  if (d.elsewhere.length && filt !== 'todo') {
+  const gone = filt === 'read' ? d.elsewhere.filter((b) => window.Sealed?.has(b.id)) : d.elsewhere;
+  if (gone.length && filt !== 'todo') {
     parts.push('<h5>不在书库文件夹里的书（文件已移走或删除，译文仍可阅读）</h5>');
-    for (let i = 0; i < d.elsewhere.length; i++) {
-      const eb = { ...d.elsewhere[i], path: d.elsewhere[i].source || d.elsewhere[i].id, state: 'done', kind: '' };
+    for (let i = 0; i < gone.length; i++) {
+      const eb = { ...gone[i], path: gone[i].source || gone[i].id, state: 'done', kind: '' };
       const c = catOfPath(eb.path), bn = bookName(eb), zh = titleZh(bn, eb.path), file = eb.path.split('/').pop();
       const idx = renderedBooks.length;
       renderedBooks.push({ b: eb, c, bn, zh });
@@ -934,6 +936,8 @@ function libBookHtml(b, idx, cInfo, name, zh, file, here) {
   else if (b.state === 'skipped') st = LIB_ST_ICON.skipped;
   else if (b.state === 'native') st = `${LIB_ST_ICON.native}${b.total || ''}`;
   else if (b.state === 'preparing') st = `${LIB_ST_ICON.preparing}${b.total || ''}`;
+  const read = b.id && window.Sealed?.get(b.id);                 // (read to its end and sealed, seal.js)
+  if (read) st = `读完 · ${Sealed.dateLabel(read.at)}`;
   const done = b.translated?.done || 0, partial = b.translated && b.translated.done < (b.translated.total || b.translated.done);
   let chooseHtml = '';
   if (b.kind && b.state !== 'current' && b.state !== 'preparing') {

@@ -4,7 +4,7 @@
 // Małopolski (CC0, tools/study_assets/build_gramophone.py). It stands on a small cabinet (Poly Haven, CC0), its horn towards who sits at the desk.
 // The record on it is ours, and its label says which book it reads.
 import * as THREE from './vendor/three.module.js';
-import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1798107616';
+import { loadPbrTex, makePbrMat } from './pbr_mat.js?v=1798115315';
 
 const AT = (ROOM) => [890, ROOM.wall - 300, ROOM.floor], SMALL = .8, HIGH = 700 * SMALL, YAW = -.9;       // (the cabinet: where, how large, how high; which way the horn looks)
 const PLATE = [-.0005, .1745, .004], RECORD = .0875, LABEL = .034;                // (m, in the gramophone's own frame, Y up: the plate's middle, the record's and its label's radius: seven inches)

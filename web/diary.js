@@ -3,7 +3,7 @@
 // open book; clicked, it is taken up, laid before one over the book, unclasped and opened at this week: the week on the left page, the
 // month and three lines of summing up on the right. Its pages are turned (a leaf that bends), a day's book opens where it was left.
 // What it says comes from the server (diary.py, GET api/diary); window.__diaryTest stands in for it in tests.
-import { openBook, part } from './openbook.js?v=1798107616';
+import { openBook, part } from './openbook.js?v=1798115315';
 
 // ------------------------------------------------------------------ the pure part: dates, lines, lengths
 export const LEAST = 30;                     // seconds: less than this in a day was not reading
@@ -140,8 +140,11 @@ export function paintWeek(x, days, monday, now, sayer = say) {
       font(x, 3.9, HAND);
       if (l.more) { text(x, l.more, 7, by); return; }
       const rest = [l.range, l.time].filter(Boolean).join('  ');
-      text(x, rest, 86.5, by, 'right');
-      const room = (86.5 - 7 - 2.5) * PX - x.measureText(rest).width;
+      // (the day it was read to its end: a small paper seal at the line's end, seal.js)
+      const done = typeof window !== 'undefined' && window.Sealed?.get(l.id)?.at.slice(0, 10) === row.date && window.Sealed.image('mark'), end = done ? 81.6 : 86.5;
+      if (done) x.drawImage(done, 82.4 * PX, (by - 3.4) * PX, 4.3 * PX, 4.3 * PX);
+      text(x, rest, end, by, 'right');
+      const room = (end - 7 - 2.5) * PX - x.measureText(rest).width;
       let name = `《${l.name}》`;
       if (x.measureText(name).width > room) {
         let n = l.name;
@@ -189,7 +192,7 @@ export function paintMonth(x, days, monday, now) {
 // ------------------------------------------------------------------ the thing
 // kit: as openbook.js says
 export function makeDiary(kit) {
-  const { THREE, mat, T: tex, canvas, gold, grain, once, pbrCanvas, host } = kit;
+  const { THREE, mat, T: tex, canvas, gold, grain, once, pbrCanvas, oldBrass, host } = kit;
   const MORROCO = [27, 43, 34];
   // (morocco: the leather scan, dyed dark green; the scan's grain finer than a board's)
   const leatherSheet = () => once('diaryLeather', () => {
@@ -207,7 +210,7 @@ export function makeDiary(kit) {
     return mat(tex(c, { repeat: true }), { gloss: 1, rough: .34, metal: .55, k: .4, lo: .68, solid: true });
   });
   const brass = once('diaryBrass', () => {
-    let c = pbrCanvas('brass', { w: 128, h: 128, tint: [226, 184, 110], tintAlpha: .42, contrast: 1.04 });
+    let c = oldBrass(128);
     if (!c) { const [cc, x] = canvas(32, 32, 1); x.fillStyle = 'rgb(176,136,70)'; x.fillRect(0, 0, 32, 32); c = cc; }
     return mat(tex(c, { repeat: true }), { k: .5, lo: .4, gloss: 1, rough: .26, metal: 1, solid: true });
   });
@@ -254,7 +257,8 @@ export function makeDiary(kit) {
       try { const r = await fetch('api/diary?from=2000-01-01&to=2999-12-31', { cache: 'no-store' }); if (r.ok) d = await r.json(); } catch { /* the server away: what was had */ }
     }
     if (!d?.days) return null;
-    const next = { today: d.today || today(), days: d.days }, changed = JSON.stringify(next) !== JSON.stringify(data);
+    await window.Sealed?.picture?.('mark');
+    const next = { today: d.today || today(), days: d.days, seals: Object.entries(window.Sealed?.all?.() || {}).map(([id, s]) => `${id} ${s.at}`).join() }, changed = JSON.stringify(next) !== JSON.stringify(data);
     data = next;
     return { changed };
   }

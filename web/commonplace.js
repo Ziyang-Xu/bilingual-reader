@@ -3,8 +3,8 @@
 // the reader's notes and the sentences marked, in the order they were made, each under its subjects written in the margin; at its head
 // an index of the subjects after Locke (1706) and one of the books. It only reads: a note is changed or struck out where it was made.
 // It is taken up and leafed as the diary is (openbook.js). window.__notesTest stands in for the server's notes in tests.
-import { openBook } from './openbook.js?v=1798107616';
-import { nameOf } from './diary.js?v=1798107616';
+import { openBook } from './openbook.js?v=1798115315';
+import { nameOf } from './diary.js?v=1798115315';
 
 // ------------------------------------------------------------------ the pure part: subjects, lines, pages
 export const LINES = 24;                                     // (ruled lines a page takes writing on)

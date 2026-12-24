@@ -16,21 +16,21 @@
 // Made in mm: X across (0 the middle of the book as one reads), Y away from the reader toward the
 // window, Z up off the desk; set in the scene's world S px to a mm.
 import * as THREE from './vendor/three.module.js';
-import { ROOM_GLSL } from './room.js?v=1798107616';
-import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798107616';
-import { forever } from './letgo.js?v=1798107616';
-import { roseFace, coveRelief } from './mounts.js?v=1798107616';
-import { furnish } from './furnish.js?v=1798107616';
-import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798107616';
-import { makeOutdoor, crown } from './outdoor.js?v=1798107616';
-import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798107616';
-import { along, windowLight } from './daytime.js?v=1798107616';
-import { loadGLB } from './glb.js?v=1798107616';
-import { makeCrest } from './crest.js?v=1798107616';
-import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798107616';
-import { makeFlame, flicker } from './flame.js?v=1798107616';
+import { ROOM_GLSL } from './room.js?v=1798115315';
+import { pbrCanvas, pbrHas, pbrTextures } from './pbr.js?v=1798115315';
+import { forever } from './letgo.js?v=1798115315';
+import { roseFace, coveRelief } from './mounts.js?v=1798115315';
+import { furnish } from './furnish.js?v=1798115315';
+import { GRILLE, grilleImage, grilleMaterial, grilleDepth, grilleTexture } from './ironwork.js?v=1798115315';
+import { makeOutdoor, crown } from './outdoor.js?v=1798115315';
+import { Quads, moulding, profile, round, ogee, hump, bead, hollowed, plankOf, clamp, plainer, normalsOf } from './geom.js?v=1798115315';
+import { along, windowLight } from './daytime.js?v=1798115315';
+import { loadGLB } from './glb.js?v=1798115315';
+import { makeCrest } from './crest.js?v=1798115315';
+import { hasBinding, band as bindBand, rosette, bindingFrame } from './binding.js?v=1798115315';
+import { makeFlame, flicker } from './flame.js?v=1798115315';
 import { hasFrame, frameReady, frameGeo, railMm, FRAME_TEX, FRAME_NOR } from './frame.js';
-import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798107616';
+import { makePbrMat, loadPbrTex } from './pbr_mat.js?v=1798115315';
 
 // the paintings on its walls (web/assets/paintings, tools/study_assets); without them, its own
 let gallery = null;
@@ -1023,9 +1023,8 @@ export function makeChamber(kit) {
         gl_FragColor = vec4(mix(dark, lit, clamp(k * 1.25, 0.0, 1.0)), 1.0); }`,
     }));
     const brassMap = once('sconceBrassTex', () => {
-      // (the scan's own mean is a dull brown, 61 50 28: under a candle the whole sconce, the drip pan
-      // most, came out as a black patch. Its grain kept, its colour that of polished brass)
-      const scanned = pbrCanvas('brass', { w: 256, h: 256, tone: [184, 132, 70], contrast: .55 });
+      // (brighter than on the desk: under a candle a darker sconce, its drip pan most, is a black patch)
+      const scanned = pbrCanvas('old_brass', { w: 256, h: 256, tone: [184, 132, 70], contrast: 1.5 });
       return T(scanned || keep('sconceBrassFallback', () => { const [c, x] = canvas(64, 64, 1); x.fillStyle = '#c09852'; x.fillRect(0, 0, 64, 64); grain(x, 64, 64, 12); return c; }), { repeat: true });
     });
     const sconceBrass = mat(brassMap, { solid: true, k: .52, lo: .38, gloss: .88, rough: .30, metal: .92, lift: .08, opaque: true });
@@ -1300,7 +1299,7 @@ export function makeChamber(kit) {
   const _ray = new THREE.Ray(), _hit = new THREE.Vector3();
   return {
     grp,
-    furnish: things.load, hang: things.hang, aside: things.aside, clockAt: things.clockAt, back: Yb, behind, doors: out.doors, fieldGlass: things.fieldGlass, gramophone: things.gramophone,
+    furnish: things.load, hang: things.hang, aside: things.aside, clockAt: things.clockAt, back: Yb, behind, doors: out.doors, fieldGlass: things.fieldGlass, gramophone: things.gramophone, globe: things.globe,
     // (the field glass on the balcony: near, one is out there with it; g: 0 on its table .. .5 at the eyes .. 1 looked through)
     lens(near, g) { out.lens(near, g >= .5); things.fieldGlass.raise(1 - Math.pow(1 - clamp(g * 2, 0, 1), 2.4)); },
     // swap the left-wall world map texture whenever historical year / annotations update (§7.3)

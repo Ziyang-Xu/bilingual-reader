@@ -9,7 +9,7 @@
 // been shut and opened again. The frame is the same upside down as upright (the half turn that sets it on its other foot carries it onto itself),
 // so that once set down it is put back as it was, the sand changed over, and nothing is seen of it.
 // In its own mm: x along it, y away from the reader, z up from the desk.
-import { makeSolidShadow } from './solidshadow.js?v=1798107616';
+import { makeSolidShadow } from './solidshadow.js?v=1798115315';
 
 const KEY = 'studyGlass';
 export const RUNS = [900, 1800, 2700, 3600];              // (s that each runs)
@@ -149,7 +149,7 @@ const standing = (dir, lean) => { const k = `${dir}|${lean.toFixed(3)}`; if (!st
 const PITCH = 46, HZ = 76, LX = 104, LY = 27, PLATE = 11, FOOT = 2.4;   // (from glass to glass; half its height; half a board's length and depth; its thickness; the buttons it stands on)
 
 export function makeHourglass(kit) {
-  const { THREE, mat, T: tex, canvas, once, pbrCanvas, host } = kit;
+  const { THREE, mat, T: tex, canvas, once, pbrCanvas, oldBrass, host } = kit;
   const g = new THREE.Group(), body = new THREE.Group();
   g.userData.ownShadow = true;
   g.add(body);
@@ -163,9 +163,9 @@ export function makeHourglass(kit) {
     return mat(tex(c, { repeat: true }), { k: .45, lo: .4, gloss: .5, rough: .3, f0: .04, solid: true });
   });
   const brass = () => once('hourglassBrass', () => {
-    let c = pbrCanvas('brass', { w: 128, h: 128, tint: [226, 184, 110], tintAlpha: .42, contrast: 1.04 });
+    let c = oldBrass(128);
     if (!c) { const [cc, x] = canvas(32, 32, 1); x.fillStyle = 'rgb(176,136,70)'; x.fillRect(0, 0, 32, 32); c = cc; }
-    const m = mat(tex(c, { repeat: true }), { k: .4, lo: .5, gloss: 1, rough: .24, metal: .75, lift: .06, solid: true }); m.uniforms.tint.value.setScalar(1.2); return m;
+    const m = mat(tex(c, { repeat: true }), { k: .4, lo: .5, gloss: 1, rough: .24, metal: .75, lift: .06, solid: true }); m.uniforms.tint.value.setScalar(1.08); return m;
   });
   const glass = () => once('hourglassGlass', () => {
     const [c, x] = canvas(4, 4, 1); x.fillStyle = 'rgba(168,188,176,.05)'; x.fillRect(0, 0, 4, 4);

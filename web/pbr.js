@@ -2,11 +2,11 @@
 // Loads real photographic diffuse, normal and roughness maps for walnut, leather and brass,
 // with graceful fallback to procedural materials whenever local assets are absent.
 import * as THREE from './vendor/three.module.js';
-import { letGo } from './letgo.js?v=1798107616';
+import { letGo } from './letgo.js?v=1798115315';
 
 let loaded = null;
 // (the maps of these are used, as textures: of the others only the colours, painted on a canvas of their own)
-const MAPS = new Set(['walnut', 'brass']);
+const MAPS = new Set(['walnut', 'old_brass']);
 
 async function loadImage(url) {
   try {
@@ -134,3 +134,6 @@ export function pbrCanvas(name, { w = 512, h = 512, tint = null, tintAlpha = 0.3
   }
   return c;
 }
+
+// Old brass for the small fittings: a photograph of it, its stains and scratches a little stronger, for at their size it would be one flat colour
+export const oldBrass = (w = 128, h = w) => pbrCanvas('old_brass', { w, h, tone: [134, 93, 40], contrast: 2.6 });

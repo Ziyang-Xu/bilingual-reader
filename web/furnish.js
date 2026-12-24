@@ -4,9 +4,10 @@
 // build_furniture.py; kept out of git): without them the room is only emptier. None of it is in sight
 // from the desk, so it is got when the room is at rest, or when one first steps back.
 import * as THREE from './vendor/three.module.js';
-import { loadGLB } from './glb.js?v=1798107616';
-import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798107616';
-import { makeGramophone } from './gramophone.js?v=1798107616';
+import { loadGLB } from './glb.js?v=1798115315';
+import { loadPbrTex, makePbrMat, cutGlass } from './pbr_mat.js?v=1798115315';
+import { makeGlobe } from './globe.js?v=1798115315';
+import { makeGramophone } from './gramophone.js?v=1798115315';
 
 // the chandelier: how it hangs, and its eighteen bulbs, as they stand in the model (m, its Y up); each gives
 // BULB of a wall candle's light (tools/bake lights the room by them)
@@ -25,8 +26,8 @@ const GLOW_FS = 'uniform float k; varying vec3 vN, vE; void main() { float f = a
 const HALO_VS = 'attribute vec2 off; varying vec2 vO; void main() { vO = off; vec4 e = modelViewMatrix * vec4(position, 1.0); e.xy += off * SIZE * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * e; }'.replace('SIZE', '95.0');
 const HALO_FS = 'uniform float k; varying vec2 vO; void main() { float r = length(vO); float a = 0.34 * exp(-r * r * 26.0) + 0.10 * exp(-r * r * 7.0); gl_FragColor = vec4(vec3(1.0, 0.70, 0.36) * a * k * (1.0 - smoothstep(0.7, 1.0, r)), 0.0); }';
 
-// (a slender stand by the window, left of it, for the horse that stood on the sill before the window went down to the floor)
-const STAND = { at: (ROOM) => [-1180, ROOM.wall - 330, ROOM.floor], k: 1.02 };
+// (a slender table by the window, left of it, and the globe on it: 761 mm high at size 1)
+const STAND = { at: (ROOM) => [-1180, ROOM.wall - 330, ROOM.floor], k: 1.02, yaw: .56 };
 const UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);       // (glTF's Y up -> the room's Z up)
 
 // kit: { LU, own, W: toW (mm -> world), ROOM, ROSE, shade(x0, y0, x1, y1): a soft shadow laid on the floor }
@@ -132,7 +133,9 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
       (async () => { await piece('ArmChair_01', [-480, -1340, F + 6], EAST - .3, [pbr('ArmChair_01', { sheen: .25 })], 1); shade(-980, -1840, 20, -840); })(),
       (async () => {
         await piece('ClassicConsole_01', [L + 252, -1920, F], EAST, [pbr('ClassicConsole_01')], .7);
-        await piece('marble_bust_01', [L + 232, -1920, F + 690], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
+        await piece('marble_bust_01', [L + 232, -2040, F + 690], EAST + .25, [pbr('marble_bust_01', { roughMap: true, metal: 0, tint: [.86, .82, .74] })], .92);
+        // (beside it a white porcelain horse in the levade: the Augarten manufactory's subject, from Vienna's riding school)
+        await piece('horse_statue_01', [L + 250, -1716, F + 690], EAST - .5, [pbr('horse_statue_01', { tint: [.95, .93, .89] })], .95);
         shade(L + 6, -2500, L + 520, -1340);
       })(),
       (async () => { const b = pbr('Chandelier_03', { tint: [1.35, 1.08, .66], metal: 1.3 }); light = await piece('Chandelier_03', [ROSE[0], ROSE[1], ROOM.ceil - HANG.drop], HANG.yaw, [b, own(cutGlass(LU))], HANG.k); dishes(light[1]); bulbs(); light.push(depthOf(light[1], 8)); })(),
@@ -141,11 +144,10 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     for (const r of all) if (r.status === 'rejected') console.warn('furnish', r.reason);
     grp.updateMatrixWorld(true); redraw();
   })());
-  // (by the window, on its stand: a white porcelain horse in the levade, the Augarten manufactory's subject from
-  // Vienna's riding school. In sight from the desk, so not with the rest)
-  const sill = () => { const [x, y, z] = STAND.at(ROOM); shade(x - 240, y - 240, x + 240, y + 240);
-    return Promise.all([piece('side_table_tall_01', [x, y, z], .3, [pbr('side_table_tall_01', { tint: [.95, .85, .78] })], STAND.k),
-      piece('horse_statue_01', [x, y, z + 761 * STAND.k], .25, [pbr('horse_statue_01', { tint: [.95, .93, .89] })], .95)])
+  // (by the window, on its table: the globe, turned to who sits at the desk. In sight from there, so not with the rest)
+  const [gx, gy, gz] = STAND.at(ROOM), globe = makeGlobe({ LU, own, toW, piece, contact, redraw, grp }, [gx, gy, gz + 761 * STAND.k], STAND.yaw);
+  const sill = () => { shade(gx - 240, gy - 240, gx + 240, gy + 240);
+    return Promise.all([piece('side_table_tall_01', [gx, gy, gz], .3, [pbr('side_table_tall_01', { tint: [.95, .85, .78] })], STAND.k), globe.stand()])
     .then(() => { grp.updateMatrixWorld(true); redraw(); }).catch((e) => console.warn('furnish', e)); };
   // (the small round table on the balcony; out: the material of what stands out of doors, chamber.js)
   const terrace = (to, out) => loadGLB('assets/models/round_wooden_table_01.glb').then(({ parts }) => {
@@ -196,5 +198,5 @@ export function furnish({ LU, own, toW, ROOM, ROSE, shade }) {
     redraw();
   }).catch((e) => console.warn('furnish', e));
   const gramophone = makeGramophone({ LU, own, toW, ROOM, piece, pbr, contact, shade, redraw, grp });
-  return { grp, load, sill, gramophone, tick, hang, aside, clockAt: [[ROOM.left + 20, -1384, ROOM.floor], [ROOM.left + 440, -776, 1360]], burn, terrace, lens, fieldGlass };
+  return { grp, load, sill, gramophone, globe, tick, hang, aside, clockAt: [[ROOM.left + 20, -1384, ROOM.floor], [ROOM.left + 440, -776, 1360]], burn, terrace, lens, fieldGlass };
 }

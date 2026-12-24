@@ -13,8 +13,8 @@
 // light the room lays on the window. Held a little above the page, the glass casts the shadow of its
 // rim and handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { irrUniforms } from './irradiance.js?v=1798107616';
-import { ROOM_GLSL } from './room.js?v=1798107616';
+import { irrUniforms } from './irradiance.js?v=1798115315';
+import { ROOM_GLSL } from './room.js?v=1798115315';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
 const FOCAL_MM = 110;                                 // physical brass reading-glass focal length (mm)
@@ -530,7 +530,7 @@ function marks() {
   for (const { s, sheet, r, z } of parts) {
     g.setTransform(sc * z, 0, 0, sc * z, (r.left - x0) * sc, (r.top - y0) * sc);
     g.filter = invert ? getComputedStyle(sheet).filter : 'none';
-    for (const el of s.querySelectorAll('path, text')) {
+    for (const el of s.querySelectorAll('path, text, image')) {
       g.save();
       let alpha = 1;
       for (let e = el; e !== s; e = e.parentElement) alpha *= +(e.getAttribute('opacity') ?? 1);
@@ -538,7 +538,11 @@ function marks() {
       if (turn) { g.translate(+turn[2], +turn[3]); g.rotate(turn[1] * Math.PI / 180); g.translate(-turn[2], -turn[3]); }
       g.globalAlpha = alpha;
       const look = getComputedStyle(el);
-      if (el.tagName === 'path') {
+      if (el.tagName === 'image') {                       // (the wax seal: its own colours, on inverted pages too)
+        const im = window.Sealed?.image();
+        g.filter = 'none';
+        if (im) g.drawImage(im, +el.getAttribute('x'), +el.getAttribute('y'), +el.getAttribute('width'), +el.getAttribute('height'));
+      } else if (el.tagName === 'path') {
         g.strokeStyle = look.stroke; g.lineWidth = +el.getAttribute('stroke-width'); g.lineCap = 'round';
         g.stroke(new Path2D(el.getAttribute('d')));
       } else {

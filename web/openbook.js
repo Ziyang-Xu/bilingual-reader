@@ -2,8 +2,8 @@
 // (commonplace.js). Its two halves and their leaves, the way up to before one and back, the two curved pages, the leaf that bends as it
 // is turned and the corner that lifts where there is nothing more, its shadow, the pointer and the keys, what is made ready between
 // frames, and staying open while the study is made again. What it looks like and what stands in it is the book's own (its spec).
-import { lampShare } from './pbr_mat.js?v=1798107616';
-import { hold, letGoOf } from './held.js?v=1798107616';
+import { lampShare } from './pbr_mat.js?v=1798115315';
+import { hold, letGoOf } from './held.js?v=1798115315';
 
 export const clamp01 = (t) => Math.max(0, Math.min(1, t));
 export const smooth = (t) => t * t * t * (10 + t * (6 * t - 15));    // (of minimum jerk: under way and to rest evenly)

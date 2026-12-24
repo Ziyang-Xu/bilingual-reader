@@ -14,28 +14,30 @@
 // thickness, the back board at 0), y into it from its front, z up from the desk's level. The room is
 // in mm too (chamber.js): X across (0 the window's middle), Y toward the window, Z up off the desk;
 // S world px a mm, the desk's top at tableZ.
-import { lockPlate, lockPlateGeo } from './mounts.js?v=1798107616';
-import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798107616';
-import { settle } from './shelfstand.js?v=1798107616';
+import { lockPlate, lockPlateGeo } from './mounts.js?v=1798115315';
+import { folderTitle, folderWord, letters } from './shelfnames.js?v=1798115315';
+import { settle } from './shelfstand.js?v=1798115315';
 import * as THREE from './vendor/three.module.js';
-import { LEATHER } from './room.js?v=1798107616';
-import { deskProps } from './props.js?v=1798107616';
-import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798107616';
-import { makeChamber, ROOM } from './chamber.js?v=1798107616';
-import { flicker } from './flame.js?v=1798107616';
-import { makeCrystals } from './crystal.js?v=1798107616';
-import { pbrCanvas } from './pbr.js?v=1798107616';
-import { letGo, forever } from './letgo.js?v=1798107616';
-import { make3DNoteStack } from './notepaper.js?v=1798107616';
-import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798107616';
-import { noteCovers } from './binding.js?v=1798107616';
-import { makeParrot } from './parrot.js?v=1798107616';
-import { makeCardBox } from './cardbox.js?v=1798107616';
-import { makeHourglass } from './hourglass.js?v=1798107616';
-import { makeDiary } from './diary.js?v=1798107616';
-import { makeCommonplace } from './commonplace.js?v=1798107616';
-import { listen as holdListen } from './held.js?v=1798107616';
-import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798107616';
+import { LEATHER } from './room.js?v=1798115315';
+import { deskProps } from './props.js?v=1798115315';
+import { thin, Quads, plankOf, profile, round, hollow, ogee, bead, moulding, planAt, hollowed } from './geom.js?v=1798115315';
+import { makeChamber, ROOM } from './chamber.js?v=1798115315';
+import { flicker } from './flame.js?v=1798115315';
+import { makeCrystals } from './crystal.js?v=1798115315';
+import { pbrCanvas, oldBrass } from './pbr.js?v=1798115315';
+import { letGo, forever } from './letgo.js?v=1798115315';
+import { make3DNoteStack } from './notepaper.js?v=1798115315';
+import { makeBookSlide, SLIDE, restLayout, leanOf } from './bookslide.js?v=1798115315';
+import { noteCovers } from './binding.js?v=1798115315';
+import { makeParrot } from './parrot.js?v=1798115315';
+import { makeCardBox } from './cardbox.js?v=1798115315';
+import { makeHourglass } from './hourglass.js?v=1798115315';
+import { makeDiary } from './diary.js?v=1798115315';
+import { makeSealSet } from './seal3d.js?v=1798115315';
+import { makeCommonplace } from './commonplace.js?v=1798115315';
+import { makeAtlas } from './atlas.js?v=1798115315';
+import { listen as holdListen } from './held.js?v=1798115315';
+import { applySavedDeskLayout, resolveDeskPos, persistDeskLayout, resetDeskLayout, clearOf } from './deskarrange.js?v=1798115315';
 
 const SIDE = 36, BOARD = 20, PLINTH = 48, CROWN = 66;           // the case's wood, mm (full-wall Austrian bookcase)
 const WALL_HT = 1620;                                           // floor-to-ceiling upper cornice height over desk (meets room frieze)
@@ -920,6 +922,26 @@ export function makeShelf(kit, es, win) {
     for (const [u, v, dx, dy] of [[0, 0, -PAD, -PAD], [sw - 1, 0, w, -PAD], [0, sh - 1, -PAD, h], [sw - 1, sh - 1, w, h]]) x.drawImage(src, u, v, 1, 1, X + dx, Y + dy, PAD, PAD);
     page.tex.needsUpdate = true;
   }
+  // one spine pictured anew where it lies on a page (its book sealed, or unsealed): the page's canvas let go of, only that piece laid on the card
+  function repaintCell(c, src) {
+    if (c.page.c.width) { paint(c, src); return; }
+    const piece = document.createElement('canvas'); piece.width = c.w + 2 * PAD; piece.height = c.h + 2 * PAD;
+    paint({ page: { x: piece.getContext('2d'), tex: {} }, x: PAD, y: PAD, w: c.w, h: c.h }, src);
+    const t = texOf(piece, { mip: false });
+    kit.copy(t, c.page.tex, new THREE.Vector2(c.x - PAD, c.y - PAD));
+    t.dispose();
+  }
+  // a book's spine as it is now, wherever it is drawn
+  function reseal(id) {
+    const it = byId.get(id);
+    if (!it || it.type !== 'book') return false;
+    const own = !!it.parts;
+    if (own) drop(it);
+    if (jobs[it.bay]) build(it.bay);
+    for (const cells of [merged[it.bay]?.cells, close?.cells]) { const c = cells?.get(it); if (c) repaintCell(c, spineCanvas(it.e, it.m, c.w / Math.max(8, it.m.T * readerPx(it.m) * 1.09) * readerPx(it.m))); }
+    if (own) { make(it); place(it); }
+    return true;
+  }
   // a geometry's 0..1 pictured into its cell
   function inCell(geo, c) {
     const uv = geo.attributes.uv;
@@ -1108,7 +1130,7 @@ export function makeShelf(kit, es, win) {
   // (res: its px to a mm; as the whole case is seen, or finer, closer)
   function spineCanvas(e, m, res = S) {
     const k = readerPx(m), arc = Math.max(8, m.T * k * 1.09);      // (the leather round its rounded back)
-    return spineArt(arc, m.H * k, e.title, { s: res / k, code: e.code, catColor: e.catColor, progress: e.total && e.done < e.total ? e.done / e.total : null });
+    return spineArt(arc, m.H * k, e.title, { s: res / k, code: e.code, catColor: e.catColor, progress: e.total && e.done < e.total ? e.done / e.total : null, sealed: window.Sealed?.has(e.id) ? k : 0 });
   }
   // across a book, where its bookmark lies: between the leaves read and those still to read
   const cardX = (e, m, pos) => m.B + m.paper * (1 - clamp((pos - 1) / Math.max(2, e.pages), 0, 1));
@@ -1591,10 +1613,10 @@ export function makeShelf(kit, es, win) {
   // (a box in the picture as one looks from p: not wholly to one side of it, nor behind)
   const _v = new THREE.Vector3();
   function inSight(p, b, more = 0) {
-    const s = Math.sin(p.h), c = Math.cos(p.h), out_ = [1, 1, 1, 1, 1];
+    const s = Math.sin(p.h), c = Math.cos(p.h), sp = Math.sin(p.p || 0), cp = Math.cos(p.p || 0), out_ = [1, 1, 1, 1, 1];
     for (let i = 0; i < 8; i++) {
       _v.set(i & 1 ? b.max.x + more : b.min.x - more, i & 2 ? b.max.y + more : b.min.y - more, i & 4 ? b.max.z + more : b.min.z - more).sub(p.eye);
-      const x = (_v.x * c - _v.y * s) * p.f, y = -_v.z * p.f, d = _v.x * s + _v.y * c;
+      const on = _v.x * s + _v.y * c, x = (_v.x * c - _v.y * s) * p.f, y = -(on * sp + _v.z * cp) * p.f, d = on * cp - _v.z * sp;
       if (d > 0) out_[0] = 0;
       if (x > -p.c[0] * d) out_[1] = 0;
       if (x < (Wv - p.c[0]) * d) out_[2] = 0;
@@ -2043,6 +2065,11 @@ export function makeShelf(kit, es, win) {
       return { eye: mm(0, NOTES_Y - back, back), h: 0, c: [Wv / 2, Hv * .56 - f], f };
     }
     if (v === 'held') return heldPose();
+    // (gone up to the globe: looked down on, so that Europe lies before one. p: how far below level the look goes)
+    if (v === 'globe') {
+      const g = chamber.globe, f = F * 1.6, wide = Wv > 900, r = Math.min(Hv * .4, Wv * (wide ? .27 : .42)), down = 38 * Math.PI / 180;
+      return { eye: g.eye(g.round * f / r, 38), h: -g.yaw, p: down, c: [Wv * (wide ? .38 : .5), Hv * (wide ? .47 : .38)], f };
+    }
     if (v === 'case') {
       const [x, z, sc] = alongRun(clamp(k, 0, cases.length - 1));
       return { eye: mm(CASE_X - F / sc, yLeft - x, z), h: Math.PI / 2, c: [Wv / 2, caseCy], f: F };
@@ -2117,17 +2144,19 @@ export function makeShelf(kit, es, win) {
     const e = easeIO(vt), mix = (a, b) => a + (b - a) * e;
     const eye = vfrom.eye.clone().lerp(to.eye, e), h = mix(vfrom.h, to.h), f = Math.exp(mix(Math.log(vfrom.f), Math.log(to.f)));
     let c = [mix(vfrom.c[0], to.c[0]), mix(vfrom.c[1], to.c[1])];
+    const p = mix(vfrom.p || 0, to.p || 0);
     // (to a thing taken up and back, through a lens three times as long: the lens's middle and its length each mixed for itself, the look swept
     // down over the bare desk and lost what it went to; its place is taken from where it was on the window to where it will be)
-    if (view === 'held' || left === 'held') {
-      const P = mm(heldAt.X, heldAt.Y, heldAt.Z), at = (q) => {
+    if (view === 'held' || left === 'held' || view === 'globe' || left === 'globe') {
+      const P = view === 'globe' || left === 'globe' ? mm(...chamber.globe.middle) : mm(heldAt.X, heldAt.Y, heldAt.Z), at = (q) => {
         const dx = P.x - q.eye.x, dy = P.y - q.eye.y, ahead = dx * Math.sin(q.h) + dy * Math.cos(q.h);
-        return [(dx * Math.cos(q.h) - dy * Math.sin(q.h)) / ahead, -(P.z - q.eye.z) / ahead];
+        const up = P.z - q.eye.z, sp = Math.sin(q.p || 0), cp = Math.cos(q.p || 0), deep = ahead * cp - up * sp;
+        return [(dx * Math.cos(q.h) - dy * Math.sin(q.h)) / deep, -(ahead * sp + up * cp) / deep];
       };
-      const a = at(vfrom), b = at(to), n = at({ eye, h });
+      const a = at(vfrom), b = at(to), n = at({ eye, h, p });
       c = [0, 1].map((i) => mix(vfrom.c[i] + vfrom.f * a[i], to.c[i] + to.f * b[i]) - f * n[i]);
     }
-    return { eye, h, c, f };
+    return { eye, h, p, c, f };
   }
   // the crystals: on the desk beyond the lamp, and on the sill (crystal.js)
   const crystals = makeCrystals({ mat: dmat, T, canvas, grain, gold, once, own: (m) => { materials.add(m); return m; }, LU, S, tableZ, Wv, Hv });
@@ -2181,10 +2210,16 @@ export function makeShelf(kit, es, win) {
     }, -110, 345, 0, 150, '书立：近来读过的书（按住拖动可挪动）'); }
     lay('parrot', () => makeParrot({ mat: dmat, T, canvas, grain, gold, rng, once, LU }), -685, 295, -0.58, 62, '绿颊锥尾鹦鹉标本（小太阳 · 肉桂色型）Pyrrhura molinae · 按住拖动');
     // what is taken up and looked at near
-    { const kitOf = (id) => ({ THREE, mat: dmat, T, canvas, gold, grain, once, own: (m) => { materials.add(m); return m; }, LU, pbrCanvas, S, tableZ, mm,
+    { const kitOf = (id) => ({ THREE, mat: dmat, T, canvas, gold, grain, once, own: (m) => { materials.add(m); return m; }, LU, pbrCanvas, oldBrass, S, tableZ, mm,
       host: kit.host, rec: () => deskThings.get(id), view: () => view, go: (v) => go(v), look: (q, instant) => lookAtHeld(deskThings.get(id), q, instant) });
       const box = makeCardBox(kitOf('cards')), diary = makeDiary(kitOf('diary')); box.id = 'cards'; diary.id = 'diary'; const glasses = makeHourglass(kitOf('glasses')); glasses.id = 'glasses'; holds.push(box, diary, glasses);
       const excerpts = makeCommonplace(kitOf('commonplace')); excerpts.id = 'commonplace'; holds.push(excerpts);
+      holds.push(makeAtlas(kitOf('globe'), chamber.globe));
+      // (the brass seal stood on its face, the stick of wax by it, seal3d.js: pressed, one goes back to the page and seals it)
+      const wax = makeSealSet({ ...kitOf('seal'), redraw: () => { kit.host.wake(); kit.wake?.(); } });
+      holds.push({ id: 'seal', g: wax.g, need: wax.need, wanted: () => false, step: () => false, close() {}, dispose() {}, state: () => null, restore() {},
+        tip: () => '火漆印（读完一本书，按 E 盖在翻开的这一页）', open: () => window.Sealed?.fromDesk(kit.host.leave) });
+      lay('seal', () => wax.g, 445, 215, 0, 46, '火漆印（读完一本书，按 E 盖在翻开的这一页）'); { const r = deskThings.get('seal'); r.foot = 40; r.stands = wax.stands(); }       // (the brass stands tall: pressed where it is seen)
       lay('diary', () => diary.g, -445, -40, .21, 86, '阅读日记（点一下翻开 · 按住拖动可挪动）'); deskThings.get('diary').foot = 80;
       lay('cards', () => box.g, -640, -25, .16, 108, '生词卡片匣（点一下打开 · 按住拖动可挪动）'); deskThings.get('cards').foot = 96;
       { const r = lay('glasses', () => glasses.g, 258, 345, -.14, 100, '沙漏（点一下翻过来 · 按住拖动可挪动）'); r.foot = 62; r.stands = glasses.stands(); }
@@ -2352,7 +2387,7 @@ export function makeShelf(kit, es, win) {
     let busy = false, deskMoved = false;
     if (vt < 1) {                                         // (turning to look elsewhere)
       vt = Math.min(1, vt + dt / (lifting() ? 1.55 : 1.18));
-      if (vt >= 1) { vfrom = left = null; attend(); neighboursSoon(); } else busy = true;
+      if (vt >= 1) { vfrom = left = null; attend(); neighboursSoon(); if (view === 'globe') holds.find((it) => it.id === 'globe')?.settled(); } else busy = true;
       placeBays();
     }
     // (what else furnishes the room: from the desk none of it is seen, so there once the desk is reached, or on the way to anywhere else)
@@ -2455,6 +2490,7 @@ export function makeShelf(kit, es, win) {
     }
     // (the gramophone in the corner, where neither the desk nor Otto's picture on it is before it)
     const gram = view === 'desk' ? chamber.gramophone.hit(_ray) : Infinity;
+    if (view === 'desk' && chamber.globe.hit(_ray) < desk_) return { at: 'globe' };
     let best = null, bd = Math.min(desk_, gram);
     cases.forEach((c, k) => { if (inView(k) && _ray.intersectBox(bayBox(k), _hit)) { const d = _hit.distanceTo(origin); if (d < bd) { bd = d; best = k; } } });
     if (best !== null) return { at: 'case', bay: best };
@@ -2558,7 +2594,7 @@ export function makeShelf(kit, es, win) {
   fillSoon();
   placeBays();
   const api = {
-    holds, nearly, grp, items, byId, byKey, uniforms, scale, pick, pickBay, pickPlaque, whereAt, hover, step, neighbour, topOf, anchor, dispose, boxAt,
+    reseal, holds, nearly, grp, items, byId, byKey, uniforms, scale, pick, pickBay, pickPlaque, whereAt, hover, step, neighbour, topOf, anchor, dispose, boxAt,
     focusZones, focusOn, focused: () => focus,
     get hovered() { return hovered; },
     // where one looks, and looking elsewhere ('desk', 'case', 'hearth'); the head gone after the

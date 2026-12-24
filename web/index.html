@@ -8,7 +8,7 @@
 <style>#door { position: fixed; inset: 0; z-index: 99999; background: #1d140c; }
 #door::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .22s ease-out; }
 #door.lit::before { opacity: 1; background: url(assets/door/door.webp) center / auto 100% no-repeat; }</style>
-<link rel="stylesheet" href="style.css?v=1798107616">
+<link rel="stylesheet" href="style.css?v=1798115315">
 </head>
 <body class="theme-light unlaid">
 <div id="door"></div>
@@ -51,6 +51,8 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.500 5h3v14h-3zM13.500 5h3v14h-3z" fill="currentColor"/></symbol>
   <symbol id="i-hour" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M8 3c0 5 3.200 6.500 3.200 9S8 16 8 21M16 3c0 5-3.200 6.500-3.200 9s3.200 4 3.200 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.200 6.800h5.600L12 10.500zM9 20.200l3-3.400 3 3.400z" fill="currentColor"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12.4" cy="9.8" r="5.6"/><path d="M7 3.2a8.4 8.4 0 0 0 10.6 13M12 18v3M8.4 21h7.4M7 9.8h10.8M12.4 4.2c-2.9 3.4-2.9 7.8 0 11.2 2.9-3.4 2.9-7.8 0-11.2"/></g></symbol>
+  <symbol id="i-seal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="4.6" fill="currentColor" opacity=".55"/></symbol>
   <symbol id="i-postcard" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="15.6" y="7.8" width="3.2" height="3.8" fill="currentColor" opacity=".55"/><path d="M6 12.5h7M6 15.5h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-tissue" viewBox="0 0 24 24"><path d="M5 3.5h9.5l4.5 4.5v12.5H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 3.5c.2 2.2-.1 3.4-.9 4.9 1.700-.5 3.300-.6 5.400-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 12h8M8 15.500h6" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" opacity=".45"/></symbol>
   <symbol id="i-hant" viewBox="0 0 24 24"><text x="12" y="18.5" text-anchor="middle" font-size="17" font-family="KingHwaOldSong, Songti SC, serif" fill="currentColor">繁</text></symbol>
@@ -200,6 +202,8 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
     <span class="li"><svg><use href="#i-tissue"/></svg></span><span>护页纸：盖住译文，指到哪一句哪一句清楚，点一下留着</span><span class="k"><kbd>V</kbd></span>
     <span class="li"><svg><use href="#i-horn"/></svg></span><span>朗读：从选中的一句或页首读起，读到哪句蓝铅笔划到哪句，读完自己翻页；再按停一停。书房里点留声机也行</span><span class="k"><kbd>L</kbd></span>
     <span class="li"><svg><use href="#i-hour"/></svg></span><span>沙漏：翻过来，每过一刻钟说一声；再按看坐了多久，连按两次不计了。书桌上也有</span><span class="k"><kbd>H</kbd></span>
+    <span class="li"><svg><use href="#i-seal"/></svg></span><span>火漆印：读完一本，在末页盖上印和日期；再按一次揭掉</span><span class="k"><kbd>E</kbd></span>
+    <span class="li"><svg><use href="#i-globe"/></svg></span><span>地球仪：书里写到的地方，一处一处转到眼前，插上小旗；<kbd>↵</kbd> 翻到那一句。书房窗边也能点</span><span class="k"><kbd>G</kbd></span>
     <span class="li"><svg><use href="#i-prev"/></svg><svg><use href="#i-next"/></svg></span><span>翻页</span><span class="k"><kbd>←</kbd><kbd>→</kbd></span>
     <span class="li"><svg><use href="#i-shelf"/></svg></span><span>书房：左上角书名牌。到书架前挑书、换书；看过的书留在桌上</span><span class="k"><kbd>S</kbd></span>
     <span class="li"><svg><use href="#i-lib"/></svg></span><span>书房里：点书取阅 · 右键挪到书桌或放回 · 书目按中英文书名找书</span><span class="k"><kbd>P</kbd><kbd>C</kbd></span>
@@ -247,7 +251,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <button id="catClose" class="icon" title="合上书目（Esc）"><svg><use href="#i-x"/></svg></button>
   <div id="libSummary"></div>
   <input id="libQ" type="search" placeholder="按书名找书（中文或英文）" autocomplete="off">
-  <div class="drow"><div class="seg small labeled" id="libFilter"><button data-v="all" class="on" title="全部"><svg><use href="#i-all"/></svg><span>全部</span></button><button data-v="active" title="在译"><svg><use href="#i-run"/></svg><span>在译</span></button><button data-v="done" title="已译"><svg><use href="#i-done"/></svg><span>已译</span></button><button data-v="todo" title="未译"><svg><use href="#i-todo"/></svg><span>未译</span></button></div></div>
+  <div class="drow"><div class="seg small labeled" id="libFilter"><button data-v="all" class="on" title="全部"><svg><use href="#i-all"/></svg><span>全部</span></button><button data-v="active" title="在译"><svg><use href="#i-run"/></svg><span>在译</span></button><button data-v="done" title="已译"><svg><use href="#i-done"/></svg><span>已译</span></button><button data-v="todo" title="未译"><svg><use href="#i-todo"/></svg><span>未译</span></button><button data-v="read" title="读完的：盖过火漆印的书"><svg><use href="#i-seal"/></svg><span>读完的</span></button></div></div>
   <div id="libTree" class="dlist"></div>
 </aside>
 
@@ -266,29 +270,30 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="patient.js?v=1798107616"></script>
-<script src="paper.js?v=1798107616"></script>
-<script src="sane.js?v=1798107616"></script>
-<script src="tables.js?v=1798107616"></script>
-<script src="booknames.js?v=1798107616"></script>
-<script src="sched.js?v=1798107616"></script>
-<script src="zoom.js?v=1798107616"></script>
-<script src="parchment.js?v=1798107616"></script>
-<script src="desk.js?v=1798107616"></script>
-<script src="cloudbook.js?v=1798107616"></script>
-<script src="lamp.js?v=1798107616"></script>
+<script src="patient.js?v=1798115315"></script>
+<script src="paper.js?v=1798115315"></script>
+<script src="sane.js?v=1798115315"></script>
+<script src="tables.js?v=1798115315"></script>
+<script src="booknames.js?v=1798115315"></script>
+<script src="sched.js?v=1798115315"></script>
+<script src="zoom.js?v=1798115315"></script>
+<script src="parchment.js?v=1798115315"></script>
+<script src="desk.js?v=1798115315"></script>
+<script src="cloudbook.js?v=1798115315"></script>
+<script src="lamp.js?v=1798115315"></script>
 <script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
-<script type="module" src="book.js?v=1798107616"></script>
-<script src="deskplan.js?v=1798107616"></script>
-<script src="features.js?v=1798107616"></script>
-<script src="marks.js?v=1798107616"></script>
-<script src="tissue.js?v=1798107616"></script>
-<script src="cards.js?v=1798107616"></script>
-<script src="postcard.js?v=1798107616"></script>
-<script src="phonograph.js?v=1798107616"></script>
-<script src="dict.js?v=1798107616"></script>
-<script src="deck.js?v=1798107616"></script>
-<script src="app.js?v=1798107616"></script>
-<script type="module" src="magnifier.js?v=1798107616"></script>
+<script type="module" src="book.js?v=1798115315"></script>
+<script src="deskplan.js?v=1798115315"></script>
+<script src="features.js?v=1798115315"></script>
+<script src="marks.js?v=1798115315"></script>
+<script src="tissue.js?v=1798115315"></script>
+<script src="cards.js?v=1798115315"></script>
+<script src="postcard.js?v=1798115315"></script>
+<script src="phonograph.js?v=1798115315"></script>
+<script src="seal.js?v=1798115315"></script>
+<script src="dict.js?v=1798115315"></script>
+<script src="deck.js?v=1798115315"></script>
+<script src="app.js?v=1798115315"></script>
+<script type="module" src="magnifier.js?v=1798115315"></script>
 </body>
 </html>

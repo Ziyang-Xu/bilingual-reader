@@ -58,6 +58,11 @@ g = open('web/gramophone.js').read()
 gx, gy, small, turned, on = [float(v) for v in re.search(r"AT = \(ROOM\) => \[(\d+), ROOM.wall - (\d+), ROOM.floor\], SMALL = ([\d.]+), HIGH = 700 \* SMALL, YAW = (-?[\d.]+)", g).groups()] + [float(re.search(r'place = \[X, Y - (\d+)', g)[1])]
 P['ClassicNightstand_01'] = place('ClassicNightstand_01', np.array([gx, 1300 - gy, F]), 0, small)
 P['gramophone'] = place('gramophone', np.array([gx, 1300 - gy - on, F + 700 * small]), turned)
+# (the globe on its table: web/furnish.js STAND)
+t = [float(v) for v in re.search(r"STAND = \{ at: \(ROOM\) => \[(-?\d+), ROOM.wall - (\d+), ROOM.floor\], k: ([\d.]+), yaw: ([\d.]+)", src).groups()]
+small = float(re.search(r'SIZE = ([\d.]+), FOOT', open('web/globe.js').read()).group(1))
+P['side_table_tall_01'] = place('side_table_tall_01', np.array([t[0], 1300 - t[1], F]), .3, t[2])
+P['globe'] = place('globe', np.array([t[0], 1300 - t[1], F + 761 * t[2] + 263 * small]), t[3], small)
 walls = {k: (1300 - P[k][:, 1].max(), 1190 - P[k][:, 0].max(), P[k][:, 0].min() - 460) for k in ('ClassicNightstand_01', 'gramophone')}
 D0 = [np.array(v, float) for v in ((-920, -520), (920, 480))]    # (the desk, seen from above)
 n = list(P); bad = len(n) < 5
@@ -66,8 +71,9 @@ for i, a in enumerate(n):
     q = P[a][:, :2]; d = np.linalg.norm(np.maximum(np.maximum(D0[0] - q, q - D0[1]), 0), axis=1).min()
     if 'picture' not in a: print(f'{a} - desk: {d:.0f}'); bad |= d < 30
     for b in n[i + 1:]:
-        if 'picture' in a and 'picture' in b or {a, b} in ({'ClassicConsole_01', 'marble_bust_01'}, {'ClassicNightstand_01', 'gramophone'}): continue
+        if 'picture' in a and 'picture' in b or {a, b} in ({'ClassicConsole_01', 'marble_bust_01'}, {'ClassicConsole_01', 'horse_statue_01'}, {'side_table_tall_01', 'globe'}, {'ClassicNightstand_01', 'gramophone'}): continue
         g = gap(P[a], P[b])
         bad |= g < 30; print(f'{a} - {b}: {g:.0f}' + ('   MEETS' if g < 30 else ''))
+print(f"globe - the left wall, the window's: {P['globe'][:, 0].min() - L:.0f}, {1300 - P['globe'][:, 1].max():.0f}")
 for k, v in walls.items(): print(f'{k} - the wall, the cases, the way out: ' + ', '.join(f'{x:.0f}' for x in v)); bad |= min(v) < 20
 sys.exit(int(bad))

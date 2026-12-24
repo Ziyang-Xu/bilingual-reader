@@ -1124,4 +1124,93 @@ await test('commonplace book: the notes in their order, broken into lines and pa
   t('the tip', () => assert.equal(tipText([note(0, { tags: ['a', 'b'] }), note(1, { tags: ['a'] })]), '摘抄本 · 2 条，2 个题目'));
 });
 
+// 31. The wax seal: its dates, where it goes on a page, when the last page speaks, what a second press does
+await test('seal: the date in words, its place on the page clear of the print, the last page and the second press', () => {
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'web/seal.js'), 'utf8'), ctx);
+  const P = ctx.window.Sealed, plain = (v) => JSON.parse(JSON.stringify(v));
+  {                                                       // dates
+    assert.equal(P.dateLabel('2026-12-24T11:18'), '24. XII. 2026');
+    assert.equal(P.dateSaid('2027-01-05T00:00'), '2027 年 1 月 5 日');
+    assert.deepEqual(plain(P.words('2026-12-24', true)), ['读毕', '24. XII. 2026']);
+    assert.deepEqual(plain(P.words('2026-12-24', false)), ['Ausgelesen,', '24. XII. 2026']);
+    assert.equal(P.isChinese('红楼梦 第一回'), true);
+    assert.equal(P.isChinese('Der Zauberberg'), false);
+  }
+  const W = 400, H = 600, size = 100;
+  const rects = (list) => (x0, y0, x1, y1) => list.reduce((a, [l, t, r, b]) => a + Math.max(0, Math.min(r, x1) - Math.max(l, x0)) * Math.max(0, Math.min(b, y1) - Math.max(t, y0)), 0) / ((x1 - x0) * (y1 - y0));
+  {                                                       // blank page: the outer lower corner, either side
+    const r = P.findSpot({ W, H, size, tw: 55, side: 1, inked: () => 0 }), v = P.findSpot({ W, H, size, tw: 55, side: 0, inked: () => 0 });
+    assert.ok(r.blank && r.x > W - 70 && r.y > H - 70);
+    assert.ok(v.blank && v.x < 70 && v.y > H - 70);
+  }
+  {                                                       // text above, the foot clear: below the text, on it nowhere
+    const ink = rects([[30, 30, 370, 460]]), s = P.findSpot({ W, H, size, tw: 55, side: 1, inked: ink });
+    assert.ok(s.blank && s.y - size / 2 >= 459);
+  }
+  {                                                       // corner taken: another blank place
+    const ink = rects([[30, 30, 370, 350], [220, 450, 400, 600]]), s = P.findSpot({ W, H, size, side: 1, inked: ink });
+    assert.ok(s.blank && ink(s.x - 50, s.y - 50, s.x + 50, s.y + 50) <= .004);
+  }
+  {                                                       // no room: low on the foot, over the least
+    const full = P.findSpot({ W, H, size, side: 1, inked: () => .2 });
+    assert.equal(full.blank, false);
+    assert.ok(full.x > W - 70 && full.y > H - size / 2 && full.y + size * .47 <= H + .01);
+    const half = P.findSpot({ W, H, size, side: 1, inked: rects([[200, 0, 400, 600], [0, 0, 200, 520]]) });
+    assert.ok(!half.blank && half.x < 200);
+  }
+  {                                                       // words stay on the page
+    for (const x of [60, 340]) {
+      const w = P.placeWords({ W, H, x, y: 540, size, tw: 90, th: 18 }), left = w.end ? w.x - 90 : w.x;
+      assert.ok(left >= 0 && left + 90 <= W && w.y > 0 && w.y < H);
+      assert.equal(w.end, x > W / 2);
+  }
+  }
+  {                                                       // the last page speaks once, after 4 s seen
+    const st = { book: null, since: null, said: false }, at = (o, t) => P.remind(st, { book: 'a', last: true, sealed: false, seen: true, ...o }, t);
+    assert.equal(at({}, 0), false); assert.equal(at({}, 3900), false); assert.equal(at({}, 4100), true); assert.equal(at({}, 9000), false);
+    assert.equal(at({ last: false }, 9500), false); assert.equal(at({}, 20000), false);       // (once an opening)
+    assert.equal(at({ book: 'b' }, 30000), false); assert.equal(at({ book: 'b' }, 35000), true);
+    const s2 = { book: null, since: null, said: false };
+    assert.equal(P.remind(s2, { book: 'c', last: true, sealed: true, seen: true }, 0), false);
+    assert.equal(P.remind(s2, { book: 'c', last: true, sealed: true, seen: true }, 9000), false);
+  }
+  {                                                       // two presses
+    const st = { book: null, at: 0 };
+    assert.equal(P.again(st, 'a', 1000), 'say');
+    assert.equal(P.again(st, 'a', 1000 + P.ARM - 1), 'lift');
+    assert.equal(P.again(st, 'a', 20000), 'say');
+    assert.equal(P.again(st, 'a', 20000 + P.ARM + 1), 'say');
+    assert.equal(P.again(st, 'b', 20000 + P.ARM + 2), 'say');
+  }
+});
+
+// 32. The globe: any place of it brought before the eye, and back from a point of it to the place
+await test('globe: a place brought to face the reader, and found again from its point', async () => {
+  const { pose, pointOf, placeAt } = await import(path.join(ROOT, 'web/globe.js'));
+  const down = 38, eye = [0, Math.sin(down * Math.PI / 180), Math.cos(down * Math.PI / 180)], dot = (p) => p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2];
+  for (const [lat, lon] of [[48.2, 16.4], [46.8, 9.8], [30, 31.2], [0, -60], [-33.9, 151.2], [39.9, 116.4], [60, 30], [-10, -179]]) {
+    const q = pose(lat, lon, down), p = pointOf(lat, lon, q);
+    assert.ok(Math.abs(Math.hypot(...p) - 1) < 1e-9);
+    assert.ok(dot(p) > .7, `${lat}, ${lon}: ${dot(p)}`);
+    const b = placeAt(p.map((v) => v * 3), q);
+    assert.ok(Math.abs(b.lat - lat) < 1e-6 && Math.abs(((b.lon - lon + 540) % 360) - 180) < 1e-6, `${lat}, ${lon} -> ${b.lat}, ${b.lon}`);
+    assert.ok(q.lean >= 20 && q.lean <= 180);
+  }
+});
+
+// 33. The places a book speaks of, one after the other as it does
+await test('atlas: the mentions of places in the order of the text, and the words about them', async () => {
+  const { stations, first, next, whereabouts, about } = await import(path.join(ROOT, 'web/atlas.js'));
+  const places = [{ name: 'A', at: [[3, 'c02.p003.s01', 'A'], [7, 'c02.p009.s04', 'A'], [7, 'c02.p009.s05', 'A']] }, { name: 'B', at: [[7, 'c02.p009.s03', 'B'], [7, 'c02.p010.s01', 'B'], [12, 'c02.p100.s01', 'B']] }];
+  const l = stations(places);
+  assert.deepEqual(l.map((s) => [places[s.i].name, s.page, s.sid]), [['A', 3, 'c02.p003.s01'], ['B', 7, 'c02.p009.s03'], ['A', 7, 'c02.p009.s04'], ['B', 7, 'c02.p010.s01'], ['B', 12, 'c02.p100.s01']]);
+  assert.deepEqual([first(l, [1]), first(l, [7]), first(l, [8, 9]), first(l, [90, 91])], [0, 1, 4, 4]);
+  assert.deepEqual([next(l, 0, 0), next(l, 0, 2), next(l, 1, 4)], [2, 0, 1]);
+  assert.equal(whereabouts(-33.85, 151.2), '南纬 33°51′ · 东经 151°12′');
+  const long = 'wort '.repeat(80) + 'Davos ' + 'wort '.repeat(80), [a, b, c] = about(long, 'Davos');
+  assert.ok(b === 'Davos' && (a + b + c).length < 180 && a.startsWith('… ') && c.endsWith(' …'));
+  assert.deepEqual(about('In Davos war es kalt.', 'Davos'), ['In ', 'Davos', ' war es kalt.']);
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);

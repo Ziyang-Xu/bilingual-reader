@@ -463,7 +463,7 @@ const Marks = (() => {
       activeSvgs.clear();
       activeWordGroups.length = 0;
       hasWordGroups = false;
-      if (S.book?.deck && !FACE) document.dispatchEvent(new Event('marks'));
+      if (S.book?.deck && !FACE) { seals(); document.dispatchEvent(new Event('marks')); }
       return;
     }
     // Read phase: compute all layout geometry & detached SVG groups BEFORE mutating live DOM
@@ -478,6 +478,8 @@ const Marks = (() => {
     for (const f of picked) add(f, 'ink');
     if (S.said && !picked.includes(S.said)) add(S.said, 'blue');         // (being read aloud, phonograph.js)
     if (S.hover && !picked.includes(S.hover) && S.hover !== S.said) add(S.hover, 'pencil');
+    // (the wax seal of a book read to its end lies on its page, seal.js)
+    for (const host of window.Sealed?.hosts() || []) if (!hosts.has(host)) hosts.set(host, { pencil: [], blue: [], ink: [] });
     const built = [];
     for (const [host, marked] of hosts) {
       const info = hostInfo(host);
@@ -492,8 +494,18 @@ const Marks = (() => {
     for (const [host, groups] of built) {
       const svg = marksOn(host);
       svg.replaceChildren(...groups);
+      const seal = window.Sealed?.group(host);
+      if (seal) svg.prepend(seal);
     }
     words();
+  }
+
+  // (a slide: no pencil, no red ink, but its seal if it has one)
+  function seals() {
+    for (const host of window.Sealed?.hosts() || []) {
+      const seal = window.Sealed.group(host);
+      if (seal) marksOn(host).replaceChildren(seal);
+    }
   }
 
   return { draw, words };
