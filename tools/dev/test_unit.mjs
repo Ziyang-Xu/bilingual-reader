@@ -838,6 +838,25 @@ await test('card box: where a card goes once it is asked, how many stand where, 
   assert.deepEqual(hull([[0, 0], [2, 0], [2, 2], [0, 2], [1, 1], [1, 0]]), [[0, 0], [2, 0], [2, 2], [0, 2]]);
 });
 
+await test('phonograph: the language of a page and of a sentence in it, and what of a page is read aloud', () => {
+  const ctx = {}; ctx.window = ctx;
+  new Function('window', 'document', fs.readFileSync(path.join(ROOT, 'web/phonograph.js'), 'utf8'))(ctx, undefined);
+  const P = ctx.Phonograph;
+  const of = { de: 'Ein einfacher junger Mensch reiste im Hochsommer von Hamburg nach Davos-Platz.', fr: 'Longtemps, je me suis couché de bonne heure.',
+    en: 'It was the best of times, it was the worst of times.', it: 'Nel mezzo del cammin di nostra vita mi ritrovai per una selva oscura, che la diritta via era smarrita.',
+    es: 'En un lugar de la Mancha, de cuyo nombre no quiero acordarme, no ha mucho tiempo que vivía un hidalgo.', zh: '车在一个小站停了下来，那是达沃斯村（Davos）。',
+    ja: '国境の長いトンネルを抜けると雪国であった。', ru: 'Все счастливые семьи похожи друг на друга.' };
+  for (const [k, t] of Object.entries(of)) assert.equal(P.langOf(t), k, t);
+  assert.equal(P.langOf('1914 – 1918'), null);
+  assert.equal(P.langOf('Nein.', 'de'), 'de');                                                   // (too short to tell: the page's)
+  assert.equal(P.langOf('Die Zeit ist um.', 'en'), 'de');
+  assert.equal(P.langOf('Die Zeit', 'en'), 'en');                                                 // (not plain enough to change the voice for)
+  assert.equal(P.langOf('Il ne faut pas que vous partiez sans nous, dit-elle, et je le sais.', 'en'), 'fr');
+  const list = P.listOf([[{ id: 'a', en: 'Eins.', zh: '一。' }, { id: 'b', en: '* * *', zh: '' }, { id: 'c', en: 'Zwei.' }], [{ id: 'd', en: '—' }], [{ id: 'e', en: 'Drei.', zh: '三。' }]], (id) => `7:${id}`);
+  assert.deepEqual(list.map((q) => [q.f, q.zh]), [['7:a', '一。'], ['7:c', ''], ['7:e', '三。']]);
+  assert.ok(list[0].rest < list[1].rest && list[1].rest === list[2].rest);                       // (a longer quiet after a paragraph)
+});
+
 await test('postcard: the date as written, a file\'s name, lines broken and what may not be parted, the size chosen, what is written when both are too long', () => {
   const ctx = {}; ctx.window = ctx;
   new Function('window', fs.readFileSync(path.join(ROOT, 'web/postcard.js'), 'utf8'))(ctx);

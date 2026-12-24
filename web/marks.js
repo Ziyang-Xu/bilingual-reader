@@ -337,7 +337,7 @@ const Marks = (() => {
 
   function buildGroups(host, marked, info) {
     const groups = [], u = info.u, sideTag = info.orig ? 'o' : 't';
-    for (const kind of ['pencil', 'ink']) {
+    for (const kind of ['pencil', 'blue', 'ink']) {
       const here = marked[kind];
       if (!here.length) continue;
       const g = document.createElementNS(NS, 'g');
@@ -353,7 +353,7 @@ const Marks = (() => {
         } else for (const l of ls) underline(g, 'line', l.x, l.x + l.w, l.y + l.h - 1.2 * u, u, rnd);
       }
       const beside = here.flatMap((m) => (m.rot ? [] : m.lines));
-      if (beside.length) margin(g, host, beside, u, info);
+      if (beside.length && kind !== 'blue') margin(g, host, beside, u, info);
       groups.push(g);
     }
     return groups;
@@ -471,12 +471,13 @@ const Marks = (() => {
     const hosts = new Map();
     const add = (f, kind) => {
       for (const p of places(f)) {
-        if (!hosts.has(p.host)) hosts.set(p.host, { pencil: [], ink: [] });
+        if (!hosts.has(p.host)) hosts.set(p.host, { pencil: [], blue: [], ink: [] });
         hosts.get(p.host)[kind].push({ f, ...p });
       }
     };
     for (const f of picked) add(f, 'ink');
-    if (S.hover && !picked.includes(S.hover)) add(S.hover, 'pencil');
+    if (S.said && !picked.includes(S.said)) add(S.said, 'blue');         // (being read aloud, phonograph.js)
+    if (S.hover && !picked.includes(S.hover) && S.hover !== S.said) add(S.hover, 'pencil');
     const built = [];
     for (const [host, marked] of hosts) {
       const info = hostInfo(host);

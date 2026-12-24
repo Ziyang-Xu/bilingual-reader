@@ -29,7 +29,7 @@ if [ -z "${NOEXPORT:-}" ]; then
     BASE="http://127.0.0.1:$SERVE"
   fi
   if curl -s -o /dev/null "http://127.0.0.1:$PORT/json/version"; then echo "bake.sh: port $PORT is taken (set PORT)" >&2; exit 2; fi
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port="$PORT" --force-device-scale-factor=1 \
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --mute-audio --remote-debugging-port="$PORT" --force-device-scale-factor=1 \
     --window-size=1512,900 --enable-unsafe-swiftshader --user-data-dir="$tmp/prof" --no-first-run about:blank >/dev/null 2>&1 & chrome=$!
   for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$PORT/json/version" && curl -s -o /dev/null "$BASE/" && break; sleep 0.2; done
   BASE="$BASE" PORT="$PORT" OUT="$out" node "$here/export.mjs"

@@ -220,13 +220,14 @@ body.mode-list.show-en .sent .en { display: block; color: var(--muted); font: 13
    printer's hand in the margin. On a page they are under its filter (dim, inverted); on the
    translation's list in a dark theme, a pale pencil and a brighter vermilion. */
 .marks { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3;
-  mix-blend-mode: multiply; --pencil: #55524d; --rubric: #9a2a18; --hand: #2a1d14; }
+  mix-blend-mode: multiply; --pencil: #55524d; --blue: #1f56b8; --rubric: #9a2a18; --hand: #2a1d14; }
 .marks path { fill: none; stroke-linecap: round; }
 .marks .pencil .line { stroke: var(--pencil); }
+.marks .blue .line { stroke: var(--blue); }
 .marks .ink .line, .marks .rule, .marks .word path { stroke: var(--rubric); }
 .marks text { fill: var(--hand); font-family: 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols2', serif; }
 body.theme-dim .sheet > .marks { --rubric: #bf371f; }
-body.mode-list.theme-invert #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --rubric: #e56a4c; --hand: #e4d9c3; }
+body.mode-list.theme-invert #trans > .marks { mix-blend-mode: normal; --pencil: #bdb8ad; --blue: #7fa2e0; --rubric: #e56a4c; --hand: #e4d9c3; }
 
 /* ---------------------------------------------------------------- the dictionary card (dict.js):
    德语助手's page in a card on the desk, tinted as the book's paper is (a filter on the whole frame:
@@ -884,6 +885,7 @@ body.deck #pagebox > .row { margin: 0 auto; }
 .deck-row { position: relative; z-index: 3; }
 /* a sentence pointed at on a slide (marks.js draws nothing there: a pencil line is lost on a coloured ground): its box lit */
 body.deck .hl-layer { mix-blend-mode: normal; }
+body.deck .hlrect.said { box-shadow: 0 0 0 1.5px rgba(96, 146, 232, .75); }
 body.deck .hlrect.hover { background: rgba(255, 216, 96, .2); box-shadow: 0 0 0 1.5px rgba(255, 216, 96, .55); }
 body.deck .hlrect.pin { background: rgba(255, 216, 96, .3); box-shadow: 0 0 0 2px rgba(255, 224, 120, .85); }
 .deck-stack, .deck-pile { position: absolute; pointer-events: none; }
@@ -1717,3 +1719,16 @@ body.at-door #bar { opacity: 0; pointer-events: none; }
 #sayLine { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 99999; max-width: 80vw; padding: 8px 20px; border-radius: 3px; pointer-events: none; transition: opacity .4s;
   background: linear-gradient(180deg, #232a2b, #151a1b); border: 1px solid var(--gold-lo); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); color: #f6ecd4; font: 14.5px/1.6 "Songti SC", serif; }
 body.shelf #sayLine { bottom: 74px; }
+/* the page read aloud (phonograph.js): its bar at the foot of the window, sunk out of the way while the mouse is still; beside a picked sentence's */
+#phonoBar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 31; display: flex; align-items: center; gap: 10px; padding: 8px 24px;
+  color: var(--ink); border: 1px solid transparent; border-radius: 3px; background: var(--slate-pb), var(--gold-edge) border-box; box-shadow: var(--shadow), 0 10px 40px rgba(0, 0, 0, .3); transition: transform .35s ease, opacity .35s; }
+#phonoBar[hidden], body.shelf #phonoBar, body.face #phonoBar { display: none; }
+#phonoBar.away { transform: translate(-50%, 78px); }
+#phonoBar.waiting [data-a=hold] svg { animation: phono-wait 1.1s ease-in-out infinite alternate; }
+#phonoBar .seg button { width: 28px; padding: 0; font: 13px/1 "Songti SC", serif; }
+#phonoBar.waiting.away { transform: translateX(-50%); }
+body.drawer-open #phonoBar { left: calc(50% - var(--drawer-w) / 2); }
+body:has(#notePop:not([hidden])) #phonoBar { left: 18px; transform: none; }
+body:has(#notePop:not([hidden])) #phonoBar.away { transform: translateY(78px); }
+@keyframes phono-wait { from { opacity: 1; } to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #phonoBar { transition: none; } #phonoBar.waiting [data-a=hold] svg { animation: none; } }

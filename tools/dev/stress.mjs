@@ -24,7 +24,7 @@ const W = 1511, H = 900;
 // (a browser left from a run broken off answers on the port in the new one's stead, its old pages still drawing: every case then ran in it)
 if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false)) { console.error(`stress: port ${PORT} is taken (a browser left over? lsof -nP -iTCP:${PORT})`); process.exit(2); }
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/stressprof.`);
-const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`,
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--mute-audio', `--remote-debugging-port=${PORT}`,
   '--force-device-scale-factor=1', `--user-data-dir=${prof}`, '--no-first-run',
   '--disable-features=BackForwardCache',                  // (each case navigates away and back: the page left, its 2 GB of textures kept, swapped the machine to a halt)
   'about:blank'], { stdio: 'ignore' });
@@ -317,6 +317,24 @@ try {
       await key('ArrowRight', 39); await sleep(250); want('away as the page turns', !(await ev('Postcard.open()')), 0); await sleep(1600);
       await ev(`pin([...S.zh.keys()].find((k) => (S.sent.get(k)?.en || "").length > 40)); 1`); await key('k', 75); await sleep(900); }, wait: 0,
     then: async () => { await key('s', 83); await sleep(4200); if (await ev('Postcard.open()')) { bad++; console.log('FAIL postcard: still there in the study'); } await key('Escape', 27); } },
+    // (read aloud, each sentence .7 s of silence: from the head of the page; held, the page turned by hand while held, let go; from a picked sentence;
+    // over the page's end; on into the study and through a page's end there, and back at the book it is opened where the voice is; another book: it stops)
+    'read-aloud': { book: [BOOK, PAGE], go: async () => {
+      await ev(`(() => { const rate = 8000, n = .7 * rate, b = new DataView(new ArrayBuffer(44 + n)), str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+        str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, rate, true);
+        b.setUint32(28, rate, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); str(36, 'data'); b.setUint32(40, n, true); for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+        const f = window.fetch; window.fetch = (u, o) => (/api\\/speak/.test(u) ? Promise.resolve(new Response(b.buffer.slice(0), { status: 200 })) : f(u, o)); })()`);
+      const st = async () => JSON.parse(await ev('JSON.stringify({ ...Phonograph.state(), said: S.said || null, open: S.ui, blue: document.querySelectorAll(".marks .blue path").length })'));
+      const until = async (what, f, ms = 9000) => { const t0 = Date.now(); let q; do { q = await st(); if (f(q)) return q; await sleep(100); } while (Date.now() - t0 < ms); bad++; console.log(`FAIL read-aloud ${what}: ${JSON.stringify(q)}`); return q; };
+      await key('l', 76); const a = await until('the second sentence, underlined', (q) => q.i === 1 && q.said === q.f && q.blue > 0);
+      await key('l', 76); const h = await st(); await sleep(1500); await until('held', (q) => q.state === 'held' && q.i === h.i, 300);
+      await key('ArrowRight', 39); await sleep(2500); await until('held at the next page', (q) => q.state === 'held' && q.ui === a.ui + 1 && q.i === 0);
+      await key('l', 76); await until('goes on there', (q) => q.state === 'on' && q.i >= 1);
+      await ev('pin(S.order.at(-1)); 1'); await key('l', 76); await until('from the picked one', (q) => q.i === q.n - 1 && q.said === q.f);
+      await until('over the page', (q) => q.ui === a.ui + 2 && q.open === q.ui && q.said === q.f && q.blue > 0);
+      await key('s', 83); await sleep(3500); await ev('Phonograph.jump(500); 1'); await until('on in the study', (q) => q.ui === a.ui + 3 && q.open === a.ui + 2 && q.state === 'on');
+      await key('Escape', 27); await sleep(3500); await until('the book opened at it', (q) => q.open === q.ui && q.said === q.f && q.blue > 0, 12000);
+      await key('Escape', 27); await until('stopped', (q) => q.state === 'off' && !q.said && !q.blue, 600); }, wait: 300, then: async () => {} },
     // (the box of cards: opened, shut half way, opened; a card asked, answered, the box shut with the next one up; a compartment looked through, a card
     // taken out; gone back to reading with a card in the air. The cards are the test's own, nothing asked of the server)
     'word-box': { book: [BOOK, PAGE], go: async () => {

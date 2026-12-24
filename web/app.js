@@ -580,7 +580,7 @@ function onKey(e) {
   if (featureKey(e)) return;                       // search / notes / contents / bookmarks (features.js)
   if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
-  else if (e.key === 'Escape') { if (window.Postcard?.open()) Postcard.away(); else if (window.Cards?.open()) Cards.away(); else if (!window.Dict?.close() && !closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
+  else if (e.key === 'Escape') { if (window.Postcard?.open()) Postcard.away(); else if (window.Cards?.open()) Cards.away(); else if (!window.Dict?.close() && !closePops() && !closePanels() && !window.Phonograph?.stop() && !Zoom.reset(true)) pin(null); }
   else if (e.key === '0') Zoom.reset(true);
   else if (e.key === 'd' || e.key === 'D') {
     const order = ['light', 'dim', 'invert'];
@@ -589,6 +589,7 @@ function onKey(e) {
   else if ((e.key === 'z' || e.key === 'Z') && (isBook() || isDeck())) toggleFill();
   else if (e.key === 'v' || e.key === 'V') window.Tissue?.toggle();
   else if (e.key === 'h' || e.key === 'H') window.Hourglass?.key();
+  else if (e.key === 'l' || e.key === 'L') window.Phonograph?.key();
   else if (e.key === '?') { $('helpPop').hidden = !$('helpPop').hidden; showBar(); }
 }
 
@@ -1166,7 +1167,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798101386';
+    el.src = 'pagecurl.js?v=1798102428';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1408,14 +1409,16 @@ async function fetchPage(p) {
     if (now - lastSent < (input ? 2000 : 9000)) return;
     lastSent = now;
     // (and what lies open, for the reading diary: diary.py. In the study, or another book on its way, nothing)
-    const at = S.book && !S.opening && !window.BookAnim?.shelfOpen?.() ? { book: S.book.id, page: S.units[S.ui]?.[0] } : {};
+    // (read aloud, it is read wherever one is: the page the voice is at)
+    const aloud = window.Phonograph?.reading() ? Phonograph.state().ui : null;
+    const at = S.book && !S.opening && (aloud != null || !window.BookAnim?.shelfOpen?.()) ? { book: S.book.id, page: S.units[aloud ?? S.ui]?.[0] } : {};
     fetch('api/reading', { method: 'POST', body: JSON.stringify({ input, ...at }), keepalive: true }).catch(() => {});
   };
   for (const ev of ['pointerdown', 'keydown', 'wheel']) {
     addEventListener(ev, () => { lastInput = Date.now(); send(true); }, { passive: true, capture: true });
   }
   setInterval(() => {
-    if (document.visibilityState === 'visible' && document.hasFocus() && Date.now() - lastInput < 180000) send(false);
+    if (window.Phonograph?.reading() || document.visibilityState === 'visible' && document.hasFocus() && Date.now() - lastInput < 180000) send(false);
   }, 10000);
 })();
 
@@ -3395,7 +3398,7 @@ function acrossAt(y, from) {
   return a[j] + (b[j] - a[j]) * Math.max(0, Math.min(1, (y - a[i]) / (b[i] - a[i])));
 }
 
-const _painted = { token: -1, n: -1, hover: null, pin: new Set(), noted: new Set() };
+const _painted = { token: -1, n: -1, hover: null, said: null, pin: new Set(), noted: new Set() };
 function _setCls(f, cls, on) {
   if (!f) return;
   const r = S.rects.get(f); if (r) for (let i = 0; i < r.length; i++) r[i].classList.toggle(cls, on);
@@ -3428,6 +3431,10 @@ function paint() {
     for (const f of _painted.noted) if (!nextNoted.has(f)) _setCls(f, 'noted', false);
     for (const f of nextNoted) if (!_painted.noted.has(f)) _setCls(f, 'noted', true);
     _painted.noted = new Set(nextNoted);
+  }
+  if (S.book?.deck && (S.said || _painted.said)) {      // (read aloud: on a page of a book the blue pencil says which, marks.js)
+    _setCls(_painted.said, 'said', false); _setCls(S.said, 'said', true);
+    _painted.said = S.said;
   }
   window.Tissue?.paint();                              // (what is pressed down under the tissue, tissue.js)
   Marks.draw();                                        // (the reader's pencil and red ink, marks.js)

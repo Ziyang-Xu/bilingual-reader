@@ -11,7 +11,7 @@ case "$BASE" in
 esac
 OUT="${1:-${TMPDIR:-/tmp}/consistency}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 P=$(mktemp -d "${TMPDIR:-/tmp}/consprof.XXXX")
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9334 \
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --mute-audio --remote-debugging-port=9334 \
   --force-device-scale-factor=${DPR:-1} --user-data-dir="$P" --no-first-run about:blank >/dev/null 2>&1 &
 CP=$!
 cleanup() { kill $CP 2>/dev/null; sleep 1; kill -9 $CP 2>/dev/null; pkill -9 -f "$P" 2>/dev/null; rm -rf "$P"; }

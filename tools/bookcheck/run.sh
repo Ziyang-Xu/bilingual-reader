@@ -17,7 +17,7 @@ case "$BASE" in *:8765*) echo "run.sh: set BASE to a test server (not the user's
 here="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:-${TMPDIR:-/tmp}/bookcheck}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 P=$(mktemp -d "${TMPDIR:-/tmp}/bkprof.XXXX")
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9333 \
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --mute-audio --remote-debugging-port=9333 \
   --force-device-scale-factor=2 --user-data-dir="$P" --no-first-run about:blank >/dev/null 2>&1 &
 CP=$!
 cleanup() {

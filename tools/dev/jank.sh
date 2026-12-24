@@ -8,7 +8,7 @@ case "$BASE" in
   ''|*:8765*) echo "jank.sh: set BASE to a test server (not the user's 8765)" >&2; exit 2 ;;
 esac
 P=$(mktemp -d "${TMPDIR:-/tmp}/jankprof.XXXX")
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9333 \
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --mute-audio --remote-debugging-port=9333 \
   --force-device-scale-factor=${DPR:-2} --user-data-dir="$P" --no-first-run about:blank >/dev/null 2>&1 &
 CP=$!
 cleanup() { kill $CP 2>/dev/null; sleep 1; kill -9 $CP 2>/dev/null; pkill -9 -f "$P" 2>/dev/null; rm -rf "$P"; }

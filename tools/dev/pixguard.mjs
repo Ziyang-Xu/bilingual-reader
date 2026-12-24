@@ -17,7 +17,7 @@ const [BOOK, PAGE] = (process.env.BOOK || 'der-zauberberg-0be246:12').split(':')
 const LAMPS = (process.env.LAMPS || 'off,on').split(',');
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/pixprof.`);
-const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`,
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--mute-audio', `--remote-debugging-port=${PORT}`,
   `--force-device-scale-factor=${process.env.DPR || 2}`, `--user-data-dir=${prof}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
 const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();

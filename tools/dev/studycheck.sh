@@ -39,7 +39,7 @@ if [ "${SPAWN_SERVER:-0}" = "1" ]; then
 fi
 
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --headless=new --remote-debugging-port="$PORT" \
+  --headless=new --mute-audio --remote-debugging-port="$PORT" \
   --force-device-scale-factor=2 --user-data-dir="$P" --no-first-run about:blank >/dev/null 2>&1 &
 CP=$!
 for _ in $(seq 50); do curl -s "127.0.0.1:$PORT/json/version" >/dev/null && break; sleep 0.2; done

@@ -11,7 +11,7 @@ esac
 OUT="${1:-${TMPDIR:-/tmp}/tour}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 rm -f "$OUT"/f*.jpg "$OUT"/sheet_*.jpg
 P=$(mktemp -d "${TMPDIR:-/tmp}/tourprof.XXXX")
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9333 \
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --mute-audio --remote-debugging-port=9333 \
   --force-device-scale-factor=2 --user-data-dir="$P" --no-first-run about:blank >/dev/null 2>&1 &
 CP=$!
 cleanup() {

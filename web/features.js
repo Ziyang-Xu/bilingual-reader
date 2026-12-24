@@ -234,6 +234,7 @@ function selectionChanged() {
   $('npCopy').hidden = !S.sel.length;
   $('npCard').hidden = S.sel.length !== 1 || !S.sent.get(S.sel[0])?.en || !!F.editing;
   $('npPost').hidden = $('npCard').hidden;
+  $('npSay').hidden = !S.sel.length || !S.sent.get(S.sel[0])?.en || !!F.editing;
   $('npNotes').innerHTML = '';
   for (const n of notes) $('npNotes').append(noteCard(n, { compact: true }));
   // the translator's own notes (a translation brought in by tools/align), under the reader's

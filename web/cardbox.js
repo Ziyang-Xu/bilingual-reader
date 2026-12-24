@@ -6,8 +6,8 @@
 // Pressed, one leans over to it where it stands; its lid goes up, and the cards of the day come up out of it one after another, are read, turned
 // over, ticked, and go down behind the guide where they now belong. A paper pasted in the lid says how many stand where, and how the asking went.
 // In the box's own mm: x along its front, y away from the reader, z up from the desk; it stands about its middle.
-import { makeSolidShadow } from './solidshadow.js?v=1798101386';
-import { hold, letGoOf } from './held.js?v=1798101386';
+import { makeSolidShadow } from './solidshadow.js?v=1798102428';
+import { hold, letGoOf } from './held.js?v=1798102428';
 
 const W = 146, D = 150, BASE = 5, HB = 58, RING = 34, TOP = 8, WALL = 7, FLOOR = 6;    // (the foot board, the box to its rim, the lid's sides, its top)
 const CW = 127, CH = 76.2, LEAN = .17, GAP = 19.4, Y0 = -D / 2 + WALL + 2;             // (a card; how far the cards lean back; from guide to guide)

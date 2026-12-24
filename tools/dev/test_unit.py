@@ -4,8 +4,10 @@ Never mutates real notes/ or cache/ files (uses temporary paths).
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
+import types
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -285,6 +287,67 @@ class TestNovelTools(unittest.TestCase):
         self.assertNotIn("s2", flags)
         self.assertTrue(any("Hans Castorp" in m for m in flags["s1"]))
         self.assertTrue(any("Davos-Platz" in m for m in flags["s1"]))
+
+
+class TestSpeak(unittest.TestCase):
+    """speak.py: which voice, what is said, what is kept; nothing is spoken (`say` is a stand-in)."""
+
+    LIST = ("Anna                de_DE    # Hallo! Ich heiße Anna.\n"
+            "Bad News            en_US    # Hello! My name is Bad News.\n"
+            "Daniel              en_GB    # Hello! My name is Daniel.\n"
+            "Eddy (German (Germany)) de_DE    # Hallo! Ich heiße Eddy.\n"
+            "Samantha (English (US)) en_US    # Hello! My name is Samantha.\n"
+            "Thomas              fr_FR    # Bonjour, je m’appelle Thomas.\n")
+
+    def setUp(self):
+        import speak
+        self.mod, self.calls, self.dir = speak, [], tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+        def run(cmd, **kw):
+            self.calls.append((cmd, kw))
+            if "-o" in cmd:
+                with open(cmd[cmd.index("-o") + 1], "wb") as f:
+                    f.write(b"x" * 1000)
+            return types.SimpleNamespace(stdout=self.LIST.encode())
+        self.speaker = lambda limit=10 ** 6: speak.Speaker(self.dir, limit, run)
+        which = shutil.which
+        shutil.which = lambda n, *a, **k: "/usr/bin/say" if n == "say" else which(n, *a, **k)
+        self.addCleanup(setattr, shutil, "which", which)
+
+    def test_the_best_voice_of_a_language(self):
+        v = self.mod.voices(self.LIST)
+        self.assertNotIn("Bad News", [n for n, _ in v])
+        self.assertEqual([self.mod.best(v, k) for k in ("de", "en", "fr", "ja")], ["Anna", "Daniel", "Thomas", None])
+        better = v + [("Petra (Premium)", "de_DE"), ("Anna (Enhanced)", "de_DE"), ("Samantha (Enhanced)", "en_US")]
+        self.assertEqual([self.mod.best(better, k) for k in ("de", "en")], ["Petra (Premium)", "Samantha (Enhanced)"])
+        self.assertEqual(self.mod.best([("Eddy (German (Germany))", "de_DE"), ("Xaver", "de_AT")], "de"), "Xaver")
+
+    def test_what_is_said_holds_no_command(self):
+        self.assertEqual(self.mod.spoken("Ja [[slnc 9000]] im Berg\u00adhof.¹ [12]"), "Ja slnc 9000 im Berghof.")
+        self.assertIsNone(self.speaker().audio(" – … ", "de"))
+
+    def test_a_sentence_is_spoken_once_and_kept(self):
+        s = self.speaker()
+        a, b = s.audio("Guten Tag.", "de"), s.audio("Guten  Tag.", "de")
+        made = [c for c, _ in self.calls if "-o" in c]
+        self.assertEqual((a, len(made)), (b, 1))
+        self.assertEqual(made[0][2], "Anna")
+        s.audio("Guten Tag.", "de", .8)                    # (another pace is another recording)
+        self.assertEqual(len([c for c, _ in self.calls if "-o" in c]), 2)
+        self.assertIsNone(s.audio("こんにちは", "ja"))
+
+    def test_the_longest_unused_goes_first(self):
+        s = self.speaker(2500)
+        for i, t in enumerate(("eins", "zwei")):
+            s.audio(t, "de")
+        for i, p in enumerate(sorted(os.listdir(self.dir))):
+            os.utime(os.path.join(self.dir, p), (100 + i, 100 + i))
+        first = sorted(os.listdir(self.dir))[0]
+        s.audio("drei", "de")
+        left = os.listdir(self.dir)
+        self.assertEqual(len(left), 2)
+        self.assertNotIn(first, left)
 
 
 class TestDiary(unittest.TestCase):

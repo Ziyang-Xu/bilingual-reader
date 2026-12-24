@@ -17,6 +17,7 @@ API (all JSON):
   DELETE /api/notes/<id>
   GET    /api/diary[?from=..&to=..]          the reading diary, by day and book (diary.py) -> {today, days}
   GET    /api/cards, POST /api/cards {w, lemma, zh, de, tr, book, page, sid}, PUT /api/cards/<id> {ok | note | zh}, DELETE /api/cards/<id>
+  POST   /api/speak {text, lang, rate}       a sentence read aloud (speak.py) -> audio/mp4; 404 {error} when the Mac has no voice for it
                                              the words looked up, on cards (wordcards.py) -> {today, cards} | {card, new} | card
   GET    /api/state, PUT /api/state          reading progress + bookmarks {progress:{book:page}, bookmarks:[...]}
   GET    /api/page?book=..&p=..&w=..[&bg=1]  a PDF page as JPEG, rendered from the book itself at the width
@@ -91,6 +92,7 @@ import bookcovers as covers
 import cloud
 import confio
 import diary
+import speak
 import wordcards
 from flights import Flights
 
@@ -155,6 +157,7 @@ def write_json(path, obj):
 DIARY = diary.Diary(os.path.join(NOTES_DIR, "diary.json"), read_json, write_json)
 atexit.register(DIARY.flush)
 CARDS = wordcards.Cards(os.path.join(NOTES_DIR, "cards.json"), read_json, write_json)      # (the words looked up: a card box, five compartments)
+SPEAKER = speak.Speaker(os.path.join(HERE, "cache", "speech"))                # (a sentence read aloud by the Mac's own voices)
 
 
 class _JsonFileCache:
@@ -2154,6 +2157,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if urlparse(self.path).path == "/api/cards":
             card, new = CARDS.add(self.body_json(), diary.day_of(time.time()))
             return self.send_json({"card": card, "new": new}) if card else self.send_json({"error": "no word"}, 400)
+        if urlparse(self.path).path == "/api/speak":
+            n = self.body_json()
+            try:
+                data = SPEAKER.audio(n.get("text"), n.get("lang"), float(n.get("rate") or 1))
+            except (ValueError, TypeError, AttributeError):
+                return self.send_json({"error": "bad request"}, 400)
+            return self.send_bytes(data, "audio/mp4") if data else self.send_json({"error": "no voice"}, 404)
         if urlparse(self.path).path != "/api/notes":
             return self.send_json({"error": "not found"}, 404)
         n = self.body_json()

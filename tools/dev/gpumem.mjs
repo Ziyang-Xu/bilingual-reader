@@ -44,7 +44,7 @@ const SRC = `(() => { const L = window.__src = []; const by = () => new Error().
   return Object.entries(tot).map(([k, v]) => k + ': ' + Math.round(v / 1048576) + ' MB').concat(Object.entries(g).sort((a, b) => b[1].b - a[1].b).slice(0, 60).map(([k, v]) => (v.b / 1048576).toFixed(1).padStart(7) + ' MB  x' + String(v.c).padEnd(3) + k)); };
  const gc_ = () => { try { window.gc(); } catch {} }; })();`;
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/gpumem.`);
-const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`, `--force-device-scale-factor=${DPR}`, `--user-data-dir=${prof}`, '--no-first-run', '--js-flags=--expose-gc', 'about:blank'], { stdio: 'ignore' });
+const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--mute-audio', `--remote-debugging-port=${PORT}`, `--force-device-scale-factor=${DPR}`, `--user-data-dir=${prof}`, '--no-first-run', '--js-flags=--expose-gc', 'about:blank'], { stdio: 'ignore' });
 const foot = () => { try { const rows = (execSync('ps -axo pid,ppid,command') + '').split('\n').filter((l) => l.trim().split(/\s+/)[1] === String(ch.pid));
   const one = (re) => { const l = rows.filter((x) => re.test(x)); return l.map((x) => (execSync(`footprint -p ${x.trim().split(/\s+/)[0]} 2>/dev/null`) + '').match(/phys_footprint: ([\d.]+ \wB)/)?.[1]).join(' + '); };
   return `gpu process ${one(/type=gpu-process/)}, renderers ${one(/type=renderer/)}`; } catch (e) { return String(e).slice(0, 80); } };

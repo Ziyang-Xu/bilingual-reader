@@ -16,7 +16,7 @@ const LAMP = process.env.LAMP === '1';
 const gpu = () => { try { return +execSync('ioreg -r -d 1 -c IOAccelerator', { encoding: 'utf8' }).match(/"Device Utilization %"=(\d+)/)[1]; } catch { return -1; } };
 const gpu0 = gpu();
 const prof = fs.mkdtempSync(`${process.env.TMPDIR || '/tmp'}/perfprof.`);
-const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`,
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--mute-audio', `--remote-debugging-port=${PORT}`,
   `--force-device-scale-factor=${process.env.DPR || 2}`, `--user-data-dir=${prof}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
 const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
