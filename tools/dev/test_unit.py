@@ -287,5 +287,107 @@ class TestNovelTools(unittest.TestCase):
         self.assertTrue(any("Davos-Platz" in m for m in flags["s1"]))
 
 
+class TestDiary(unittest.TestCase):
+    """diary.py: the time between the reader's beats, by day and book; no server, no real notes/."""
+
+    def setUp(self):
+        import diary
+        self.mod, self.files, self.writes = diary, {}, []
+
+        def write(path, obj):
+            self.files[path] = json.loads(json.dumps(obj))
+            self.writes.append(path)
+        self.make = lambda: diary.Diary("d", lambda p, default: self.files.get(p, default), write)
+        import time
+        self.t0 = time.mktime((2026, 12, 24, 10, 0, 0, 0, 0, -1))
+
+    def beats(self, d, book, page, at, n, step=10):
+        for i in range(n):
+            d.beat(book, page, self.t0 + at + i * step)
+
+    def test_a_sitting_is_its_length_and_a_pause_is_not_counted(self):
+        d = self.make()
+        self.beats(d, "a", 7, 0, 31)                      # five minutes
+        self.beats(d, "a", 8, 3600, 7)                    # an hour later, one more
+        d.flush()
+        e = d.days()["2026-12-24"]["a"]
+        self.assertAlmostEqual(e["s"], 360, delta=1)
+        self.assertEqual((e["p"], e["from"], e["to"]), ([7, 8], "10:00", "11:01"))
+        self.assertEqual(self.files["d"]["days"]["2026-12-24"]["a"]["s"], e["s"])
+
+    def test_two_windows_share_one_clock(self):
+        d = self.make()
+        for i in range(60):
+            d.beat("a" if i % 2 else "b", 1, self.t0 + i * 5)
+        self.assertAlmostEqual(sum(e["s"] for e in d.days()["2026-12-24"].values()), 295, delta=6)
+
+    def test_a_page_leafed_past_is_not_read(self):
+        d = self.make()
+        self.beats(d, "a", 1, 0, 3)
+        d.beat("a", 2, self.t0 + 22)                      # (two seconds each)
+        d.beat("a", 3, self.t0 + 24)
+        self.beats(d, "a", 4, 26, 3)
+        self.assertEqual(d.days()["2026-12-24"]["a"]["p"], [1, 4])
+
+    def test_the_night_belongs_to_the_evening(self):
+        d = self.make()
+        self.beats(d, "a", 1, 16 * 3600, 4)               # two in the morning
+        self.assertEqual(list(d.days()), ["2026-12-24"])
+        self.beats(d, "a", 1, 19 * 3600, 4)               # five
+        self.assertEqual(list(d.days()), ["2026-12-24", "2026-12-25"])
+
+    def test_written_once_a_minute_and_read_back(self):
+        d = self.make()
+        self.beats(d, "a", 1, 0, 60)
+        self.assertLessEqual(len(self.writes), 11)
+        d.flush()
+        self.assertAlmostEqual(self.make().days()["2026-12-24"]["a"]["s"], 590, delta=1)
+        self.assertEqual(d.days("2026-12-25"), {})
+
+    def test_a_spoilt_file_is_no_trouble(self):
+        self.files["d"] = {"days": {"2026-12-01": {"a": {"s": "x"}, "b": {"s": 5, "p": [2, "z", 1]}}, "x": 3, "2026-12-02": []}, "k": 1}
+        self.assertEqual(self.make().days(), {"2026-12-01": {"b": {"s": 5, "p": [1, 2], "from": "", "to": ""}}})
+        self.files["d"] = []
+        self.assertEqual(self.make().days(), {})
+
+
+class TestWordCards(unittest.TestCase):
+    """wordcards.py: five compartments, a card known goes back, one forgotten to the front."""
+
+    def setUp(self):
+        import wordcards
+        self.mod, self.file = wordcards, {}
+        self.box = wordcards.Cards("c", lambda p, default: json.loads(json.dumps(self.file or default)), lambda p, obj: self.file.update(json.loads(json.dumps(obj))))
+
+    def test_a_word_has_one_card(self):
+        c, new = self.box.add({"w": "ging", "lemma": "gehen", "zh": "走", "de": "Er ging.", "tr": "他走了。", "book": "b", "page": 7, "sid": "s1", "box": 9}, "2026-12-31")
+        self.assertEqual((new, c["box"], c["due"], c["page"]), (True, 1, "2027-01-01", 7))
+        d, new = self.box.add({"w": "Gehen", "lemma": "Gehen"}, "2027-01-02")
+        self.assertEqual((new, d["id"], len(self.box.all())), (False, c["id"], 1))
+        self.assertEqual(self.box.add({"w": "  "}, "2027-01-02"), (None, False))
+
+    def test_known_five_times_and_forgotten_once(self):
+        cid, day, dues = self.box.add({"w": "x"}, "2026-01-01")[0]["id"], "2026-01-02", []
+        for _ in range(4):
+            c = self.box.change(cid, {"ok": True}, day)
+            dues.append(c["due"]); day = c["due"]
+        self.assertEqual(dues, ["2026-01-05", "2026-01-12", "2026-01-28", "2026-03-04"])
+        self.assertEqual(self.box.change(cid, {"ok": True}, day)["box"], self.mod.LEARNT)
+        c = self.box.change(cid, {"ok": False}, "2026-05-01")
+        self.assertEqual((c["box"], c["due"], [a[1] for a in c["asked"]]), (1, "2026-05-02", [1, 1, 1, 1, 1, 0]))
+
+    def test_written_on_and_thrown_away(self):
+        cid = self.box.add({"w": "x"}, "2026-01-01")[0]["id"]
+        self.assertEqual(self.box.change(cid, {"note": "n", "w": "y", "box": 4}, "2026-01-01")["note"], "n")
+        self.assertEqual((self.box.all()[0]["w"], self.box.all()[0]["box"]), ("x", 1))
+        self.assertIsNone(self.box.change("none", {"ok": True}, "2026-01-01"))
+        self.assertEqual((self.box.drop(cid), self.box.drop(cid), self.box.all()), (True, False, []))
+
+    def test_a_spoilt_file_is_no_trouble(self):
+        good = {"id": "1", "w": "a", "box": 40, "due": "x", "asked": [["2026-01-01", 1], 3]}
+        self.assertEqual([(c["box"], c["due"], len(c["asked"])) for c in self.mod.clean({"cards": [good, good, {"id": "2"}, 7]})["cards"]], [(6, "1970-01-01", 1)])
+        self.assertEqual(self.mod.clean([]), {"cards": []})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

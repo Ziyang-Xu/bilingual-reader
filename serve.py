@@ -15,6 +15,9 @@ API (all JSON):
   POST   /api/notes                          create  {book, page, anchors:[{page,sid,en,zh}], text, tags}
   PUT    /api/notes/<id>                     update  {text, tags}
   DELETE /api/notes/<id>
+  GET    /api/diary[?from=..&to=..]          the reading diary, by day and book (diary.py) -> {today, days}
+  GET    /api/cards, POST /api/cards {w, lemma, zh, de, tr, book, page, sid}, PUT /api/cards/<id> {ok | note | zh}, DELETE /api/cards/<id>
+                                             the words looked up, on cards (wordcards.py) -> {today, cards} | {card, new} | card
   GET    /api/state, PUT /api/state          reading progress + bookmarks {progress:{book:page}, bookmarks:[...]}
   GET    /api/page?book=..&p=..&w=..[&bg=1]  a PDF page as JPEG, rendered from the book itself at the width
                                              the screen needs (bg=1: with its text painted over, under the
@@ -53,6 +56,7 @@ No book is translated unless asked for: every book of the library is made ready 
 ones (a book is one or the other: the reader's choice, the other's pages stay on disk).
 
 Notes and state live in notes/ (plain JSON, written atomically, previous version kept as .bak)."""
+import atexit
 from bisect import bisect_right
 import concurrent.futures
 import contextlib
@@ -86,6 +90,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 import bookcovers as covers
 import cloud
 import confio
+import diary
+import wordcards
 from flights import Flights
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -144,6 +150,11 @@ def write_json(path, obj):
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+DIARY = diary.Diary(os.path.join(NOTES_DIR, "diary.json"), read_json, write_json)
+atexit.register(DIARY.flush)
+CARDS = wordcards.Cards(os.path.join(NOTES_DIR, "cards.json"), read_json, write_json)      # (the words looked up: a card box, five compartments)
 
 
 class _JsonFileCache:
@@ -1787,6 +1798,7 @@ def not_modified_since(header, mtime):
 
 _EPUB_PATH_RE = re.compile(r"/data/([\w.-]+)/book/(.+)")
 _NOTES_PATH_RE = re.compile(r"/api/notes/(\w+)")
+_CARDS_PATH_RE = re.compile(r"/api/cards/(\w+)")
 
 
 # ---------------------------------------------------------------- HTTP
@@ -2026,6 +2038,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(_JSON_CACHE.get(NOTES, []))
         if u.path == "/api/titles":
             return self.send_json(_JSON_CACHE.get(TITLES, {}))
+        if u.path == "/api/cards":
+            return self.send_json({"today": diary.day_of(time.time()), "cards": CARDS.all()})
+        if u.path == "/api/diary":
+            q = parse_qs(u.query)
+            return self.send_json({"today": diary.day_of(time.time()), "days": DIARY.days(q.get("from", [""])[0], q.get("to", ["9999"])[0])})
         if u.path == "/api/state":
             return self.send_json(_JSON_CACHE.get(STATE, {"progress": {}, "bookmarks": []}))
         if u.path == "/api/shelves":
@@ -2124,6 +2141,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if n.get("input"):
                     r["input"] = now
                 write_json(READING, r)
+            page = n.get("page")
+            DIARY.beat(str(n["book"])[:200] if n.get("book") else None, page if isinstance(page, int) else None, now)
             return self.send_json({})
         if urlparse(self.path).path == "/api/prepare":
             return self.send_json(*prepare_book(self.body_json()))
@@ -2132,6 +2151,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if urlparse(self.path).path == "/api/drive":
             self.body_json()
             return self.send_json({"started": cloud.start_provider()})
+        if urlparse(self.path).path == "/api/cards":
+            card, new = CARDS.add(self.body_json(), diary.day_of(time.time()))
+            return self.send_json({"card": card, "new": new}) if card else self.send_json({"error": "no word"}, 400)
         if urlparse(self.path).path != "/api/notes":
             return self.send_json({"error": "not found"}, 404)
         n = self.body_json()
@@ -2177,6 +2199,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.set_native(self.body_json())
         if path == "/api/translate":
             return self.set_translate(self.body_json())
+        m = _CARDS_PATH_RE.fullmatch(path)
+        if m:
+            card = CARDS.change(m.group(1), self.body_json(), diary.day_of(time.time()))
+            return self.send_json(card) if card else self.send_json({"error": "no such card"}, 404)
         m = _NOTES_PATH_RE.fullmatch(path)
         if not m:
             return self.send_json({"error": "not found"}, 404)
@@ -2221,6 +2247,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_json({"ok": True, "translate": cfg["translate"]})
 
     def do_DELETE(self):
+        m = _CARDS_PATH_RE.fullmatch(urlparse(self.path).path)
+        if m:
+            return self.send_json({"ok": True}) if CARDS.drop(m.group(1)) else self.send_json({"error": "no such card"}, 404)
         m = _NOTES_PATH_RE.fullmatch(urlparse(self.path).path)
         if not m:
             return self.send_json({"error": "not found"}, 404)
