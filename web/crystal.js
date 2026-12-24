@@ -15,8 +15,8 @@
 // World coordinates are three's (shelf.js): its mm (X across, Y to the window, Z up off the desk)
 // scaled by S, so directions in the one are directions in the other.
 import * as THREE from './vendor/three.module.js';
-import { ROOM } from './chamber.js?v=1798088355';
-import { along, roomLight } from './daytime.js?v=1798088355';
+import { ROOM } from './chamber.js?v=1798093056';
+import { along, roomLight } from './daytime.js?v=1798093056';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -644,7 +644,7 @@ export function makeCrystals(kit) {
       const o = new THREE.Mesh(pageGeo, m);
       o.frustumCulled = false; o.renderOrder = 40 + i * .1 + n * .01; o.name = what;
       pageLight.add(o);
-      onPages.push({ o, first: n === 0, inScene: [src, dst] });
+      onPages.push({ o, first: n === 0, inScene: [src, dst], order: o.renderOrder });
     });
     const decals = ['shade', 'light', 'spark'].map((what, i) => {
       const m = own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: decalU, vertexShader: DECAL_VS, fragmentShader: decalFS(what),
@@ -659,13 +659,15 @@ export function makeCrystals(kit) {
   pageLight.visible = false;
   grp.add(pageLight);
   let lightOn = false, openBook = null;
-  // w: a page's width, h: its height (mm), z: the world height they lie at; null: no open book there
+  // w: a page's width, h: its height (mm), z: the world height they lie at; null: no open book there.
+  // (deck: one slide's sheet, not two pages; drawn after the vignette, as those sheets are, book.js sheetMesh)
   function pages(book) {
     openBook = book;
     if (book) {
       const o = mm(0, 0, 0);
       pageLight.position.set(o.x, o.y, book.z);
-      pageLight.scale.set(2 * book.w * S, book.h * S, 1);
+      pageLight.scale.set((book.deck ? 1 : 2) * book.w * S, book.h * S, 1);
+      for (const { o: q, order } of onPages) q.renderOrder = order + (book.deck ? 1000 : 0);
     }
     pageLight.visible = !!openBook && lightOn;
   }

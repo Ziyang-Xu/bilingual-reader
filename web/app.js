@@ -795,8 +795,8 @@ async function openNow(id, page, sid, stale) {
   // (the drawer shut first: the book on the table is the one in the full window, its pictures had)
   if (anim && S.book) await shutDrawer();
   // (the bookcase looked at, and no book on a table to be put back: it goes first)
-  // (a slide deck's sheet on the desk there: put away as a book is, book.js leaveSheets)
-  const sheets = anim && !!BookAnim.fromSheets?.();
+  // (a slide deck, read or its sheets on the desk there: put away in its volume, book.js leaveDeck)
+  const sheets = anim && !!S.book && !!BookAnim.fromSheets?.();
   if (window.BookAnim?.shelfOpen() && !(anim && (BookAnim.ok() || sheets))) await BookAnim.closeShelfNow();
   if (!page) page = await savedPage(id);            // resume where reading stopped
   if (stale()) return;
@@ -880,6 +880,8 @@ function nameBook(on) {
     for (const r of $(pane).children) r.style.viewTransitionName = '';
     if (on && rows.length === 1) rows[0].style.viewTransitionName = n;
   }
+  // (a slide's others about it, deck.js: the pile and the stack go with it. In the window's picture they stood there at their new size at once)
+  for (const [k, n] of [['deck-pile', 'vt-pile'], ['deck-stack', 'vt-stack']]) for (const el of $('pagebox').getElementsByClassName(k)) el.style.viewTransitionName = on && isDeck() ? n : '';
   for (const [id, n] of [['bookShadow', 'vt-shadow'], ['bookCase', 'vt-case'], ['bookMark', 'vt-ribbon']]) {
     const el = $(id);
     if (el) el.style.viewTransitionName = on && !el.hidden && isBook() ? n : '';
@@ -951,8 +953,9 @@ async function steady(render, kind = 'steady') {
     await Promise.race([shown().then(stood), new Promise((r) => setTimeout(r, 2500))]);
     window.DeskWatch?.refresh?.();                     // (drawn where it lies now, for the new picture)
     nameBook(true);
-    // (the true book is the desk's own picture, live and not yet moved: nothing of the window as it was to be faded over it, twice there)
-    if (/^drawer/.test(kind) && document.body.classList.contains('bk-true')) document.documentElement.dataset.vtlive = '1';
+    // (the true book is the desk's own picture, live and not yet moved: nothing of the window as it was to be faded over it, twice there; and
+    // so is the desk a slide lies on)
+    if (/^drawer/.test(kind) && (document.body.classList.contains('bk-true') || (isDeck() && document.documentElement.dataset.desk))) document.documentElement.dataset.vtlive = '1';
     if (rec) rec.after = bookParts();
   });
   if (rec) vt.ready.then(() => { rec.anims = vtAnims(); (window.__vtLog ||= []).push(rec); }, () => {});
@@ -1159,7 +1162,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798088355';
+    el.src = 'pagecurl.js?v=1798093056';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);
@@ -1794,6 +1797,7 @@ async function openUnit(i, sid, keepScroll, turn = 0) {
     // They come in as the old ones go (bookTurn).
     if (turning.length) for (const e of [origRow, transRow]) e?.querySelector(':scope > .edges')?.classList.add('wait');
   }
+  if (deck) { origRow.classList.add('deck-row'); window.BookAnim?.deckLit?.(); }   // (the room's light on the sheet from the first, placed in its own row)
   S.built?.();
   await Promise.race([Promise.all(origJobs), again]);
   if (token !== S.token) return;

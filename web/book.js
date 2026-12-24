@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798088355';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798088355';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798088355';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798088355';
-import { viewReady } from './outdoor.js?v=1798088355';
-import { mountsReady } from './mounts.js?v=1798088355';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798088355';
-import { ROOM, MAP_ON } from './chamber.js?v=1798088355';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798088355';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798088355';
-import { outOf } from './cull.js?v=1798088355';
-import { letGo } from './letgo.js?v=1798088355';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798088355';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798088355';
+import { deskLamp } from './desklamp.js?v=1798093056';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798093056';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798093056';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798093056';
+import { viewReady } from './outdoor.js?v=1798093056';
+import { mountsReady } from './mounts.js?v=1798093056';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798093056';
+import { ROOM, MAP_ON } from './chamber.js?v=1798093056';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798093056';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798093056';
+import { outOf } from './cull.js?v=1798093056';
+import { letGo } from './letgo.js?v=1798093056';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798093056';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798093056';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798088355';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798088355';
-import { deskWatch } from './deskwatch.js?v=1798088355';
-import { makePost } from './post.js?v=1798088355';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798088355';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798093056';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798093056';
+import { deskWatch } from './deskwatch.js?v=1798093056';
+import { makePost } from './post.js?v=1798093056';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798093056';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -451,9 +451,7 @@ function realCover(x, w, h, title, info, img) {
   let fs = Math.min(w * .062, room * .4), lines = [];
   for (;;) {
     x.font = `${fs}px ${face}`; x.letterSpacing = parts.latin ? `${(fs * .05).toFixed(1)}px` : '0px';
-    lines = []; let cur = '';
-    for (const t of parts.latin ? text.split(/\s+/) : [...text]) { const n = cur ? (parts.latin ? cur + ' ' + t : cur + t) : t; if (x.measureText(n).width > maxW && cur) { lines.push(cur); cur = t; } else cur = n; }
-    if (cur) lines.push(cur);
+    lines = linesOf(x, text, parts.latin, maxW);
     if ((lines.length <= 2 && lines.every((l) => x.measureText(l).width <= maxW)) || fs < 7) break;
     fs *= .92;
   }
@@ -486,15 +484,7 @@ function coverMade(w, h, title, scale) {
     x.save(); x.translate(sx > 0 ? m2 + 3 : w - m2 - 3, sy > 0 ? m2 + 3 : h - m2 - 3); x.scale(sx, sy);
     cornerPiece(x, cs); x.restore();
   }
-  const parens = [...title.matchAll(/[(（]([^)）]*)[)）]/g)].map((mm) => mm[1].trim());
-  const author = parens.find((a) => a && !/^(pdf|epub|mobi|azw3?|djvu|txt|scan(ned)?)$/i.test(a)) || '';
-  let main = title.replace(/\s*[(（][^)）]*[)）]/g, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || title, subt = '';
-  const cut = /\s*[:：]\s*|\s+[—–-]\s+/.exec(main) || /\s(?=The\s)/.exec(main.slice(8));
-  if (cut) {
-    const at = cut.index + (cut.input === main ? 0 : 8);
-    [main, subt] = [main.slice(0, at).trim(), main.slice(at + cut[0].length).trim()];
-  }
-  const latin = !/[㐀-鿿]/.test(main);
+  const { main, subt, author, latin } = titleParts(title);
   const face = latin ? 'Baskerville, "Libre Baskerville", Georgia, serif' : '"KingHwa_OldSong", "Songti SC", serif';
   const maxW = w - 2 * m2 - w * .2;
   x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -503,19 +493,14 @@ function coverMade(w, h, title, scale) {
     for (;;) {
       x.font = `${style}${fs}px ${face}`;
       x.letterSpacing = latin ? `${(fs * spacing).toFixed(1)}px` : '0px';
-      lines = []; let cur = '';
-      for (const t of latin ? text.split(/\s+/) : [...text]) {
-        const nxt = cur ? (latin ? cur + ' ' + t : cur + t) : t;
-        if (x.measureText(nxt).width > maxW && cur) { lines.push(cur); cur = t; } else cur = nxt;
-      }
-      if (cur) lines.push(cur);
+      lines = linesOf(x, text, latin, maxW);
       if ((lines.length <= most && lines.every((l) => x.measureText(l).width <= maxW)) || fs < 9) break;
       fs *= .92;
     }
     return { lines, fs, font: x.font, ls: x.letterSpacing };
   }
   const T = setLines(latin ? main.toUpperCase() : main, w * .075, 3);
-  const Sb = subt ? setLines(subt, T.fs * .62, 3, 'italic ', .01) : null;
+  const Sb = subt ? setLines(subt, T.fs * .62, 3, latin ? 'italic ' : '', .01) : null;
   const lhT = T.fs * 1.3, lhS = Sb ? Sb.fs * 1.35 : 0;
   const gap = Sb ? T.fs * .9 : 0;
   const blockH = T.lines.length * lhT + gap + (Sb ? Sb.lines.length * lhS : 0);
@@ -563,9 +548,27 @@ function coverMade(w, h, title, scale) {
   x.globalCompositeOperation = 'source-over';
   return c;
 }
+// a title in lines no wider than maxW, in the font x has set: between words, or between Chinese characters, a word or a figure among them
+// whole, no line begun by a stop; and as even as they come, not a last character on a line of its own
+const ATOMS = /[\p{Script=Latin}\d][\p{Script=Latin}\d.'’&\/-]*[，。、；：！？）》」』]*|\s+|.[，。、；：！？）》」』]*/gu;
+function linesOf(x, text, latin, maxW) {
+  const atoms = latin ? text.split(/\s+/).map((t, i) => (i ? ' ' : '') + t) : text.match(ATOMS) || [''], wide = (t) => x.measureText(t.trim()).width;
+  const set = (max) => {
+    const out = []; let cur = '';
+    for (const t of atoms) { if (cur && wide(cur + t) > max) { out.push(cur.trim()); cur = t; } else cur += t; }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  };
+  let lines = set(maxW);
+  const n = lines.length, most = Math.max(maxW, ...lines.map(wide));   // (a word wider than all: as wide as it is)
+  for (let m = maxW * .97; n > 1 && m > maxW * .4; m -= maxW * .03) { const l = set(m); if (l.length > n || Math.max(...l.map(wide)) > most) break; lines = l; }
+  return lines;
+}
 // the title of a cloth binding (binding.js): gilt in the black cartouche across the acanthus, the
 // subtitle under it on the cloth, a medallion with its initial below, the author at the panel's foot
 function titleParts(title) {
+  const read = window.BookNames?.read(title)?.board;           // (a file's name read as the book it is: 宋史, its volume and its editors)
+  if (read) return { main: read[0], subt: read[1], author: read[2], latin: !/[㐀-鿿]/.test(read[0]) };
   const parens = [...title.matchAll(/[(（]([^)）]*)[)）]/g)].map((mm) => mm[1].trim());
   const author = parens.find((a) => a && !/^(pdf|epub|mobi|azw3?|djvu|txt|cbz|scan(ned)?)$/i.test(a)) || '';
   let main = title.replace(/\s*[(（][^)）]*[)）]/g, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || title, subt = '';
@@ -585,12 +588,7 @@ function coverTitle(c, x, w, h, title, G) {
     for (;;) {
       x.font = `${style}${fs}px ${face}`;
       x.letterSpacing = latin ? `${(fs * spacing).toFixed(1)}px` : '0px';
-      lines = []; let cur = '';
-      for (const t of latin ? text.split(/\s+/) : [...text]) {
-        const nxt = cur ? (latin ? cur + ' ' + t : cur + t) : t;
-        if (x.measureText(nxt).width > maxW && cur) { lines.push(cur); cur = t; } else cur = nxt;
-      }
-      if (cur) lines.push(cur);
+      lines = linesOf(x, text, latin, maxW);
       if ((lines.length <= most && lines.every((l) => x.measureText(l).width <= maxW)) || fs < 8) break;
       fs *= .92;
     }
@@ -614,7 +612,7 @@ function coverTitle(c, x, w, h, title, G) {
   let y = cy + ch / 2 + h * .035;
   // the subtitle, smaller, on the cloth of the panel
   if (subt) {
-    const Sb = fit(subt, T.fs * .55, 4, pw * .86, 'italic ', .01), ls = Sb.fs * 1.32;
+    const Sb = fit(subt, T.fs * .55, 4, pw * .86, latin ? 'italic ' : '', .01), ls = Sb.fs * 1.32;
     x.font = Sb.font; x.letterSpacing = Sb.ls;
     Sb.lines.forEach((l, i) => pressed(l, cx, y + ls * (i + .5), Sb.fs));
     y += Sb.lines.length * ls + h * .02;
@@ -674,7 +672,7 @@ export function letteringOf(title) {
   if (vol) return `${vol[1].trim()}·${vol[2]}`;
   const t = (title || '').replace(/\s*[(（][^)）]*[)）]/g, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || title;
   const main = t.split(/\s*[:：]\s*|\s+[—–-]\s+/)[0];
-  const cut = main.replace(/^\d{1,3}[\s.．、-]*(?=[㐀-鿿])/, '').replace(/(?:英文|中文|精装|平装)版.*$/, '').trim();   // (a file's running number, its edition)
+  const cut = main.replace(/^\d{1,3}[\s.．、-]*(?=[㐀-鿿])/, '').replace(/(?:英文|中文|精装|平装)版.*$/, '').replace(/([㐀-鿿])\s*\.?(?:pdf|epub)$/i, '$1').trim();   // (a file's running number, its edition, its kind)
   return cut.length > 1 ? cut : main;
 }
 // The spine's leather, tooled: gilt rules by its bands, a darker label with the title down it (read
@@ -1092,7 +1090,7 @@ void main() {
   gl_Position = projectionMatrix * q;
 }`;
 const litFS = () => `
-uniform sampler2D map; uniform vec3 L; uniform float opacity, relative, k, lo, bias, plain; uniform vec3 tint;
+uniform sampler2D map; uniform vec3 L; uniform float opacity, relative, k, lo, bias, most; uniform vec3 tint;
 #ifdef INK
 uniform sampler2D ink;
 #endif
@@ -1206,15 +1204,14 @@ vec4 surfaceAt(vec4 tx, vec3 n, float rr) {
     const vec3 blank = vec3(${PAPER.map((v) => (v / 255).toFixed(5)).join(', ')});
     // (as dim as it gets, in the colour of what light there is where the lamp's does not reach: a plain grey there was a cold blue beside the lit page)
     vec3 least = lampS.w > 0.5 ? mix(roomTint / max(dot(roomTint, vec3(0.299, 0.587, 0.114)), 0.01), vec3(1.0), camK) : vec3(1.0);
-    shown = tx.rgb * max(studyTone(blank * shown / max(tx.rgb, vec3(0.002))) / blank, ${DIMMEST.toFixed(3)} * least);
+    // (most: a slide has its paper's white already, and the reader's light only takes from it, deckLit: 1 square over it)
+    shown = tx.rgb * clamp(studyTone(blank * shown / max(tx.rgb, vec3(0.002))) / blank, ${DIMMEST.toFixed(3)} * least, vec3(most));
   } else {
     // (metal keeps its colour as it brightens: toned channel by channel, and its glints laid most on the channels with
     // room left, gilding under a candle turned from gold to a pale green)
     float most = max(shown.r, max(shown.g, shown.b));
     shown = mix(studyTone(shown), shown * (studyTone(vec3(most)).r / max(most, 1e-3)), 0.5 * metal);
   }
-  // (plain: a slide as the reader shows it, the room's light not on it there: 1 square over it, 0 risen)
-  if (plain > 0.0) shown = mix(shown, tx.rgb, plain);
   // (lift: polished metal by a lit wall mirrors it from underneath, warm while the candles burn,
   // where a lamp's or a flame's light does not reach: without it the wall candles' drip pans were
   // black discs under them)
@@ -1270,7 +1267,7 @@ function litMat(tex, o = {}) {
   const opaque = !!o.opaque || !!o.solid;
   return new THREE.ShaderMaterial({
     uniforms: { map: { value: tex }, L: { value: new THREE.Vector3(0, 0, 1) }, opacity: { value: 1 },
-      relative: { value: o.relative ? 1 : 0 }, plain: { value: 0 }, k: { value: o.k ?? .55 }, lo: { value: o.lo ?? .3 },
+      relative: { value: o.relative ? 1 : 0 }, most: { value: 9 }, k: { value: o.k ?? .55 }, lo: { value: o.lo ?? .3 },
       tint: { value: new THREE.Vector3(1, 1, 1) }, bias: { value: o.bias ?? 0 },
       occ: { value: new THREE.Vector2(...(o.occ || [0, 0])) },
       gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 }, sunK: { value: o.sunK ?? 1 },
@@ -1538,6 +1535,21 @@ function tableTiles() {
 // zoom: the window's plane keeps its scale, only its depth is seen more or less), and that is how it
 // is written here (pinhole). k = 1: the eye at infinity, nothing of depth.
 const EYE = { x: 0, y: 0 };
+// where one looks from, risen over what is read: over its middle. At once while that is not seen (square over the page, or standing before
+// the window or the cases), else gone over to with the next moves (tween): a deck lies further right than a book, and the desk started
+// aside as the one was taken up after the other
+let eyeWay = null;
+function eyeOver(g) {
+  EYE.y = innerHeight * .6;
+  eyeWay = EYE.x && mounted && cam.k < 1 && cam.u < 1 && Math.abs(g.X - EYE.x) > .5 ? { from: EYE.x, to: g.X, ms: 0 } : null;
+  if (!eyeWay) EYE.x = g.X;
+}
+function eyeStep(dt) {
+  if (!eyeWay) return;
+  const t = Math.min(1, (eyeWay.ms += dt) / 900);
+  EYE.x = eyeWay.from + (eyeWay.to - eyeWay.from) * inout(t);
+  if (t === 1) eyeWay = null;
+}
 // the pinhole of a view (zoom, k, D): 1 / its distance from the window's plane (0: orthographic), its lens
 const pinhole = (zoom, k, D) => ({ invD: (1 - k) / D, z: (1 - k) * zoom + k });
 function project(cam, zoom, k, eye = [EYE.x, EYE.y], D = innerHeight * 2.6) {
@@ -2708,7 +2720,7 @@ function frame(region = null, crop = null) {
   if (!R) return;
   if (!region && !crop) deskStill = '';                // (the desk's whole picture no longer the last drawn)
   if (scene) scene.root.updateMatrixWorld(true);
-  if (sheets) for (const m of sheets.mats) m.uniforms.plain.value = clamp01(cam.k);
+  if (sheets) for (const m of sheets.mats) m.uniforms.most.value = roomLit() ? 1 : 9;   // (no lighter than its own paper, as in the reader)
   const now = performance.now(), u = cam.u, study = !!shelf?.grp.parent;
   const ph = phase(now), lampOn = window.Lamp?.on?.(), lit = study && roomLit();
   const lights = study && (lit || u > 1e-3);
@@ -2918,6 +2930,7 @@ function pose() {
   _v.makeTranslation(c[0], -c[1], z * f).multiply(_t.makeRotationFromQuaternion(_q)).multiply(_t.makeScale(k, k, k)).multiply(_t.makeTranslation(-E.x, -E.y, -E.z));
   return { zoom: z, eye: c, D: f };
 }
+let tickAt = 0;                                       // (when a tween last drew)
 function tween(ms, f, run) {
   return new Promise((res) => {
     const slow = window.__bkSlow || +localStorage.getItem('bkSlow') || 1;
@@ -2928,8 +2941,9 @@ function tween(ms, f, run) {
     let el = null, last = 0;
     const tick = (now) => {
       if (cur !== run) return res();
-      el = el === null ? 0 : el + Math.min(now - last, 34) * (rushed ? 3 : 1);
-      last = now;
+      const dt = el === null ? 0 : Math.min(now - last, 34) * (rushed ? 3 : 1);
+      el = (el ?? 0) + dt; eyeStep(run.skip ? 1e6 : dt);
+      last = tickAt = now;
       const t = run.skip ? 1 : clamp01(el / (ms * slow));
       if (shelf?.grp.parent) shelf.step(now);
       f(t, now); frame();
@@ -3093,35 +3107,64 @@ const deckUp = () => document.body.classList.contains('deck');
 // pictures are the reader's, taken from its page as it stands, and lit as a book's pages are (relative): square over them they are
 // the reader's to the pixel. Made as the camera leaves or comes back, gone with the scene (unmount) or as a book is taken up.
 let sheets = null;
+const fibres = Object.assign(new Image(), { src: 'img/paper.svg' });
+// (in the window's px as the reader has the desk, at the height a sheet lies)
+function sheetRoot() {
+  const rv = { ...RV }, zt = RV.zt ?? -2, root = new THREE.Group();
+  root.position.set(innerWidth / 2 - rv.x / rv.m, -innerHeight / 2 + rv.y / rv.m, TABLE_Z - zt / rv.m);
+  root.scale.setScalar(1 / rv.m);
+  return root;
+}
+function sheetMesh(tex, w, h, order) {
+  const geo = new THREE.PlaneGeometry(w, h), uv = geo.attributes.uv, n = uv.count;
+  for (let i = 0; i < n; i++) uv.setY(i, 1 - uv.getY(i));            // (the pictures' first row is their head)
+  geo.setAttribute('rest', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [0, 0, 1]).flat(), 3));
+  const mat = litMat(tex, { relative: true });
+  // (a fraction of a px over each other and the table: which is over which is told by their order, not by depth from across the room)
+  mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -4 * order;
+  const m = new THREE.Mesh(geo, mat);
+  m.frustumCulled = false; m.renderOrder = 1001 + order * .1;         // (after the vignette: it is not on the reader's slide, which these are square over)
+  return m;
+}
+// a deck's sheet as the reader shows it, its theme with it: w × h, d px to a css px (img: its picture, or a finer one: the reading glass, magnifier.js)
+function sheetFace(img, el, w, h, d) {
+  const [c, x] = canvas(w, h, d), f = getComputedStyle(el).filter;
+  if (f && f !== 'none') x.filter = f;
+  x.fillStyle = getComputedStyle(el).backgroundColor; x.fillRect(0, 0, w, h);
+  if (img?.complete && img.naturalWidth) x.drawImage(img, 0, 0, w, h);
+  // (the paper's own fibres over it, as the page has them: style.css, .sheet::before. Without them the slide went a shade whiter as the camera left it)
+  if (fibres.naturalWidth && /paper\.svg/.test(getComputedStyle(el, '::before').backgroundImage)) {
+    x.globalCompositeOperation = 'multiply';
+    for (let gy = 0; gy < h; gy += 320) for (let gx = 0; gx < w; gx += 320) x.drawImage(fibres, gx, gy, 320, 320);
+    x.globalCompositeOperation = 'source-over';
+  }
+  x.filter = 'none';
+  // (its picture not to be had, its book in the cloud: what is said on it instead, app.js, where it stands)
+  for (const note of el.querySelectorAll(':scope > .no-page')) {
+    const at = el.getBoundingClientRect(), k = w / at.width, css = getComputedStyle(note), r = document.createRange();
+    x.font = `${css.fontSize} ${css.fontFamily}`; x.letterSpacing = css.letterSpacing; x.fillStyle = css.color;
+    for (const q of note.childNodes) {
+      if (q.nodeType !== 3) continue;
+      r.selectNodeContents(q); const b = r.getBoundingClientRect();
+      x.fillText(q.data, (b.left - at.left) * k, (b.top - at.top) * k + x.measureText(q.data).fontBoundingBoxAscent);
+    }
+  }
+  x.strokeStyle = 'rgba(70,45,15,.55)'; x.lineWidth = 1; x.strokeRect(.5, .5, w - 1, h - 1);
+  return c;
+}
 function sheetsMade() {
   sheetsDrop();
   const g = deckUp() && R ? deckGeom() : null, box = document.getElementById('pagebox');
   const top = box?.querySelector(':scope > .row:not(.turning) .sheet:not(.blank)'), im = top?.querySelector('img');
-  if (!g || !im?.complete || !im.naturalWidth) return null;          // (no picture of it yet: the desk without it, as before)
-  const dpr = devicePixelRatio || 1, rv = { ...RV }, zt = RV.zt ?? -2, root = new THREE.Group(), mats = [];
-  root.position.set(innerWidth / 2 - rv.x / rv.m, -innerHeight / 2 + rv.y / rv.m, TABLE_Z - zt / rv.m);
-  root.scale.setScalar(1 / rv.m);
+  if (!g || !(im?.complete && im.naturalWidth) && !top?.querySelector('.no-page')) return null;          // (no picture of it yet: the desk without it, as before)
+  const dpr = devicePixelRatio || 1, root = sheetRoot(), mats = [];
   const lay = (tex, w, h, { x = 0, y = 0, a = 0, z = 0 }, order) => {
-    const geo = new THREE.PlaneGeometry(w, h), uv = geo.attributes.uv, n = uv.count;
-    for (let i = 0; i < n; i++) uv.setY(i, 1 - uv.getY(i));          // (the pictures' first row is their head)
-    geo.setAttribute('rest', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [0, 0, 1]).flat(), 3));
-    const mat = litMat(tex, { relative: true });
-    // (a fraction of a px over each other and the table: which is over which is told by their order, not by depth from across the room)
-    mat.polygonOffset = true; mat.polygonOffsetFactor = -1; mat.polygonOffsetUnits = -4 * order;
-    const m = new THREE.Mesh(geo, mat);
+    const m = sheetMesh(tex, w, h, order);
     m.position.set(g.X + x, -(g.Y + g.H / 2 + y), z); m.rotation.z = -a * Math.PI / 180;
-    m.frustumCulled = false; m.renderOrder = 1001 + order * .1;   // (after the vignette: it is not on the reader's slide, which these are square over)
     m.userData.at = { x, y, a, X: m.position.x, Y: m.position.y };
-    mats.push(mat); root.add(m);
+    mats.push(m.material); root.add(m);
   };
-  const paint = (img, el) => {                                       // (a sheet's face as the reader shows it, its theme with it)
-    const [c, x] = canvas(g.W, g.H, dpr), f = getComputedStyle(el).filter;
-    if (f && f !== 'none') x.filter = f;
-    x.fillStyle = getComputedStyle(el).backgroundColor; x.fillRect(0, 0, g.W, g.H);
-    if (img?.complete && img.naturalWidth) x.drawImage(img, 0, 0, g.W, g.H);
-    x.filter = 'none'; x.strokeStyle = 'rgba(70,45,15,.55)'; x.lineWidth = 1; x.strokeRect(.5, .5, g.W - 1, g.H - 1);
-    return texOf(c);
-  };
+  const paint = (img, el) => texOf(sheetFace(img, el, g.W, g.H, dpr));
   const soft = () => {                                               // (the shade about a sheet: style.css .pile-sheet's)
     const pad = 30, [c, x] = canvas(g.W + 2 * pad, g.H + 2 * pad, .5);
     x.filter = 'blur(3.5px)'; x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(pad, pad + 6, g.W, g.H);
@@ -3150,44 +3193,85 @@ function sheetsMade() {
   };
   return sheets = { root, mats, spread };
 }
-function sheetsDrop() {
-  const q = sheets; sheets = null;
+function sheetsDrop() { sheetsGone(sheets); sheets = null; }
+function sheetsGone(q) {
   if (!q) return;
   R?.scene.remove(q.root);
   for (const m of q.root.children) { m.geometry.dispose(); m.material.uniforms.map.value.dispose(); m.material.dispose(); }
 }
-// the slide put away for a book chosen in the study: it goes from the desk, its deck back among the desk's books, and the camera
-// comes down to them where the next is one of them. Returns where the next is taken from, as close() does
-async function leaveSheets(next, plan, stale) {
-  const id = S.book.id, run = cur = { skip: false, shelf: true };
-  const sh = await ensureShelf(true, plan?.before || null).catch((e) => { console.warn('shelf', e); return null; });
-  if (cur !== run) return 'shelf';
-  if (stale?.()) { cur = null; return 'stale'; }
-  const nx = sh?.byId.get(next), fromDesk = !!(nx && plan?.fromPile && nx.desk);
-  sheetsFade();
-  if (plan) sh?.setDesk(plan.after, { animate: true, fall: true, keep: fromDesk ? next : null });
-  sh?.hide(id, false);
-  if (fromDesk) {
-    stg(run, 's-down');
-    cam.zoom = ZOOM; cam.k = 0;
-    await tween(1350, (t) => { cam.u = 1 - inout(t); }, run);
-    if (cur !== run) return 'pile';
-    cam.u = 0;
-  }
-  cur = null;
-  return fromDesk ? 'pile' : 'shelf';
+// The room's light on a deck's sheets in the reader, as on a book's pages (roomTake): a white sheet as large as the window laid where
+// the slide lies, for the frame its light is taken from alone, and that picture kept. Each sheet carries
+// it as it falls where it lies, a picture over it that multiplies (deckLit; style.css .sheet-light): laid over the window, as a
+// book's, it stayed behind as a sheet was taken up. Before, the lamp's own sheet lay over all of the window, the desk with it,
+// which is lit in its own scene: twice as dark by night; and the slide, on its way to the study, went white
+let blank = null, deckSheet = null, deckAt = null, deckOver = null;   // (deckAt: where the slide lay as it was taken)
+function blankShow(on) {
+  sheetsGone(blank); blank = null;
+  if (!on) return;
+  blank = { root: sheetRoot() };
+  const [c, x] = canvas(4, 4, 1);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 4, 4);         // (white, as a slide is: the picture of it is then what the light does to it)
+  const m = sheetMesh(texOf(c, { mip: false }), innerWidth * 1.1, innerHeight * 1.1, 1);
+  m.position.set(innerWidth / 2, -innerHeight / 2, 0);
+  blank.root.add(m); R.scene.add(blank.root); blank.root.updateMatrixWorld(true);
 }
-// (a book taken up in the study: the sheets go from the desk as it comes; the tween under way draws them)
-function sheetsFade(ms = 350) {
-  const q = sheets, t0 = performance.now();
-  if (!q) return;
-  const step = (now) => {
-    if (sheets !== q) return;
-    const k = 1 - clamp01((now - t0) / ms);
-    for (const m of q.mats) m.uniforms.opacity.value = k;
-    if (k > 0) requestAnimationFrame(step); else sheetsDrop();
+function deckLightTake() {
+  const d = Math.min(R.c.width / innerWidth, 1), [seen, s] = canvas(innerWidth, innerHeight, d);
+  s.drawImage(R.c, 0, 0, innerWidth, innerHeight);
+  deckSheet = seen;
+  const g = deckGeom(); deckAt = { x: g.X - g.W / 2, y: g.Y, w: g.W, W: innerWidth, H: innerHeight };
+  document.documentElement.dataset.room = '1';           // (the lamp's own sheet over the window not needed)
+  deckLit();
+}
+// the light laid on the sheets as they lie now: the slide's, the pile's and the stack's (app.js as a slide is laid out, deck.js as its pile is)
+function deckLit() {
+  deckOver = null;
+  if (!deckSheet || !deckUp()) return;
+  const box = document.getElementById('pagebox'), d = deckSheet.width / deckAt.W, g0 = deckGeom();
+  // (the slide moved or made larger since, the drawer opened or its size changed: the light goes with it till it is taken anew. Left where it was on
+  // the window, the watch and the crystals lying beside the slide before were seen on it)
+  const k = g0 ? g0.W / deckAt.w : 1, ox = g0 ? g0.X - g0.W / 2 - deckAt.x * k : 0, oy = g0 ? g0.Y - deckAt.y * k : 0;
+  const on = (parent, rects, at) => {                    // (rects: the sheets, each [x, y, w, h, angle] on the window; at: their box on it, and in its parent)
+    let c = parent.querySelector(':scope > .sheet-light');
+    if (!c) { c = document.createElement('canvas'); c.className = 'sheet-light'; }
+    if (parent.lastChild !== c) parent.append(c);
+    const [x0, y0, w, h, left, top] = at;
+    c.width = Math.ceil(w * d); c.height = Math.ceil(h * d);
+    Object.assign(c.style, { left: `${left}px`, top: `${top}px`, width: `${c.width / d}px`, height: `${c.height / d}px` });
+    const g = c.getContext('2d');
+    g.scale(d, d); g.beginPath();
+    for (const [x, y, sw, sh, a] of rects) {
+      const s = Math.sin(a), c_ = Math.cos(a), cx = x + sw / 2 - x0, cy = y + sh / 2 - y0;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j], n) => g[n ? 'lineTo' : 'moveTo'](cx + (i * sw * c_ - j * sh * s) / 2, cy + (i * sw * s + j * sh * c_) / 2));
+      g.closePath();
+    }
+    g.clip();
+    g.drawImage(deckSheet, ox - x0, oy - y0, deckAt.W * k, deckAt.H * k);
   };
-  requestAnimationFrame(step);
+  const row = box?.querySelector(':scope > .row:not(.turning)'), top = row?.querySelector(':scope > .sheet:not(.blank)');
+  if (top) { const r = lrect(top); on(row, [[r.left, r.top, r.width, r.height, 0]], [r.left, r.top, r.width, r.height, top.offsetLeft, top.offsetTop]); }
+  for (const pile of box?.querySelectorAll(':scope > :is(.deck-pile, .deck-stack)') || []) {
+    const r = Zoom.rect(pile), pad = 24, reach = Math.ceil(r.width * .09) + pad;
+    const rects = [...pile.querySelectorAll(':scope > :is(.pile-sheet, .stack-sheet)')].map((el) => { const t = new DOMMatrix(getComputedStyle(el).transform); return [r.left + t.e, r.top + t.f, r.width, r.height, Math.atan2(t.b, t.a)]; });
+    on(pile, rects, [r.left - reach, r.top - pad, r.width + reach + pad, r.height + 2 * pad, -reach, -pad]);
+  }
+}
+// the same as one picture over the window, white where no sheet lies: for the reading glass
+function deckLight() {
+  if (!deckSheet || !deckUp()) return null;
+  if (!deckOver) {
+    const d = deckSheet.width / deckAt.W, [c, x] = canvas(innerWidth, innerHeight, d);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, innerWidth, innerHeight);
+    for (const l of document.querySelectorAll('#pagebox .sheet-light')) { const r = Zoom.rect(l); x.drawImage(l, r.left, r.top, r.width, r.height); }
+    Object.assign(c.style, { left: '0px', top: '0px', width: `${innerWidth}px`, height: `${innerHeight}px` });
+    deckOver = c;
+  }
+  return deckOver;
+}
+function deckDark() {
+  if (!deckSheet) return;
+  deckSheet = deckOver = deckAt = null;
+  for (const c of document.querySelectorAll('#pagebox .sheet-light')) c.remove();
 }
 const deskWanted = () => {
   const c = document.body.classList;
@@ -3325,12 +3409,17 @@ function deskDraw(m, only) {
   // the pixel, and a turn took the frames of a game)
   const part = only && !take && key && key === deskStill && (phase(performance.now()) > .68 || (live && tl)) && !starsAnim && !rvFrom && !rvNext && post?.holds(size.x, size.y) ? only : null;
   if (take) shelf.crystals.quiet(true);                // (the room's light alone is taken: theirs is laid by pageGlow)
+  const own = !m && sheets;                            // (a deck's sheets made for the way: not in the desk under the reader's own, nor in the light taken for those)
+  if (own) own.root.visible = false;
+  if (deckUp()) blankShow(take);
   flatView = take;                                     // (drawn square over the book, as its pages lie: see flatView)
   frame(part);
   flatView = false;
+  if (deckUp()) blankShow(false);
   if (take) { roomTake(); shelf.crystals.quiet(false); lookAgain(); }
   const glow = !m && !live && pageGlow();
   if (take || glow) frame();
+  if (own) own.root.visible = true;
   // (not while the desk is on its way with the drawer: the pages lie where they will be, and are measured there)
   if (live && lying?.live && !lying.held && !tl && !rvFrom && !rvNext && !document.body.classList.contains('bk-leaf')) trueApply(lying);
   lyingShow(false);
@@ -3343,8 +3432,9 @@ function deskDraw(m, only) {
 // the open book lying at the desk's middle, if one does: its pages take the stars' light
 function pagesLit() {
   const p = S.desk?.page, v = readerView();
-  const open = mounted ? scene && scene.phi < .02 : true;     // (read, it lies open; else as its model has it)
-  shelf.crystals.pages(p && v && open ? { w: p.w, h: p.h, z: TABLE_Z - v.zt / v.m + .8 * worldMm() } : null);
+  const lies = sheets?.root.visible && sheets.mats[0].uniforms.opacity.value > .99;
+  const open = mounted ? (scene ? scene.phi < .02 : lies) : true;     // (read, it lies open; else as its model has it, or a deck's sheets)
+  shelf.crystals.pages(p && v && open ? { w: p.w, h: p.h, deck: deckUp(), z: TABLE_Z - v.zt / v.m + .8 * worldMm() } : null);
 }
 // ---------------------------------------------------------------- the room's light on the reader's pages
 // The reader's pages are the window's own (HTML), over the desk's picture. Under them lies the open
@@ -3357,6 +3447,7 @@ function pagesLit() {
 let litBox = null, litKey = '', lyingKey = '', lyingRest = '', sheetsDrawn = 0;
 // on the window: each side's page with its stack, [x, y, w, h] (left, right)
 function pagesAt() {
+  if (deckUp()) return deckGeom() ? [[0, 0, innerWidth, innerHeight]] : null;   // (a deck's sheets, wherever they lie: deckLit)
   if (document.getElementById('bookShadow')?.hidden !== false) return null;
   const out = ['pagebox', 'trans'].map((id) => {
     const parts = [...document.querySelectorAll(`#${id} > .row:not(.turning) > :is(.sheet:not(.blank), .edges)`)]
@@ -3539,7 +3630,7 @@ function trueSet(on) {
   if (on) {
     roomDark(); pageDark();                                  // (the light laid over the reader's pages: the model's own now)
     document.documentElement.dataset.room = '1';             // (the case, shadow and ribbon: the model's)
-  } else if (!litBox || litBox.hidden) delete document.documentElement.dataset.room;
+  } else if (!deckSheet && (!litBox || litBox.hidden)) delete document.documentElement.dataset.room;
   document.dispatchEvent(new CustomEvent('truebook', { detail: { on } }));
 }
 // Where the model's page of each side is on the window: the reader's page, laid out flat at the window's
@@ -4285,7 +4376,8 @@ function litSpan(sides) {
 // whether the light on the pages is to be taken (none to be had, or the same as laid: no)
 function roomWanted() {
   if (!deskUp || !shelf?.crystals || !roomLit() || pagesHidden()) { roomDark(); return false; }
-  if (leafUp() && litBox && !litBox.hidden) return false;
+  const laid = deckUp() ? !!deckSheet : litBox && !litBox.hidden;
+  if (leafUp() && laid) return false;
   const at = pagesAt();
   if (!at) { roomDark(); return false; }
   // (the camera on its way with the drawer, or the pages laid out ahead of it: the desk's picture is
@@ -4303,13 +4395,15 @@ function roomWanted() {
   const key = JSON.stringify([Math.round(phase(now) * 50), lamp?.on?.() ? lamp.rig().key : 0, skyMode(), getSolarPrefs(), at.map((a) => a?.map((v) => Math.round(v * 2) / 2)),
     innerWidth, innerHeight, shelf.crystals.where().map((c) => [Math.round(c.X), Math.round(c.Y)]), S.desk?.watch, [eye.m, eye.x, eye.y].map((v) => Math.round(v * 100)), lyingKey,
     shelf.deskStamp()]);                                  // (a book put down on the desk shades the pages)
-  if (key === litKey && litBox && !litBox.hidden) return false;
+  if (key === litKey && laid) return false;
   litKey = key;
   return true;
 }
 function roomTake() {
   const at = pagesAt();
   if (!at) return;
+  if (deckUp()) { if (litBox) litBox.hidden = litBox.shine.hidden = true; deckLightTake(); return; }
+  deckDark();
   if (!litBox) {
     litBox = document.createElement('div'); litBox.id = 'roomLight';
     litBox.append(document.createElement('canvas'));
@@ -4361,6 +4455,7 @@ function roomTake() {
 }
 function roomDark() {
   if (litBox) litBox.hidden = litBox.shine.hidden = true;
+  deckDark();
   if (!document.body.classList.contains('bk-true')) delete document.documentElement.dataset.room;   // (the true book's model has the case)
   litKey = '';
 }
@@ -4569,7 +4664,7 @@ async function close(next, plan, stale) {
   if (cur && !scene) { const was = cur; handBack(); cur = null; return was.shelf && shelf?.grp.parent ? 'shelf' : mounted; }
   const fromShelf = browsing;
   if (browsing) stopBrowsing(true);
-  if (fromShelf && !scene) return sheets ? leaveSheets(next, plan, stale) : 'shelf';
+  if (fromShelf ? !scene : deckOk() && deskUp) return !fromShelf || sheets ? leaveDeck(next, plan, stale, fromShelf) : 'shelf';
   if (!fromShelf && (!ok() || !S.book)) return false;
   const g = fromShelf ? null : spread(); if (!fromShelf && !g) return false;
   const p = S.units[S.ui][0];
@@ -4600,7 +4695,7 @@ async function close(next, plan, stale) {
   let sc = scene;
   if (!fromShelf) {
     dispose(scene);
-    EYE.x = g.X; EYE.y = innerHeight * .6;
+    eyeOver(g);
     sc = scene = build(g, pics, S.book, p);
   }
   const L = light();
@@ -4714,6 +4809,11 @@ async function putDown(sc, plan, run, up, by = null) {
   shelf.standIn(it, { drop: () => dispose(sc) });          // (lying there: this one, till it must move)
   frame();
   if (cur !== run) { cam.u = up ? 1 : cam.u; cam.p = 0; return; }
+  await putBy(plan, run, up, by, ms);
+}
+// one just laid among those on the desk: those that then have no room go back to the case, and the camera goes on to where the next one is
+// (by, ms: as putDown's)
+async function putBy(plan, run, up, by = null, ms = 0) {
   const back = plan.over.length > 0;
   if (up) { const nx = shelf.byId.get(plan.next); if (nx) shelf.show(nx, true); }   // (the camera down: unseen)
   if (back) shelf.setDesk(plan.after, { animate: true, fall: true, keep: plan.fromPile ? plan.next : null });
@@ -4821,10 +4921,9 @@ async function bringAlong(sc, it, nx, plan, run, L) {
 // the book now set in the reader lies there shut, as the shelf's model of it: its own put in its place as soon as its pages' pictures are had,
 // and opened
 async function openFromHand() {
-  sheetsFade();
   const { it, run } = inHand, g = spread(), p = S.units[S.ui][0];
   holdModel(10);
-  EYE.x = g.X; EYE.y = innerHeight * .6;
+  eyeOver(g);
   starsPlace(700);                                    // (to their places beside this one)
   const hint = setTimeout(() => document.body.classList.add('bk-wait'), 350);
   let made = null;
@@ -4903,7 +5002,7 @@ async function open(from) {
   if (!(await mount(run, enter ? 0 : 140))) { await done(); return; }
   if (shelf) { attachShelf(); present(S.book.id); frame(); }
   stg(run, 'pics');
-  EYE.x = g.X; EYE.y = innerHeight * .6;
+  eyeOver(g);
   cam.u = 0; cam.p = 0;
   if (enter && shelf) {
     const sc = await comeIn(run, g, p, pics);
@@ -5211,6 +5310,7 @@ function attachShelf() {
   }
 }
 function detachShelf() {
+  going?.end();
   handBack();
   if (shelved) {                                       // (the one put back: the case's own book again)
     const id = shelved.book.id;
@@ -5321,7 +5421,6 @@ async function drawFromCase(it, run) {
   shelf.drawOut(it, 0, out); frame();
 }
 async function openFromShelf() {
-  sheetsFade();
   const g = spread(), it = shelf.byId.get(S.book.id);
   const p = S.units[S.ui][0];
   const r = reachedFor(it);
@@ -5343,7 +5442,7 @@ async function openFromShelf() {
   const off = shelf.poseOf(it, shelf.worldOf(it)).c.distanceTo(sc.root.localToWorld(way.mid.clone()));
   if (off > .1 * sc.H) console.error(`the book taken from its case leapt ${Math.round(off)} px`);
   shelf.hide(S.book.id);                              // (the same book, now this one)
-  EYE.x = g.X; EYE.y = innerHeight * .6;
+  eyeOver(g);
   cam.zoom = ZOOM; cam.k = 0; cam.u = 1; cam.p = 0;
   frame();
   // down to the desk, the camera coming down with it
@@ -5367,7 +5466,6 @@ async function openFromShelf() {
 // from between them (those on it lifted a little while it goes, then let down), carried over to the
 // middle and turned as it lies to be opened
 async function openFromDesk() {
-  sheetsFade();
   const g = spread(), it = shelf.byId.get(S.book.id);
   const p = S.units[S.ui][0];
   const r = reachedFor(it);
@@ -5387,7 +5485,7 @@ async function openFromDesk() {
   way.at(1);
   shelf.hide(S.book.id);
   shelf.slide(it, 0, 0);
-  EYE.x = g.X; EYE.y = innerHeight * .6;
+  eyeOver(g);
   frame();
   stg(run, 'p-bring');
   starsPlace(900);
@@ -5425,8 +5523,10 @@ const DECK_OFF = 360;                                  // (mm a volume is slid o
 // where the volume lies over its sheets: its cover the slide's size and its spine to the left, its middle over the sheet's, its back board a
 // half mm over the top sheet. Its flat pose on the pile (the same models as the case's) turned about its middle
 function deckLid(it, g) {
-  const lay = shelf.deskLayout([{ id: it.e.id, s: 0 }]).at.get(it.e.id), P = shelf.poseOf(it, lay.base);
-  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -lay.yaw - Math.PI / 2).multiply(P.q);
+  const P = shelf.poseOf(it, shelf.deskLayout([{ id: it.e.id, s: 0 }]).at.get(it.e.id).base);
+  // (its front board up, its head away, its spine at the left: its own x is through its thickness, y from the spine to the fore-edge, z up it.
+  // Turned from how it stands on the desk, as when the books lay there, it stood on the sheets and went off them standing)
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
   const c = rvWorld(RV, RV.zt ?? -2, new THREE.Vector3(g.X, -(g.Y + g.H / 2), 0));
   c.z += (.5 + it.m.T / 2) * shelf.S;
   return { c, q, s: P.s };
@@ -5444,11 +5544,125 @@ function deckFlight(it, to, fromCase) {
     shelf.hold(it, shelf.matrixOf(it, path.getPoint(k), from.q.clone().slerp(to.q, w), from.s + (to.s - from.s) * w), fromCase ? 1 - w : 0);
   };
 }
-// the slide's picture, loaded (the sheets are made of it)
+// the slide's picture, loaded (the sheets are made of it), or known not to be had, and said so on it
+const slideNoted = () => !!document.querySelector('#pagebox > .row:not(.turning) .sheet:not(.blank) .no-page');
 const slideLoaded = () => {
   const im = document.querySelector('#pagebox > .row:not(.turning) .sheet:not(.blank) img');
-  return !im ? Promise.resolve(false) : im.complete && im.naturalWidth ? Promise.resolve(true) : Promise.race([im.decode().then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 4000))]);
+  return !im ? Promise.resolve(false) : im.complete && im.naturalWidth ? Promise.resolve(true) : Promise.race([im.decode().then(() => true, () => new Promise((r) => setTimeout(() => r(slideNoted()), 30))), new Promise((r) => setTimeout(() => r(slideNoted()), 4000))]);
 };
+// A deck put away for something else to be read: as it was taken, backward. Its volume comes in again over the desk's edge at your side and is
+// slid over the sheets, those about the top one drawn in under it; they are in it from then on, and it is lifted, stood up and put into the
+// book slide (lay: as those there are to be, null where none are kept there: off over the edge again, as it went when it was opened). On a clock of its own, so that it goes on while the next
+// one is already on its way from the case. Before, the sheets faded where they lay, or were gone at once, and the volume flew out of the case
+const COVER = 640, CARRY = 1150;                       // (ms: slid over the sheets; carried to its place)
+let going = null;                                      // (the one under way: { covered, done } promises, end(): at its end at once)
+function volumeAway(it, g, { lay, delay = 0, keep = null, after = null, home = false, run = null }) {
+  going?.end();
+  const own = shelf, q = sheets, to = deckLid(it, g), off = new THREE.Vector3(), T = (d) => new THREE.Matrix4().makeTranslation(0, -d, 0);
+  const lid = (e) => own.hold(it, own.matrixOf(it, off.set(to.c.x, to.c.y - DECK_OFF * own.S * e, to.c.z + 28 * own.S * smooth(0, .4, e)), to.q, to.s), 0);
+  const drop = () => { if (sheets === q) sheetsDrop(); };
+  let carry = null, stage = 0, el = null, last = 0, ends = [];
+  own.hide(it.e.id, false); own.fine(it);
+  lid(1);
+  // (from over the sheets to its place: lifted, carried across, stood up in front of it and slid straight in)
+  const setOut = () => {
+    const base = own.deskLayout(lay).at.get(it.e.id).base;
+    own.setDesk(lay, { animate: true, reserve: it.e.id });
+    const inn = own.poseOf(it, base), out = own.poseOf(it, base.clone().multiply(T(it.m.D + 12))), H = it.m.H * own.S;
+    const rise = Math.max(.3 * H, out.c.z - to.c.z + .24 * H), up = (z) => new THREE.Vector3(0, 0, z), path = new THREE.CurvePath();
+    path.add(new THREE.CubicBezierCurve3(to.c, to.c.clone().add(up(rise)), out.c.clone().add(up(rise * .85)).add(out.c.clone().sub(inn.c).multiplyScalar(.6)), out.c));
+    path.add(new THREE.LineCurve3(out.c, inn.c));
+    const lens = path.getCurveLengths(), j = lens[0] / lens[1];
+    carry = (u) => {
+      const w = smooth(.06 * j, .9 * j, u);
+      own.hold(it, own.matrixOf(it, path.getPointAt(u), to.q.clone().slerp(inn.q, w), to.s + (inn.s - to.s) * w), 0);
+    };
+  };
+  const at = (ms) => {
+    const a = clamp01(ms / COVER);
+    if (!stage) {
+      lid(1 - inout(a)); q.spread(1 - inout(clamp01((a - .2) / .8)));
+      if (a < 1) return;
+      drop(); stage = 1; ends[0]();
+      if (lay) setOut(); else carry = (u) => lid(inout(u));
+    }
+    const u = clamp01((ms - COVER - 60) / CARRY);
+    carry(inout(u));
+    if (u < 1) return;
+    stage = 2;
+    own.unhold(it);
+    if (lay) { own.setDesk(lay, { keep }); if (after) own.setDesk(after, { animate: true, fall: true, keep }); }
+    else own.hide(it.e.id, !home);                     // (home: in its place on the case again, not looked at now; else when it is not: present)
+  };
+  const me = going = { it, end() { if (stage < 2 && shelf === own) at(1e6); if (going === me) going = null; ends.forEach((f) => f()); } };
+  me.covered = new Promise((r) => ends.push(r)); me.done = new Promise((r) => ends.push(r));
+  const step = (now) => {
+    if (going !== me) return;
+    if (shelf !== own || !own.grp.parent) { drop(); going = null; ends.forEach((f) => f()); return; }
+    el = el === null ? 0 : el + Math.min(now - last, 34) * (rushed ? 3 : 1) / (window.__bkSlow || +localStorage.getItem('bkSlow') || 1);
+    if (run?.skip) el = 1e6;
+    if (el >= delay) at(el - delay);
+    if (tickAt < last) { own.step(now); frame(); }      // (nothing else drew the last frame: the next book's pages being set)
+    last = now;
+    if (stage < 2) requestAnimationFrame(step); else me.end();
+  };
+  requestAnimationFrame(step);
+  return me;
+}
+// the deck read (or lying there, the study looked at: fromShelf) put away for the next one: what it returns is what close() does
+async function leaveDeck(next, plan, stale, fromShelf) {
+  const id = S.book.id, run = cur = { skip: false, shelf: fromShelf };
+  const sh = await ensureShelf(true, plan?.before || null).catch((e) => { console.warn('shelf', e); return null; });
+  if (cur !== run) return fromShelf ? 'shelf' : mounted;
+  if (stale?.()) { cur = null; return 'stale'; }
+  const it = sh?.byId.get(id), nx = next ? sh?.byId.get(next) : null, g = deckGeom();
+  const fromDesk = !!(nx && plan?.fromPile && nx.desk), fromCase = !!(nx && !fromDesk && nx.type === 'book' && nx.e.done > 0);
+  if (!it || it.type !== 'book' || !g || !plan) { cur = null; sheetsDrop(); return fromShelf ? 'shelf' : false; }
+  if (!fromShelf) {
+    dispose(scene); scene = null;
+    cam.zoom = 1; cam.k = 1; cam.u = 0; cam.p = 0;
+    if (!renderer()) { cur = null; return false; }
+    await makeTable();
+    attachShelf(); present(id); eyeOver(g);
+    if (!sheetsMade() || !(await mount(run, 200, true))) { sheetsDrop(); if (!mounted) detachShelf(); if (cur === run) cur = null; return mounted; }
+    if (cur !== run) return mounted;
+    hide(true);
+  }
+  const lay = plan.put ? [plan.after.find((b) => b.id === id) || { id, s: 0 }, ...plan.before.filter((b) => b.id !== id)] : null;
+  const keep = fromDesk ? next : null, over = plan.over.length > 0;
+  sh.fill();
+  // (the next one from the case, looked at now: this one put away by itself meanwhile)
+  if (fromShelf && !fromDesk) {
+    volumeAway(it, g, { lay, after: over ? plan.after : null });
+    cur = null;
+    return 'shelf';
+  }
+  const away = volumeAway(it, g, { lay, keep, run, home: true, delay: fromShelf ? 560 : 190 });
+  if (fromShelf) {
+    stg(run, 's-down');
+    cam.zoom = ZOOM; cam.k = 0;
+    await tween(1350, (t) => { cam.u = 1 - inout(t); }, run);
+  } else {
+    stg(run, 'd-rise');
+    await tween(1080, (t) => { cam.zoom = 1 + (ZOOM - 1) * inout(t); cam.k = 1 - smooth(0, .55, t); }, run);
+  }
+  if (cur !== run) return fromDesk ? 'pile' : mounted;
+  cam.zoom = ZOOM; cam.k = 0; cam.u = 0;
+  stg(run, 'd-put');
+  const rest = COVER + CARRY + 60 + (fromShelf ? 560 - 1350 : 190 - 1080);
+  await tween(lay ? rest : rest * .7, (t) => { if (lay) cam.p = smooth(0, .6, t); }, run);
+  if (lay) await away.done;
+  if (cur !== run) { cam.u = fromCase ? 1 : cam.u; cam.p = 0; return fromDesk ? 'pile' : fromCase ? 'shelf' : mounted; }
+  if (lay) await putBy(plan, run, fromCase);
+  else if (fromCase) {
+    away.end();
+    stg(run, 'p-up'); sh.show(nx, true);               // (the camera down: unseen)
+    await tween(1550, (t) => { cam.u = inout(clamp01(t / .95)); }, run);
+    cam.u = 1;
+  }
+  if (cur === run) cur = null;
+  return fromDesk ? 'pile' : fromCase ? 'shelf' : true;
+}
 async function openDeck(from) {
   const id = S.book.id, it = shelf?.byId.get(id), fromCase = from === 'shelf';
   // (nothing to bring: the reader's slide faded in over the study, as it was)
@@ -5458,11 +5672,12 @@ async function openDeck(from) {
   // (put back where it came from: another thing asked for meanwhile)
   const back = () => { sheetsDrop(); shelf?.unhold(it); if (fromCase) shelf?.drawOut(it, 0, 0); else shelf?.slide(it, 0, 0); };
   await (r ? r.done : fromCase ? drawFromCase(it, run) : drawFromPile(it, run));
-  const loaded = await floating(slideLoaded(), run, (h) => shelf?.bob(it, h));
+  const loaded = await floating(Promise.all([slideLoaded(), going?.covered]).then(([l]) => l), run, (h) => shelf?.bob(it, h));   // (the sheets of another deck there before: under its volume first)
   if (cur !== run) { back(); return; }
   const g = deckGeom(), made = loaded && g ? sheetsMade() : null;
-  // (its slide's picture not to be had: the old way, the reader's slide faded in over the study)
+  // (its slide's picture not come yet: the old way, the reader's slide faded in over the study)
   if (!made) { shelf.hide(id); cur = null; await closeShelfNow(true); await done(); return; }
+  eyeOver(g);
   made.root.visible = false;                            // (under the volume from the moment it lies there; the pictures on the card before)
   for (const m of made.mats) toCard(m.uniforms.map.value);
   made.spread(0);                                       // (the read ones and the unread, which reach out beyond the top one, under it)
@@ -5512,7 +5727,7 @@ async function openShelf() {
   if (cur !== run) return false;
   if (g && fits(g, pics)) {
     holdModel(6);
-    EYE.x = g.X; EYE.y = innerHeight * .6;
+    eyeOver(g);
     dispose(scene); scene = null;
     const sc = scene = build(g, pics, S.book, p);
     const L = light();
@@ -5533,8 +5748,9 @@ async function openShelf() {
   } else {
     // (a slide deck: no book to lift from, but the desk it lies on is the one the camera rises from: shown as the reader shows
     // it, then lifted; else the case faded in over the reader)
-    const deck = deckUp();
+    const deck = deckUp(), at = deck && deckGeom();
     dispose(scene); scene = null;
+    if (at) eyeOver(at);
     cam.zoom = deck ? 1 : ZOOM; cam.k = deck ? 1 : 0; cam.u = deck ? 0 : 1; cam.p = 0;
     await makeTable();
     attachShelf(); present(deck && sheetsMade() ? S.book.id : null);  // (the deck's own place among the books empty: it is on the desk)
@@ -6053,7 +6269,7 @@ window.addEventListener('resize', () => {
     const pics = g && scene ? await Faces.need(p, 15000, SIDES) : null;
     if (!browsing) return;
     if (scene) {
-      if (g && fits(g, pics)) { EYE.x = g.X; EYE.y = innerHeight * .6; const sc = sceneFor(g, pics, p); setPlace(sc); setPhi(sc, 0, light()); markMove(sc, 1); shelf.hide(S.book.id); }
+      if (g && fits(g, pics)) { eyeOver(g); const sc = sceneFor(g, pics, p); setPlace(sc); setPhi(sc, 0, light()); markMove(sc, 1); shelf.hide(S.book.id); }
       else { dispose(scene); scene = null; shelf.hide(S.book.id, false); }
     }
     sizeTo(); fitTable(); frame(); wake();
@@ -6592,7 +6808,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798088355')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798093056')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
@@ -6644,7 +6860,7 @@ async function relayBook(run) {
   const g = ok() ? spread() : null, p = g ? S.units[S.ui][0] : 0;
   const pics = g ? await Faces.need(p, 15000, SIDES, undefined, () => cur === run) : null;
   if (cur !== run || !g || !fits(g, pics)) return 0;
-  EYE.x = g.X; EYE.y = innerHeight * .6;
+  eyeOver(g);
   const sc = sceneFor(g, pics, p);
   setPlace(sc, { dx: was - g.X }); setPhi(sc, 0, light()); markMove(sc, 1);
   shelf?.hide(S.book.id);
@@ -6665,7 +6881,8 @@ function setDeskLensHeld(held) {
 window.BookAnim = { hour: () => phase(performance.now()), trueReady, deskSeen, deskMove, deskDepth, readerView, open, close, reach, ok, markLook, caseLook, bendLook, lampLook, busy, skip, rush,
   openShelf, leaveShelf, closeShelfNow, shelfKey, shelfZoom, choose, openMap, notesView, notesDesk,
   flipDeskWatch, lensScreenPos, setDeskLensHeld, deskCrop, deskCropDone, deskAnew, trueRelease, trueTurnOk, trueTurn, trueAhead: () => TT, leafBusy: () => !!tl, leafSlow: TTS,
-  shelfOpen: () => browsing || !!cur?.shelf, fromSheets: () => browsing && !!sheets };
+  deckLit, deckLight, sheetFace,
+  shelfOpen: () => browsing || !!cur?.shelf, fromSheets: () => (browsing ? !!sheets : deckOk() && deskUp) };
 // (for tests: where the scene is)
 window.__bkState = () => ({ busy: !!cur, browsing, sheets: !!sheets, u: cam.u, shelf: !!shelf?.grp.parent, stage: cur?.stage, mounted, scene: !!scene, phi: scene?.phi, pr: scene?.pr, place: scene?.place,
   pos: scene?.root.position.toArray(), nan: scene && (() => { const o = []; scene.root.traverse((m) => { const a = m.geometry?.attributes?.position?.array; if (a && a.some((v) => !Number.isFinite(v))) o.push(m.renderOrder + ':' + a.length); }); return o; })(), quat: scene?.root.quaternion.toArray(), cam: { ...cam }, Tz: scene && [scene.left.Tz, scene.right.Tz], B });

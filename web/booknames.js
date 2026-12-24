@@ -17,14 +17,16 @@ const BookNames = (() => {
     if (!m) return null;
     const kind = m[4].replace(/\.(?=[一二三四五]?$)/, '').replace(/\./g, '、');
     const by = m[5].replace(/撰\./g, '撰，').replace(/\./g, '、').replace(/(?!^)\[/g, '，[').replace(/\]/g, '] ');
-    return { name: m[1] + (m[2] ? ` 第${spoken(m[2])}册` : ''), note: [m[3].replace('至卷', '至'), kind, by, `中华书局 ${m[6]}`].filter(Boolean).join('，') };
+    return { name: m[1] + (m[2] ? ` 第${spoken(m[2])}册` : ''), note: [m[3].replace('至卷', '至'), kind, by, `中华书局 ${m[6]}`].filter(Boolean).join('，'),
+      board: [m[1], [m[2] ? `第${spoken(m[2])}册` : '', m[3].replace('至卷', '至')].filter(Boolean).join('　'), by] };
   }
   // the Cambridge history of China: its running number is its volume's; what its file says after that is cut short in half of them
   function cambridge(t) {
     const m = /^(\d\d)(剑桥中[^A-Za-z]+?)英文版/.exec(t);
     if (!m) return null;
     const name = m[2].replace('剑桥中国中华', '剑桥中华').replace(/\((.+?)\)史/, '史（$1）').replace(/第([一二])部分$/, '（$1）');
-    return { name, note: +m[1] ? `英文版，第 ${+m[1]} 卷` : '英文版' };
+    const note = +m[1] ? `英文版，第 ${+m[1]} 卷` : '英文版';
+    return { name, note, board: [name, note, ''] };
   }
   // the Crown Prince's work, 24 volumes: some of its files are called by the whole work's name alone, and their volume is in the file's
   const LANDS = ['维也纳', '总论上，自然', '总论下，历史', '下奥地利', '匈牙利一', '上奥地利与萨尔茨堡', '施泰尔马克', '克恩滕与克赖因', '匈牙利二', '滨海地区', '达尔马提亚', '匈牙利三',
@@ -41,11 +43,12 @@ const BookNames = (() => {
     const n = +m[1] || ['I', 'II', 'III', 'IV'].indexOf(m[2] || m[3]) + 1;
     return { name: `追忆似水年华（第${DIGITS[n]}卷）`, note: `À la recherche du temps perdu, tome ${m[2] || m[3] || 'I'}, Marcel Proust` };
   }
-  // title: as it is registered; file: its path or its id, where there is one
+  // title: as it is registered; file: its path or its id, where there is one. board: what a binder blocks on its front, where that is
+  // known better than the title tells (its name, what is under it, by whom): book.js titleParts
   const read = (title, file) => {
     const t = String(title || '').replace(/\s*\((PDF|EPUB)\)$/i, '');
     if (!/[㐀-鿿]/.test(t)) return monarchy(t, file) || proust(t);
-    return history(t) || cambridge(t) || (/[㐀-鿿]\s*\.?pdf$/i.test(t) ? { name: t.replace(/\s*\.?pdf$/i, ''), note: '' } : null);
+    return history(t) || cambridge(t) || (/[㐀-鿿]\s*\.?pdf$/i.test(t) ? { name: t.replace(/\s*\.?pdf$/i, ''), note: '', board: [t.replace(/\s*\.?pdf$/i, ''), '', ''] } : null);
   };
   // where a file is from, when that is all its name has to add
   const source = (file) => {

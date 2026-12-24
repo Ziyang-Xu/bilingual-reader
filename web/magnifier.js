@@ -13,8 +13,8 @@
 // light the room lays on the window. Held a little above the page, the glass casts the shadow of its
 // rim and handle away from the light, and gathers the light under it into a brighter middle.
 import * as THREE from './vendor/three.module.js';
-import { irrUniforms } from './irradiance.js?v=1798088355';
-import { ROOM_GLSL } from './room.js?v=1798088355';
+import { irrUniforms } from './irradiance.js?v=1798093056';
+import { ROOM_GLSL } from './room.js?v=1798093056';
 
 const KEY = 'pinchWith';                              // 'glass' (as it comes) or 'page'
 const FOCAL_MM = 110;                                 // physical brass reading-glass focal length (mm)
@@ -301,10 +301,26 @@ function dropTextures(keep) {
     t.dispose(); R.tex.delete(bm); Faces.release(bm);
   }
 }
-const pages = () => [['verso', document.querySelector('#pagebox > .row:not(.turning) .sheet.verso:not(.blank)')],
-  ['recto', document.querySelector('#trans > .row:not(.turning) .sheet.recto:not(.blank)')]];
+const isDeck = () => document.body.classList.contains('deck');
+const pages = () => (isDeck() ? [['verso', document.querySelector('#pagebox > .row:not(.turning) .sheet:not(.blank)')], ['recto', null]] : [['verso', document.querySelector('#pagebox > .row:not(.turning) .sheet.verso:not(.blank)')],
+  ['recto', document.querySelector('#trans > .row:not(.turning) .sheet.recto:not(.blank)')]]);
 // (the sharp picture: about 2600 px across, more than the screen shows of it at most magnifications)
 const sharpness = (w) => Math.round(clamp(2600 / (w * (devicePixelRatio || 1)), 1.5, 2.8) * 10) / 10;
+// a deck's slide (deck.js), as the reader shows it (book.js sheetFace): its own picture, asked for finer than the window has it
+let slide = null;
+function slideFace(el, w, h, near) {
+  const img = el.querySelector(':scope > img'), src = img?.getAttribute('src') || '', dpr = devicePixelRatio || 1, k = sharpness(w);
+  if (slide?.src !== src) slide = { src, fine: null, key: '', c: null };
+  if (near && src && !slide.fine) {
+    const im = slide.fine = new Image();
+    im.onload = () => { if (slide?.fine === im) draw(); };
+    im.src = src.replace(/([?&]w=)\d+/, (_, a) => a + Math.min(4000, Math.ceil(w * dpr * k / 200) * 200));
+  }
+  const im = slide.fine?.naturalWidth ? slide.fine : img;
+  const key = [im?.src, im?.naturalWidth, w, h, dpr, document.body.className.match(/theme-\w+/)?.[0], el.querySelectorAll('.no-page').length].join('|');
+  if (key !== slide.key) Object.assign(slide, { key, c: window.BookAnim.sheetFace(im, el, w, h, im === slide.fine ? k * dpr : dpr) });
+  return slide.c;
+}
 // the pages' pictures, as sharp as had; true while one that must be had is still to come
 function pictures(cx, cy, r) {
   let waiting = false;
@@ -315,7 +331,7 @@ function pictures(cx, cy, r) {
     const p = +el.dataset.p, b = Zoom.rect(el);
     rect.value.set(b.left, b.top, b.width, b.height);
     const near = cx + r > b.left && cx - r < b.right && cy + r > b.top && cy - r < b.bottom;
-    let bm = Faces.hi(p, side, sharpness(b.width), draw, near && out);
+    let bm = isDeck() ? slideFace(el, b.width, b.height, near && out) : Faces.hi(p, side, sharpness(b.width), draw, near && out);
     if (!bm) {
       bm = Faces.get(p, side);
       if (!bm && near) { Faces.want(p, side, undefined, true); waiting = true; }
@@ -374,7 +390,7 @@ function deskUnder(cx, cy) {
 // the light laid over the window's pages (book.js), as it is there
 function roomSheets() {
   for (const [k, id] of [['L', 'roomLight'], ['S', 'roomShine'], ['D', 'starShade'], ['K', 'starLight']]) {
-    const box = inStudy() ? null : $(id), c = box && !box.hidden ? box.firstElementChild : null;
+    const box = inStudy() ? null : $(id), c = k === 'L' && !inStudy() && window.BookAnim?.deckLight?.() || (box && !box.hidden ? box.firstElementChild : null);   // (a deck's sheets carry theirs)
     const s = R.sheets[k] || (R.sheets[k] = { t: null, stale: true });
     if (!c?.width) { U[`has${k}`].value = 0; continue; }
     if (s.stale || s.t?.image !== c) {
@@ -421,16 +437,18 @@ function ground(cx, cy) {
   roomSheets();
   const sheets = pages().map(([, e]) => e);
   if (!sheets[0] && !sheets[1]) return false;
-  const bases = ['l', 'r'].map((s) => window.baseRect?.(s) || null);
-  const stacks = sheets.map((e, i) => (e ? Faces.get(+e.dataset.p, i ? 'rbase' : 'vbase') : null));
+  // (a deck: its pile and its stack, deckPile; no book's stacks of paper)
+  const deck = isDeck() && [...document.querySelectorAll('#pagebox > :is(.deck-stack, .deck-pile) > :is(.stack-sheet, .pile-sheet)')];
+  const bases = deck ? [] : ['l', 'r'].map((s) => window.baseRect?.(s) || null);
+  const stacks = deck ? [] : sheets.map((e, i) => (e ? Faces.get(+e.dataset.p, i ? 'rbase' : 'vbase') : null));
   let waiting = false;
-  sheets.forEach((e, i) => { if (e && !stacks[i]) { Faces.want(+e.dataset.p, i ? 'rbase' : 'vbase', undefined, true); waiting = true; } });
+  if (!deck) sheets.forEach((e, i) => { if (e && !stacks[i]) { Faces.want(+e.dataset.p, i ? 'rbase' : 'vbase', undefined, true); waiting = true; } });
   const urls = [...getComputedStyle(document.body).backgroundImage.matchAll(/url\("((?:[^"\\]|\\.)*)"\)/g)].map((q) => q[1].replace(/\\(.)/g, '$1')).slice(0, 3);
   const ims = urls.map(tile);
   const sh = $('bookShadow'), shr = !room && sh && !sh.hidden ? sh.getBoundingClientRect() : null;   // (room: the 3D book's own)
   const desk = deskUnder(cx, cy);
   const key = [W, H, dpr, desk, room, JSON.stringify(bases), sheets.map((e) => e?.dataset.p), stacks.map((b) => !!b), ims.map((im) => im.complete),
-    shr && [shr.left, shr.top, shr.width, shr.height]].join('|');
+    shr && [shr.left, shr.top, shr.width, shr.height], deck && [JSON.stringify(Zoom.rect(sheets[0])), document.body.className.match(/theme-\w+/)?.[0], ...deck.map((e) => e.style.transform + (e.firstElementChild?.currentSrc || '') + !!e.firstElementChild?.naturalWidth)]].join('|');
   const lay = () => {
     if (desk) { U.tG.value = R.bg; U.rG.value.set(0, 0, W, H); U.hasG.value = 1; }
     else { U.tBg.value = R.bg; U.rBg.value.set(0, 0, W, H); U.hasG.value = 0; }
@@ -468,6 +486,7 @@ function ground(cx, cy) {
     const a = parseFloat(/rotate\(([-\d.]+)rad\)/.exec(el.style.transform)?.[1] || 0);
     x.save(); x.translate(b.left + b.width / 2, b.top + b.height / 2); x.rotate(a); x.drawImage(cv, -w / 2, -h / 2, w, h); x.restore();
   }
+  if (deck) deckPile(x, deck, sheets[0], dpr);
   stacks.forEach((bm, i) => { const r = bases[i]; if (bm && r) x.drawImage(bm, r.x, r.y, r.w, r.h); });
   R.bg?.dispose();
   R.bg = new THREE.CanvasTexture(c); R.bg.flipY = false; R.bg.colorSpace = THREE.NoColorSpace;
@@ -475,6 +494,19 @@ function ground(cx, cy) {
   R.bgKey = key;
   lay();
   return waiting;
+}
+// a deck's sheets about its slide, and the slide's own shade on them
+function deckPile(x, all, top, dpr) {
+  const shade = (blur, dy, a) => { x.shadowColor = `rgba(0,0,0,${a})`; x.shadowBlur = blur * dpr; x.shadowOffsetY = dy * dpr; };
+  const put = (el, t, a) => {
+    const b = Zoom.rect(el.closest('.deck-stack, .deck-pile') || el);
+    x.save(); x.translate(b.left + b.width / 2 + t.e, b.top + b.height / 2 + t.f); x.rotate(Math.atan2(t.b, t.a));
+    shade(...a); x.fillRect(-b.width / 2, -b.height / 2, b.width, b.height); x.shadowColor = 'transparent';
+    if (el !== top) x.drawImage(window.BookAnim.sheetFace(el.querySelector('img'), el, b.width, b.height, dpr), -b.width / 2, -b.height / 2, b.width, b.height);
+    x.restore();
+  };
+  for (const el of all) put(el, new DOMMatrix(getComputedStyle(el).transform), [14, 6, .5]);
+  put(top, new DOMMatrix(), [36, 16, .65]);
 }
 // the reader's marks on the pages (marks.js: pencil, red ink, the rule and the hand in the margin),
 // drawn again into a picture of their own where they lie on the window, when they change

@@ -311,8 +311,8 @@ html[data-vt=drawer-open]::view-transition-new(drawer) { animation: vt-in .7s cu
 html[data-vt=drawer-close]::view-transition-old(drawer) { animation: vt-out .7s cubic-bezier(.45,.05,.25,1) both; }
 /* (the pages: the new picture alone, moved and scaled from where the old was. The two crossfaded were the old text and the new a little apart, one over
    the other, both half seen through to the felt, in the fill's — its margins are not in step with the page's size) */
-html[data-vt^=drawer]::view-transition-old(vt-l), html[data-vt^=drawer]::view-transition-old(vt-r) { display: none; }
-html[data-vt^=drawer]::view-transition-new(vt-l), html[data-vt^=drawer]::view-transition-new(vt-r) { animation: none; opacity: 1; }
+html[data-vt^=drawer]::view-transition-old(vt-l), html[data-vt^=drawer]::view-transition-old(vt-r), html[data-vt^=drawer]::view-transition-old(vt-pile), html[data-vt^=drawer]::view-transition-old(vt-stack) { display: none; }
+html[data-vt^=drawer]::view-transition-new(vt-l), html[data-vt^=drawer]::view-transition-new(vt-r), html[data-vt^=drawer]::view-transition-new(vt-pile), html[data-vt^=drawer]::view-transition-new(vt-stack) { animation: none; opacity: 1; }
 /* (another arrangement of the pages: the old one gone before the new is up — faded across each
    other, two sizes of the same lines lay over one another) */
 /* (through the table's dark: between the two pictures the browser's own white showed, a flash) */
@@ -676,7 +676,7 @@ select:hover { filter: brightness(1.06); box-shadow: 0 0 0 1px #060808, 0 0 5px 
    with a fine fibre tile on top */
 .parch { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; mix-blend-mode: multiply; display: none; }
 body:is(.theme-light, .theme-dim) .parch { display: block; }
-body:is(.theme-light, .theme-dim) .sheet:not(.blank)::before {
+body:is(.theme-light, .theme-dim) :is(.sheet:not(.blank), .pile-sheet)::before {
   content: ""; position: absolute; inset: 0; z-index: 5; pointer-events: none; mix-blend-mode: multiply;
   background: url("img/paper.svg") 0 0 / 320px;
   box-shadow: inset 0 0 3px rgba(80,48,12,.5);
@@ -813,6 +813,8 @@ body.deck .hlrect.pin { background: rgba(255, 216, 96, .3); box-shadow: 0 0 0 2p
   box-shadow: 0 0 0 1px rgba(var(--rim),.55), 0 6px 14px rgba(var(--cast),.5); }
 .stack-sheet { background: #e7e0d0; }
 .pile-sheet > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+/* the room's light on the sheets, where each lies: carried with it (book.js deckLit) */
+.sheet-light { position: absolute; pointer-events: none; mix-blend-mode: multiply; }
 /* a sheet in the air: the shadow under it, its own element (only its opacity and place change as it moves) */
 .deck-lift { position: absolute; z-index: -1; pointer-events: none; opacity: 0; will-change: transform, opacity;
   box-shadow: 0 34px 56px rgba(0,0,0,.55), 0 8px 18px rgba(0,0,0,.4); }

@@ -72,7 +72,7 @@ try {
   };
   // the lifecycle's state, and what is left over of the turn
   const state = () => ev(`JSON.stringify({ st: S.turn.state, pend: S.turn.pend.size, turning: document.querySelectorAll(".row.turning").length, id: S.book.id, ui: S.ui, units: S.units.length, quiet: Sched.quiet(),
-    held: !!window.__bkDbg?.shelf()?.items.some((i) => i.way?.hand), sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, browsing: !!window.__bkState?.().browsing,
+    held: !!window.__bkDbg?.shelf()?.items.some((i) => i.way?.hand), sheets: !!window.__bkState?.().sheets, busy: !!window.__bkState?.().busy, stage: window.__bkState?.().stage, browsing: !!window.__bkState?.().browsing,
     bits: [...document.querySelectorAll('.curl, .row .sheet')].filter((e) => e.matches('.curl') || e.style.clipPath || /^matrix/.test(e.style.transform) || (e.closest('.row.pair') && e.parentElement.children.length !== 2)).length,
     left: ['bk-hide', 'shelf-going', 'shelf', 'bk-wait'].filter((c) => document.body.classList.contains(c)) })`);
   // (the study: opened from what is read, a deck of the pile or of a case picked out of what lies in it, and asked for)
@@ -85,6 +85,17 @@ try {
       return (it.find((i) => ${where === 'pile' ? 'i.desk >= 0' : 'i.desk < 0'}) || {}).id || null; })()`);
     if (!picked.id) throw new Error(`no deck on the ${where}`);
     await ev(`openBook(${JSON.stringify(picked.id)}); 1`);
+  };
+  // (a deck put away for the book id: each frame looked at, whether its sheets are there and its volume in the hand)
+  const putAway = (id) => ev(`(() => { const w = window.__put = { on: 0, bare: null }; let had = false;
+    const look = () => { const s = window.__bkState(), held = window.__bkDbg.shelf()?.items.some((i) => i.e.id === ${JSON.stringify(DECK)} && i.way?.hand);
+      if (s.sheets) { w.on++; had = true; } else if (had) { had = false; w.bare = !held; }
+      if (!w.end) requestAnimationFrame(look); };
+    look(); openBook(${JSON.stringify(id)}, 1); return 1; })()`);
+  const wentUnder = async (id) => {
+    const w = JSON.parse(await ev('(() => { window.__put.end = 1; return JSON.stringify(window.__put); })()'));
+    const lies = await ev(`window.__bkDbg.shelf().items.find((i) => i.e.id === ${JSON.stringify(DECK)}).desk?.rack || false`);
+    if (!w.on || w.bare !== false || !lies) { console.log(`     put away for ${id}: sheets seen ${w.on} frames, gone bare ${w.bare}, in the slide ${lies}`); con.push('error: the deck was not put away in its volume'); }
   };
   const reduced = (on) => send('Emulation.setEmulatedMedia', { media: '', features: on ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [] });
   const settle = async () => {
@@ -127,9 +138,11 @@ try {
     'lamp out': [pressed('#lampOn'), 1500, 5, 5], 'lamp lit': [pressed('#lampOn'), 1500, 5, 5],
     'paper dimmed': [() => key('d', 68), 1500, 5, 5], 'paper black': [() => key('d', 68), 1500, 5, 5], 'paper light': [() => key('d', 68), 1500, 5, 5],
     // (a deck's sheet carried over the pile: two white sheets side by side on the way)
-    'slide on': [() => key('ArrowRight', 39), 2500, 60, 20], 'slide back': [() => key('ArrowLeft', 37), 2500, 60, 20],
+    // (up to the study and back to what is read: nothing on the way brighter than both)
+    'to the study': [() => key('s', 83), 5000, 5, 90], 'back from it': [() => key('Escape', 27), 5000, 5, 90],
+    'slide on': [() => key('ArrowRight', 39), 2500, 36, 20], 'slide back': [() => key('ArrowLeft', 37), 2500, 36, 20],
   };
-  const noFlash = (w, h, names = Object.keys(LOOKS).filter((n) => !/^slide/.test(n))) => async () => {
+  const noFlash = (w, h, names = Object.keys(LOOKS).filter((n) => !/^slide|study|back from/.test(n))) => async () => {
     if (w !== W) { await size(w, h); await sleep(3500); }
     for (let i = 0; i < 60 && !(await ev('document.body.classList.contains("bk-true")')); i++) await sleep(100);
     const bad_ = [];
@@ -151,7 +164,7 @@ try {
     // (by lamplight, where a page without its light is a flash; in a window too narrow for the book and the drawer as well)
     'no-flash': { book: [BOOK, PAGE, '', 'night'], go: noFlash(W, H), then: () => {} },
     'no-flash-narrow': { book: [BOOK, PAGE, '', 'night'], go: noFlash(1000, 700, ['drawer', 'drawer shut', 'fill', 'fill off', 'turn']), then: () => {}, after: () => size(W, H) },
-    'no-flash-deck': { book: [DECK, DECKP, '', 'night'], go: noFlash(W, H, ['drawer', 'drawer shut', 'slide on', 'slide back']), then: () => {} },
+    'no-flash-deck': { book: [DECK, DECKP, '', 'night'], go: noFlash(W, H, ['drawer', 'drawer shut', 'slide on', 'slide back', 'to the study', 'back from it']), then: () => {} },
     'resize-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), then: () => size(1180, 760), after: () => size(W, H) },
     // (at other moments of the turn: while its pictures are waited for, its pages laid out, its leaf in the air)
     'resize-mid-turn-500': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => size(1180, 760), after: () => size(W, H) },
@@ -185,6 +198,22 @@ try {
     'deck-resize-mid-turn-300': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 300, then: () => size(1180, 760), after: () => size(W, H) },
     'deck-contents-jump-mid-turn': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 150, then: () => ev('go(S.book.id, S.units[S.units.length - 1][0], null); 1') },
     'deck-other-book': { book: [DECK, DECKP], go: () => key('ArrowRight', 39), wait: 200, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), expect: OTHER },
+    // (a deck put away for a book of the pile, of a case, from the reader and from the study: its sheets go under its volume, not of themselves, and
+    // that into the slide; another asked for, or the window changed, half way)
+    'deck-put-away': { book: [DECK, DECKP], go: () => putAway(OTHER), wait: 200, then: () => {}, after: () => wentUnder(OTHER), expect: OTHER },
+    'deck-put-away-case': { book: [DECK, DECKP], go: () => putAway(SHELVED), wait: 200, then: () => {}, after: () => wentUnder(SHELVED), expect: SHELVED },
+    'deck-put-away-study': { book: [DECK, DECKP], go: async () => { await up(); await putAway(OTHER); }, wait: 200, then: () => {}, after: () => wentUnder(OTHER), expect: OTHER },
+    'deck-put-away-study-case': { book: [DECK, DECKP], go: async () => { await up(); await putAway(SHELVED); }, wait: 200, then: () => {}, after: () => wentUnder(SHELVED), expect: SHELVED },
+    'deck-put-away-other-mid': { book: [DECK, DECKP], go: () => putAway(OTHER), wait: 1100, then: () => ev(`openBook(${JSON.stringify(SHELVED)}, 1); 1`), expect: SHELVED },
+    'deck-put-away-other-late': { book: [DECK, DECKP], go: () => putAway(OTHER), wait: 2100, then: () => ev(`openBook(${JSON.stringify(SHELVED)}, 1); 1`), expect: SHELVED },
+    'deck-put-away-resize-mid': { book: [DECK, DECKP], go: () => putAway(OTHER), wait: 1300, then: () => size(1180, 760), after: () => size(W, H), expect: OTHER },
+    // (one drawn out of the slide and open since: it stands there no more, and shown again it is in its case)
+    'slide-place-forgotten': { book: [BOOK, PAGE], go: async () => {
+      const at = await ev(`(() => { const s = window.__bkDbg.shelf(), it = s.items.find((i) => i.e.id === ${JSON.stringify(DECK)}); if (!it?.desk) return 'the deck is not on the desk';
+        s.slide(it, it.m.D + 12); s.setDesk([], { animate: true, keep: it.e.id }); s.hide(it.e.id); s.setDesk([]); s.hide(it.e.id, false);
+        const at = it.desk ? 'still in the slide' : ''; s.setDesk(Desk.list()); return at; })()`);
+      if (at) throw new Error(at);
+    }, wait: 200, then: () => {} },
     // (a deck taken in the study)
     'study-deck-pile': { book: [BOOK, PAGE], go: study('pile'), wait: 200, then: () => {}, expect: () => picked.id },
     'study-deck-case': { book: [BOOK, PAGE], go: study('case'), wait: 200, then: () => {}, expect: () => picked.id },
@@ -290,7 +319,7 @@ try {
     if (s.sheets) why.push('sheets left in the scene');
     if (s.held) why.push('a book left in the hand');
     if (s.left.length) why.push(`classes left: ${s.left.join(' ')}`);
-    if (s.busy || s.browsing) why.push(`still on the move: busy ${s.busy}, browsing ${s.browsing}`);
+    if (s.busy || s.browsing) why.push(`still on the move: busy ${s.busy}${s.stage ? ` at ${s.stage}` : ''}, browsing ${s.browsing}`);
     if (c.whole && con.some((l) => /Failed to fetch/.test(l))) why.push(`gone without: ${con.find((l) => /Failed to fetch/.test(l)).slice(0, 80)}`);
     if (s.ui >= s.units) why.push(`page ${s.ui} of ${s.units}`);
     const errs = con.filter((l) => /^EXC|^error/.test(l));

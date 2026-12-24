@@ -160,6 +160,12 @@ await scene('deck-jump', async () => { await ev(`(() => { const s = document.get
 await scene('deck-sentence', async () => { const p = await centre('.hlrect', 0); if (!p) { con.push('[deck-sentence] no sentence'); return; } await mouse('mouseMoved', ...p); await sleep(700); await click(...p); await sleep(1200); await key('Escape'); await sleep(600); });
 await scene('deck-fill', async () => { await key('z'); await sleep(2200); await key('z'); await sleep(2000); });
 // (the study from a deck and back: the camera up from the desk the slide lies on, and down to it again)
+await scene('deck-glass', async () => {
+  const [x0, y0] = [W * .55, H * .4]; await mouse('mouseMoved', x0, y0); await ev(`window.Glass.take(${x0}, ${y0}, 2.2); 1`); await sleep(1400);
+  for (let k = 1; k <= 8; k++) { await ev(`window.Glass.move(${x0 - W * .23 * k / 8}, ${y0 + H * .2 * k / 8}); 1`); await sleep(110); }
+  await sleep(1200); await ev('window.Glass.put(); 1'); await sleep(900);
+});
+await scene('deck-theme', async () => { for (let k = 0; k < 3; k++) { await key('d'); await sleep(900); } });
 await scene('deck-study', async () => { await key('s'); await browsing(); await looked(); await sleep(1200); });
 await scene('deck-study-leave', async () => { await key('Escape'); await idle(2000); await sleep(1500); });
 // (another book taken from the desk's pile while the slide lies there: the slide goes as the book comes)

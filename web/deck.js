@@ -89,6 +89,7 @@ window.Deck = (() => {
       }
       box.prepend(stack);
     }
+    window.BookAnim?.deckLit?.();                         // (the room's light on them)
   }
   // the slide's row laid out (openUnit): the pile and the stack about it; where the row is for a turn, the pile as it was stays till the
   // sheet in the air lands (forwards), or is the one the sheet lifts from (backwards)
@@ -145,6 +146,8 @@ window.Deck = (() => {
     const opt = { duration: MS * (jump ? .8 : 1), easing: 'cubic-bezier(.45, .05, .25, 1)', fill: 'forwards' };
     const fade = dir > 0 ? [1, 1, jump ? 0 : 1] : [jump ? 0 : 1, 1, 1];
     const anim = sh.animate(there.map((transform, i) => ({ transform, opacity: fade[i], offset: i / 2 })), opt);
+    // (the light on it goes with it: as it fell where it lay)
+    const lit = mover.querySelector(':scope > .sheet-light')?.animate(there.map((transform, i) => ({ transform, opacity: fade[i], offset: i / 2 })), opt);
     const glow = shade.animate(there.map((transform, i) => ({ transform, opacity: i === 1 ? .9 : 0, offset: i / 2 })), opt);
     const stack = zAnim(opt);
     // (landed once, whichever comes first: the sheet's move done, its animation cancelled by something else, the turn put down; a sheet coming
@@ -156,11 +159,11 @@ window.Deck = (() => {
       if (other?.isConnected && !other.classList.contains('turning')) other.style.position = other.style.zIndex = '';
       if (mover.isConnected && !mover.classList.contains('turning')) {     // (the new slide's row, backwards: where it lies, as before)
         mover.style.position = mover.style.zIndex = '';
-        anim.cancel(); glow.cancel();
+        anim.cancel(); glow.cancel(); lit?.cancel();
       }
       land(id, rows);
     };
-    const fin = () => { anim.cancel(); glow.cancel(); end(); };
+    const fin = () => { anim.cancel(); glow.cancel(); lit?.cancel(); end(); };
     if (dir < 0) UNTURN.add(fin);
     turnArm(id, fin);
     turnFly(id, MS * 3);
