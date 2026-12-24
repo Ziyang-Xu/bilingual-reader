@@ -20,26 +20,26 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798071106';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798071106';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798071106';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798071106';
-import { viewReady } from './outdoor.js?v=1798071106';
-import { mountsReady } from './mounts.js?v=1798071106';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798071106';
-import { ROOM, MAP_ON } from './chamber.js?v=1798071106';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798071106';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798071106';
-import { outOf } from './cull.js?v=1798071106';
-import { letGo } from './letgo.js?v=1798071106';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798071106';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798071106';
+import { deskLamp } from './desklamp.js?v=1798072312';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798072312';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798072312';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798072312';
+import { viewReady } from './outdoor.js?v=1798072312';
+import { mountsReady } from './mounts.js?v=1798072312';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798072312';
+import { ROOM, MAP_ON } from './chamber.js?v=1798072312';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798072312';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798072312';
+import { outOf } from './cull.js?v=1798072312';
+import { letGo } from './letgo.js?v=1798072312';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798072312';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798072312';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798071106';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798071106';
-import { deskWatch } from './deskwatch.js?v=1798071106';
-import { makePost } from './post.js?v=1798071106';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798071106';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798072312';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798072312';
+import { deskWatch } from './deskwatch.js?v=1798072312';
+import { makePost } from './post.js?v=1798072312';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798072312';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -6137,7 +6137,7 @@ function tip() {
   el.hidden = !(browsing && it && shelf.settled());
   if (el.hidden) return;
   // (its name in Chinese first, as the library has it; as the book itself is titled, below)
-  const zh = window.titleZh?.(it.e.title), orig = nameOf(it.e.title);
+  const zh = window.titleZh?.(it.e.title, it.e.key), orig = window.titleOrig?.(it.e.title, it.e.key) ?? nameOf(it.e.title);
   // (written and measured only when what it says changes: measuring it every frame forced a layout)
   const said = `${zh || orig}\n${zh ? orig : ''}\n${about(it)}`;
   if (el.dataset.said !== said) {
@@ -6547,7 +6547,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798071106')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798072312')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;

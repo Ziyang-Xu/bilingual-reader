@@ -72,8 +72,8 @@ function sayLine(text) {
   clearTimeout(sayLine.t);
   sayLine.t = setTimeout(() => { el.style.opacity = '0'; }, 6000);
 }
-const bookTitle = (id) => { const t = listedBook(id)?.title || id; return titleBoth(t).zh || t; };
-const bookFull = (id) => { const b = titleBoth(listedBook(id)?.title || id); return b.zh ? `《${b.zh}》 ${b.orig}` : b.orig; };
+const bookTitle = (id) => { const t = listedBook(id)?.title || id; return titleBoth(t, id).zh || t; };
+const bookFull = (id) => { const b = titleBoth(listedBook(id)?.title || id, id); return b.zh ? `《${b.zh}》${b.orig && ` ${b.orig}`}` : b.orig; };
 const tagsOf = (text) => [...new Set((text.match(/#[\p{L}\p{N}_\-]+/gu) || []).map((t) => t.slice(1)))];
 // the printed page a sentence stands on: in a book read as printed (its sentences "l…" / "r…" by the
 // side of the spread) not the page the reader counts
@@ -734,14 +734,20 @@ function catColorOf(catKey) {
   for (let i = 0; i < catKey.length; i++) h = Math.imul(h ^ catKey.charCodeAt(i), 16777619);
   return CAT_PALETTE[(h >>> 0) % CAT_PALETTE.length];
 }
+// the library's folder as one speaks of it: the last of its path, and the cloud drive it is on
+function rootSaid(root) {
+  const m = /\/CloudStorage\/GoogleDrive-[^/]+\/[^/]+\/(.+?)\/?$/.exec(root || '');
+  return m ? `Google 云端硬盘 / ${m[1].replace(/\//g, ' / ')}` : root || '—';
+}
 function catOfPath(path) {
   const parts = String(path || '').split('/').filter(Boolean);
   const raw = parts.length > 1 ? parts[0] : '未分类';
-  const sub = parts.length > 2 ? parts[1] : '';
+  const dirs = parts.slice(1, -1), sub = dirs.length ? window.folderTitle?.(dirs) || dirs[0] : '';
   let cat = (F.shelves?.overrides?.[path] || raw).trim() || '未分类';
   const seen = new Set();
   while (F.shelves?.merges?.[cat] && !seen.has(cat)) { seen.add(cat); cat = F.shelves.merges[cat]; }
-  return { key: cat, name: (F.shelves?.names?.[cat] || cat).trim() || cat, sub, color: catColorOf(cat) };
+  const word = (s) => (s && window.folderWord?.(s)) || s;       // (as on the shelves' plates; the folders keep their names)
+  return { key: cat, name: (F.shelves?.names?.[cat] || '').trim() || word(cat), sub, color: catColorOf(cat) };
 }
 async function saveShelves() {
   try {
@@ -814,7 +820,7 @@ function drawLibrary() {
     <div><span class="big">${t.pages ? libPct(t.pages_done, t.pages) + '%' : t.native}</span>
       <span class="muted" title="${t.pages ? '已译页数 · 已完成的书' : '按原书阅读的书（不翻译）'}">${t.pages ? `${t.pages_done.toLocaleString()} / ${t.pages.toLocaleString()} · <svg class="ic"><use href="#i-done"/></svg>${t.books_done} / ${t.books}` : '本按原书阅读'}${t.skipped ? ` · <svg class="ic"><use href="#i-x"/></svg>${t.skipped}` : ''}</span></div>
     <div class="bar"><i style="width:${t.pages ? libPct(t.pages_done, t.pages) : 100}%"></i></div>
-    <div class="now">${now}<br>${model}<br><span title="书库文件夹"><svg class="ic"><use href="#i-lib"/></svg>${esc(d.root || '—')}</span></div>`;
+    <div class="now">${now}<br>${model}<br><span title="书库文件夹：${esc(d.root || '—')}"><svg class="ic"><use href="#i-lib"/></svg>${esc(rootSaid(d.root))}</span></div>`;
 
   const q = $('libQ').value.trim().toLowerCase();
   const filt = F.libFilter;
@@ -823,7 +829,7 @@ function drawLibrary() {
   if (d._metaTitles !== titlesRef || !d._meta) {
     d._metaTitles = titlesRef;
     d._meta = d.books.map((b) => {
-      const bn = bookName(b), zh = titleZh(bn), file = b.path.split('/').pop();
+      const bn = bookName(b), zh = titleZh(bn, b.path), file = b.path.split('/').pop();
       return { bn, zh, file, pathLow: b.path.toLowerCase(), bnLow: bn.toLowerCase(), zhLow: zh ? zh.toLowerCase() : '' };
     });
   }
@@ -891,7 +897,7 @@ function drawLibrary() {
     parts.push('<h5>不在书库文件夹里的书（文件已移走或删除，译文仍可阅读）</h5>');
     for (let i = 0; i < d.elsewhere.length; i++) {
       const eb = { ...d.elsewhere[i], path: d.elsewhere[i].source || d.elsewhere[i].id, state: 'done', kind: '' };
-      const c = catOfPath(eb.path), bn = bookName(eb), zh = titleZh(bn), file = eb.path.split('/').pop();
+      const c = catOfPath(eb.path), bn = bookName(eb), zh = titleZh(bn, eb.path), file = eb.path.split('/').pop();
       const idx = renderedBooks.length;
       renderedBooks.push({ b: eb, c, bn, zh });
       parts.push(libBookHtml(eb, idx, c, bn, zh, file, here));
@@ -923,17 +929,18 @@ function libBookHtml(b, idx, cInfo, name, zh, file, here) {
         + (partial && !b.want ? '<button class="lread" data-native="0" title="译完剩下的页（打开书目上方的「翻译」后才会翻译）">继续翻译</button>' : '');
     }
   }
-  const subRow = zh ? `<div class="orig">${esc(name)}</div>`
-    : (name !== file.replace(/\.(pdf|epub)$/i, '') && name !== file ? `<div class="file">${esc(file)}</div>` : '');
+  // (its folder, less what its name says already)
+  const sub = cInfo.sub.split(' · ').filter((w) => !zh.includes(w) && !(w === '王储丛书' && zh.startsWith('奥匈君主国图文志'))).join(' · ');
+  const orig = titleOrig(name, b.path), subRow = zh ? (orig ? `<div class="orig">${esc(orig)}</div>` : '')
+    : (name !== file.replace(/\.(pdf|epub)$/i, '') && name !== file && BookNames.source(file) ? `<div class="file">${esc(BookNames.source(file))}</div>` : '');
   return `<div class="${cls}" data-idx="${idx}"${b.id ? ` data-id="${esc(b.id)}"` : ''}>`
     + `<div class="row1"><span class="name" title="${esc(b.path)}">${esc(zh || name)}</span>`
-    + (cInfo.sub ? `<span class="tag-sub">${esc(cInfo.sub)}</span>` : '')
-    + `<button class="lcat" title="更改此书所在书架分类（不动硬盘文件）">改类</button>`
-    + chooseHtml
+    + (sub ? `<span class="tag-sub">${esc(sub)}</span>` : '')
     + (b.native ? `<span class="tag-kind native" title="${b.deck ? '不翻译：幻灯片，一页一张' : '不翻译：按原书左右两页对开来读'}">原版</span>` : '')
     + (b.deck ? '<span class="tag-kind" title="幻灯片式 PDF：一页一张">幻灯</span>' : '')
     + (b.kind ? `<span class="tag-kind">${b.kind.toUpperCase()}</span>` : '')
     + `<span class="st">${st}</span></div>`
+    + `<span class="lacts"><button class="lcat" title="更改此书所在书架分类（不动硬盘文件）">改类</button>${chooseHtml}</span>`
     + subRow
     + (b.state === 'skipped' ? `<div class="file">${esc(b.reason || '')}</div>` : '')
     + (b.state === 'preparing' || (b.preparing && !b.reason) ? '<div class="file">正在整理成书…</div>' : '')

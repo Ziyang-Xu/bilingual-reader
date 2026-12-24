@@ -697,11 +697,16 @@ function unitIndexOf(p) {
   return ans < 0 ? n - 1 : ans;
 }
 
-// a book's name in Chinese (notes/titles.json, by its title without the edition's tag), in the
-// script the reader shows
-function titleZh(title) {
-  const t = S.titles?.[(title || '').replace(/\s*\((PDF|EPUB)\)$/i, '')];
+// a book's name in Chinese (notes/titles.json, by its title without the edition's tag; else as its file's name is
+// read, booknames.js), in the script the reader shows
+function titleZh(title, file) {
+  const t = S.titles?.[(title || '').replace(/\s*\((PDF|EPUB)\)$/i, '')] || BookNames.read(title, file)?.name;
   return t ? zhOut(t) : '';
+}
+// what is said of it under that: its own title, or what else its file's name tells
+function titleOrig(title, file) {
+  const t = (title || '').replace(/\s*\((PDF|EPUB)\)$/i, ''), read = S.titles?.[t] ? null : BookNames.read(t, file);
+  return read ? zhOut(read.note) : t;
 }
 
 function fillPageSelect() {
@@ -729,13 +734,13 @@ function fillPageSelect() {
 
 // the brass plate at the left of the toolbar: the book open, its name in Chinese above its own, and
 // a thin line of how much of it is translated
-function titleBoth(title) {
-  const zh = titleZh(title), tag = /\((PDF|EPUB)\)$/i.exec(title || '')?.[1];
-  return { zh: zh ? zh + (tag ? ` · ${tag.toUpperCase()}` : '') : '', orig: (title || '').replace(/\s*\((PDF|EPUB)\)$/i, '') };
+function titleBoth(title, file) {
+  const zh = titleZh(title, file), tag = /\((PDF|EPUB)\)$/i.exec(title || '')?.[1];
+  return { zh: zh ? zh + (tag ? ` · ${tag.toUpperCase()}` : '') : '', orig: titleOrig(title, file) };
 }
 function updatePlate() {
   if (!S.book) return;
-  const { zh, orig } = titleBoth(S.book.title), n = total(S.book), done = S.book.pages.length;
+  const { zh, orig } = titleBoth(S.book.title, S.book.id), n = total(S.book), done = S.book.pages.length;
   $('bookZh').textContent = zh || orig;
   $('bookEn').textContent = zh ? orig : '';
   $('bookPct').style.width = `${Math.min(100, 100 * done / n)}%`;
@@ -747,7 +752,7 @@ document.addEventListener('titles', updatePlate);
 // one book opened at a time: another asked for while one is on its way waits for it (only the
 // latest), the one on its way hurried; one not yet begun to be put away gives place to it at once
 let opening = null, asked = null;
-const titleOfId = (id) => { const b = S.books.find((x) => x.id === id); return b ? titleBoth(b.title).zh.replace(/ · (PDF|EPUB)$/, '') || titleBoth(b.title).orig : ''; };
+const titleOfId = (id) => { const b = S.books.find((x) => x.id === id); if (!b) return ''; const { zh, orig } = titleBoth(b.title, id); return zh.replace(/ · (PDF|EPUB)$/, '') || orig; };
 function openBook(id, page, sid) {
   asked = { id, page, sid };
   if (opening) window.BookAnim?.rush(true);
@@ -1135,7 +1140,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798071106';
+    el.src = 'pagecurl.js?v=1798072312';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);

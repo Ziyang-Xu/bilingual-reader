@@ -64,5 +64,6 @@ export function folderTitle(dirs, cat = null) {
   const last = w.length - 1, slim = (s) => /^(英文|法文|德文|意大利文|西班牙文|拉丁文|中文|重排本|DK)$/.test(s);
   return last > 0 && slim(w[last]) ? `${w[last - 1]} · ${w[last]}` : w[last];
 }
+if (typeof window !== 'undefined') Object.assign(window, { folderWord, folderTitle });         // (the catalogue's rows: features.js)
 // how wide it stands, in Latin letters (a Chinese character is about two)
 export const letters = (t) => [...String(t)].reduce((n, c) => n + (c.codePointAt(0) > 0x2e7f ? 1.9 : 1), 0);

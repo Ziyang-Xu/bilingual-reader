@@ -150,6 +150,7 @@ faces.py        后台无头 Chrome：给翻页和书本动画拍页面图
 web/            阅读器（index.html、app.js 排版与指句、features.js 搜索/笔记/目录/书签、style.css）
   sane.js       译文显示前的清理：去掉翻译模型自己的话，清单补回符号、逐条分行（数据不改）
   tables.js     译文里的表格：找回每一格的位置，把合在一起翻译的内容分回各格（数据不改）
+  booknames.js  登记的书名只是文件名时，读成正经书名（《宋史》第十四册、王储丛书各卷）
   sched.js      后台工作什么时候跑，一处决定
   cloudbook.js  书库在云端时，打开前先把书取到本机
   dict.js       小说里点一个词查德语助手（只把这个词发给 www.godic.net）

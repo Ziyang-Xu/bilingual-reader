@@ -753,4 +753,26 @@ await test('settle: a bay\'s books stand, lean and lie on one another, none in a
   assert.ok(alike < bays * .16, `${alike} of ${bays} as the bay beside`);
 });
 
+await test('BookNames.read: a file\'s name read as the book it is; a title that is one is left alone', () => {
+  const ctx = {}; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'web/booknames.js'), 'utf8') + '\nthis.__B = BookNames;', ctx);
+  const said = (t, f) => { const r = ctx.__B.read(t, f); return r && [r.name, r.note].join(' | '); };
+  const all = [
+    ['20159.点校本二十四史精装版.宋史.一四.卷一八七至一九八.志[元]脱脱等撰.中华书局2013', '宋史 第十四册 | 卷一八七至一九八，志，[元] 脱脱等撰，中华书局 2013'],
+    ['01004.点校本二十四史精装版.史记.四.卷二三至卷三〇书[汉]司马迁撰.中华书局2013', '史记 第四册 | 卷二三至三〇，书，[汉] 司马迁撰，中华书局 2013'],
+    ['04037.点校本二十四史精装版.三国志.三.卷二一至三〇.魏书.三[晋]陈寿撰[宋]裴松之注.中华书局2013', '三国志 第三册 | 卷二一至三〇，魏书三，[晋] 陈寿撰，[宋] 裴松之注，中华书局 2013'],
+    ['17126.点校本二十四史精装版.新唐书.一〇.卷七三下至七四下.表[宋]欧阳修.宋祁撰.中华书局2013', '新唐书 第十册 | 卷七三下至七四下，表，[宋] 欧阳修、宋祁撰，中华书局 2013'],
+    ['19145.点校本二十四史精装版.新五代史.三.卷五八至七四.考.世家.附录[宋]欧阳修撰.徐无党注.中华书局2013', '新五代史 第三册 | 卷五八至七四，考、世家、附录，[宋] 欧阳修撰，徐无党注，中华书局 2013'],
+    ['00剑桥中国上古(先秦)史英文版：The.Cambridge.History.of.Ancient.China', '剑桥中国上古史（先秦） | 英文版'],
+    ['11剑桥中国晚清史英文版.Vol.11：Late.Ch\'ing, 2.180', '剑桥中国晚清史 | 英文版，第 11 卷'],
+    ['第3条至第5条pdf', '第3条至第5条 | '],
+    ['Die Österreichisch-ungarische Monarchie in Wort und Bild — Band 07: Steiermark (1890)', '奥匈君主国图文志 第七卷：施泰尔马克 | Band 7: Steiermark (1890)'],
+  ];
+  for (const [t, want] of all) assert.equal(said(t), want);
+  assert.equal(said('Die Österreichisch-ungarische Monarchie in Wort und Bild', 'band-21-6e0e2a-print'), '奥匈君主国图文志 第二十一卷：匈牙利五下 | Die Österreichisch-ungarische Monarchie in Wort und Bild, Band 21');
+  assert.equal(said('À la recherche du temps perdu II (Marcel Proust)'), '追忆似水年华（第二卷） | À la recherche du temps perdu, tome II, Marcel Proust');
+  for (const t of ['Der Zauberberg', 'The Skin Game (A Tragi-Comedy)', '专利审查指南', '2021年新专利法', 'Pig keeping in the tropics (PDF)', '', null]) assert.equal(said(t), null);
+  assert.equal(ctx.__B.source('1907_Rudyard_Kipling_Actions_and_reactions_pg2381.epub'), '古登堡计划，第 2381 号');
+  assert.equal(ctx.__B.source('Band_03.pdf'), 'Band_03.pdf');
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);
