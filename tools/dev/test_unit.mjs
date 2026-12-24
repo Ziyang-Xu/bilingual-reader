@@ -838,6 +838,33 @@ await test('card box: where a card goes once it is asked, how many stand where, 
   assert.deepEqual(hull([[0, 0], [2, 0], [2, 2], [0, 2], [1, 1], [1, 0]]), [[0, 0], [2, 0], [2, 2], [0, 2]]);
 });
 
+await test('sandglasses: what has run and what is up, the quarters, let run down, how the sand lies, the frame clear of the desk', async () => {
+  const H = await import(path.join(ROOT, 'web/hourglass.js')), at = 1e12, near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m}: ${a}, not ${b}`);
+  assert.equal(H.ran({ at: 0, cut: 0 }, at), Infinity);
+  assert.equal(H.ran({ at, cut: 0 }, at + 90e3), 90);
+  assert.equal(H.ran({ at, cut: 0 }, at - 500), 0);                 // (still in the hand)
+  assert.equal(H.ran({ at, cut: 0 }, at + 3600e3), Infinity);
+  const cut = { at, cut: at + 600e3 };                              // (let run down: from where it was, to nothing)
+  assert.equal(H.ran(cut, at + 600e3), 600); assert.ok(H.ran(cut, at + 601e3) > 600); assert.equal(H.ran(cut, at + 602e3), Infinity);
+  assert.deepEqual([0, 1, 2, 3].map((i) => H.above(i, 900)), [0, .5, 1 - 1 / 3, .75]);
+  assert.equal(H.nextMark({ at, cut: 0 }, at + 1), at + 900e3); assert.equal(H.nextMark({ at, cut: 0 }, at + 900e3), at + 1800e3);
+  assert.equal(H.nextMark({ at, cut: 0 }, at + 3600e3), null); assert.equal(H.nextMark(cut, at + 600500), null);
+  assert.deepEqual([1, 2, 4].map((q) => H.markText({ at }, at + q * 900e3)), ['一刻钟到了', '半小时到了', '一小时到了，沙漏完了']);
+  assert.equal(H.tellText({ at, cut: 0 }, at + 12 * 60e3), '坐了 12 分钟，再过 3 分钟到一刻钟');
+  assert.equal(H.tellText({ at, cut: 0 }, at + 44 * 60e3 + 30e3), '坐了 44 分钟，再过 1 分钟到三刻钟');
+  // the bulb: narrow at the neck, widest past its middle, no waves in it
+  near(H.wide(0), 1.5, .01, 'the neck'); assert.ok(H.wide(40) > 17.5 && H.wide(40) < 18.2);
+  for (let h = 0; h < 39; h += .5) assert.ok(H.wide(h + .5) >= H.wide(h) - .02, `narrower at ${h}`);
+  // more sand stands higher; as much lies under the face as there is, upright, upside down, on its side
+  const up = H.heights([0, 0, 1], .52), flat = H.heights([0, 1, 0], 0);
+  let was = -1e9; for (let s = .01; s <= 1; s += .03) { const d = H.levelOf(up, s); assert.ok(d >= was, 'fallen'); was = d; }
+  near(H.levelOf(flat, .5), 0, .6, 'half full on its side: level with its axis');
+  assert.ok(H.levelOf(up, 0) < -1e3); near(H.levelOf(up, .0039), H.levelOf(up, .0041), .3, 'the last grains');
+  near(H.levelOf(H.heights([0, 0, -1], 0, true), .6), H.levelOf(H.heights([0, 0, -1], 0), .6), 1, 'few points or all');
+  // the frame, carried over: never through the desk (its half height 76, half depth 27)
+  for (let p = 0; p <= 1; p += .01) { const { up: u, turn } = H.carried(p); assert.ok(76 + u - 76 * Math.abs(Math.cos(turn)) - 27 * Math.abs(Math.sin(turn)) > -.05, `into the desk at ${p.toFixed(2)}`); }
+  near(H.carried(1).turn, Math.PI, 1e-9, 'half round');
+});
 await test('reading diary: weeks over a month and a year, lines of a day, the month, days running, what its tip says', async () => {
   const D = await import(path.join(ROOT, 'web/diary.js')), t = (name, f) => { try { f(); } catch (x) { x.message = `${name}: ${x.message}`; throw x; } };
   const e = (s, p, from) => ({ s, p, from, to: from });

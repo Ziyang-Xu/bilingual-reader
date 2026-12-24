@@ -588,6 +588,7 @@ function onKey(e) {
   } else if (e.key === 'f' || e.key === 'F') toggleFull();
   else if ((e.key === 'z' || e.key === 'Z') && (isBook() || isDeck())) toggleFill();
   else if (e.key === 'v' || e.key === 'V') window.Tissue?.toggle();
+  else if (e.key === 'h' || e.key === 'H') window.Hourglass?.key();
   else if (e.key === '?') { $('helpPop').hidden = !$('helpPop').hidden; showBar(); }
 }
 
@@ -1164,7 +1165,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798098930';
+    el.src = 'pagecurl.js?v=1798100997';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);

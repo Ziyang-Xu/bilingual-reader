@@ -14,10 +14,10 @@
 // the borders are painted once, leaf by leaf, each on a plane at its distance; the sky, the ground and
 // the hills worked out where the line meets them.
 import * as THREE from './vendor/three.module.js';
-import { starMap, CELL, WIDE } from './stars.js?v=1798098930';
-import { effectiveSunDate } from './solar.js?v=1798098930';
-import { skyMode } from './daytime.js?v=1798098930';
-import { forever } from './letgo.js?v=1798098930';
+import { starMap, CELL, WIDE } from './stars.js?v=1798100997';
+import { effectiveSunDate } from './solar.js?v=1798100997';
+import { skyMode } from './daytime.js?v=1798100997';
+import { forever } from './letgo.js?v=1798100997';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -898,7 +898,7 @@ void main() {
 
 // (the near side as the Lunar Reconnaissance Orbiter mapped it, public domain: tools/study_assets/build_moon.py)
 let moon = null;
-const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798098930'));
+const moonTex = () => (moon ||= new THREE.TextureLoader().load('img/moon.jpg?v=1798100997'));
 
 // the photograph set up for an eye at eye0 (metres, from org) looking across the desk at the window:
 // its horizon at the eye's level, wide enough to fill the window (win: x0 x1 z0 z1, at y = yw) with

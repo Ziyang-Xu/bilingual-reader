@@ -2,7 +2,7 @@
 // are thrown along the light onto the desk (the room's light, a direction; the lamp's, a point), the outline about them found here, and how
 // far a pixel is from that outline worked out there: soft past what throws it, darkest where the thing stands. In the thing's own mm.
 import * as THREE from './vendor/three.module.js';
-import { lampShare } from './pbr_mat.js?v=1798098930';
+import { lampShare } from './pbr_mat.js?v=1798100997';
 
 const N = 8;                                               // (sides an outline may have)
 // the outline about some points, counter-clockwise
@@ -23,14 +23,14 @@ function fewer(h, n) {
   return h;
 }
 
-// solids: how many there are. -> { mesh, set([{ pts: [Vector3], foot: does it stand on the desk }], room, lamp) }
+// solids: how many there are. -> { mesh, set([{ pts: [Vector3], faint: how much of the light it takes, glass (1: all) }], foot, room, lamp) }
 export function makeSolidShadow(kit, solids) {
   // (an outline: of each side the way out of it and how far out it lies)
   const outline = (n = N * solids) => ({ value: Array.from({ length: n }, () => new THREE.Vector3(0, 0, 1e6)) });
-  const u = { byRoom: outline(), byLamp: outline(), foot: outline(N), high: { value: Array.from({ length: solids }, () => new THREE.Vector2()) }, ...kit.LU };
+  const u = { byRoom: outline(), byLamp: outline(), foot: outline(N), high: { value: Array.from({ length: solids }, () => new THREE.Vector3()) }, ...kit.LU };
   const m = kit.own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: u,
     vertexShader: 'varying vec2 vL; varying vec3 vW; void main() { vL = position.xy; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform vec3 byRoom[${N * solids}], byLamp[${N * solids}], foot[${N}]; uniform vec2 high[${solids}]; varying vec2 vL; varying vec3 vW;
+    fragmentShader: `uniform vec3 byRoom[${N * solids}], byLamp[${N * solids}], foot[${N}]; uniform vec3 high[${solids}]; varying vec2 vL; varying vec3 vW;
       ${lampShare()}
       void main() {
         float k = lampShare(vW), f = -1e9, room = 0.0, lamp = 0.0;
@@ -41,8 +41,8 @@ export function makeSolidShadow(kit, solids) {
           for (int i = 0; i < ${N}; i++) { vec3 r = byRoom[s * ${N} + i], l = byLamp[s * ${N} + i]; a = max(a, dot(r.xy, vL) - r.z); b = max(b, dot(l.xy, vL) - l.z); }
           // (the farther from its foot, the higher what throws it there: no softer than from its top)
           float far = min(max(f, high[s].x), high[s].y), w = 0.8 + 0.06 * far, v = 0.8 + 0.085 * far;
-          room = max(room, (1.0 - smoothstep(-w, w, a)) * (1.0 - 0.3 * far / (far + 90.0)));
-          lamp = max(lamp, (1.0 - smoothstep(-v, v, b)) * (1.0 - 0.25 * far / (far + 90.0)));
+          room = max(room, (1.0 - smoothstep(-w, w, a)) * (1.0 - 0.3 * far / (far + 90.0)) * high[s].z);
+          lamp = max(lamp, (1.0 - smoothstep(-v, v, b)) * (1.0 - 0.25 * far / (far + 90.0)) * high[s].z);
         }
         float d = 1.0 - (1.0 - lamp * k) * (1.0 - room * 0.78 * (1.0 - k));
         d = max(d, 0.62 * (1.0 - smoothstep(-1.5, 4.5, f)));
@@ -65,12 +65,12 @@ export function makeSolidShadow(kit, solids) {
     fill(u.foot.value, 0, hull(foot));
     for (let s = 0; s < solids; s++) {
       const it = list[s];
-      if (!it) { u.high.value[s].set(0, 0); continue; }
+      if (!it) { u.high.value[s].set(0, 0, 0); continue; }
       const byRoom = it.pts.map((p) => [p.x - room.x / room.z * Math.max(0, p.z), p.y - room.y / room.z * Math.max(0, p.z)]);
       const byLamp = !lamp || lamp.z < 20 ? byRoom : it.pts.map((p) => { const k = lamp.z / (lamp.z - Math.min(Math.max(0, p.z), lamp.z * .62)); return [lamp.x + (p.x - lamp.x) * k, lamp.y + (p.y - lamp.y) * k]; });
       fill(u.byRoom.value, s * N, hull(byRoom)); fill(u.byLamp.value, s * N, hull(byLamp));
       const zs = it.pts.map((p) => Math.max(0, p.z));
-      u.high.value[s].set(Math.min(...zs), Math.max(.1, ...zs));
+      u.high.value[s].set(Math.min(...zs), Math.max(.1, ...zs), it.faint ?? 1);
       all.push(...byRoom, ...byLamp);
     }
     const x0 = Math.min(...all.map((q) => q[0])) - 30, x1 = Math.max(...all.map((q) => q[0])) + 30, y0 = Math.min(...all.map((q) => q[1])) - 30, y1 = Math.max(...all.map((q) => q[1])) + 30;

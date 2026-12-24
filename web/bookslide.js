@@ -12,8 +12,8 @@
 // along the light), not baked. The books' places in it (restLayout) and what lengths it may have are
 // here too, for shelf.js to move the books by.
 import * as THREE from './vendor/three.module.js';
-import { lampShare } from './pbr_mat.js?v=1798098930';
-import { pbrCanvas } from './pbr.js?v=1798098930';
+import { lampShare } from './pbr_mat.js?v=1798100997';
+import { pbrCanvas } from './pbr.js?v=1798100997';
 
 export const SLIDE = {
   DEPTH: 118,          // front to back
@@ -21,7 +21,7 @@ export const SLIDE = {
   END: 11,             // an end's thickness
   END_H: 158,          // an end's height over the base
   LEAN: .04,           // the ends lean out a little, as a slide's do when held by its books (rad)
-  MIN: 56, MAX: 520,   // how short and how long it draws out (outside of the ends): short enough that one or two books are held
+  MIN: 56, MAX: 496,   // how short and how long it draws out (outside of the ends): short enough that one or two books are held, not so long as to reach the sandglasses
   FROM: 17,            // where the books start (the left end's inner face, and the right end's from its own side)
   GAP: .3,             // between two books standing side by side
   BOOK_Y: -118 / 2 + 5,// where the books' spines stand (y)

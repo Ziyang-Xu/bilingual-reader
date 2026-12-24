@@ -63,8 +63,6 @@ function sayLine(text) {
     el = document.createElement('div');
     el.id = 'sayLine';
     el.setAttribute('role', 'status');
-    el.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;max-width:80vw;padding:8px 16px;'
-      + 'border-radius:6px;background:rgba(30,24,16,.92);color:#f0e6d0;font:14px/1.5 system-ui,sans-serif;pointer-events:none;transition:opacity .4s';
     document.body.append(el);
   }
   el.textContent = text;

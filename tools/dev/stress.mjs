@@ -337,6 +337,18 @@ try {
       await open_('cards'); await sleep(2600); await want('put back as the box was opened', (q) => q.p === 0); await want('the box open', (q) => q.p === 1, 'cards');
       await open_('diary'); await sleep(2600); await want('the box shut as it was opened', (q) => q.p === 0, 'cards'); await size(1180, 760); await sleep(4500); await want('open still in another window', (q) => q.p === 1 && q.want === 1); }, wait: 0,
     then: async () => { await key('s', 83); await sleep(3500); }, after: () => size(W, H) },
+    // (the sandglasses: turned from the reader and told of, seen running in the study, let run down there, turned over again and left at once)
+    'sandglass': { book: [BOOK, PAGE], go: async () => {
+      const said = () => ev(`document.getElementById('sayLine')?.textContent || ''`), glass = async () => JSON.parse(await ev(`JSON.stringify(__bkDbg.shelf().holds.find((h) => h.id === 'glasses').probe())`));
+      const want = (what, ok, got) => { if (!ok) throw new Error(`${what}: ${JSON.stringify(got)}`); };
+      await ev(`Hourglass.set({ at: 0 }); 1`); await key('h', 72); want('turned from the reader', /翻过来/.test(await said()), await said());
+      await ev(`Hourglass.set({ at: Date.now() - 899400 }); 1`); await sleep(1200); want('the quarter said', /一刻钟到了/.test(await said()), await said());
+      await key('s', 83); await sleep(4500); let q = await glass(); want('the first run out, the last three quarters full', q.at[1][0] < -1e3 && q.at[7][0] > 20 && q.way === 1, q);
+      await ev(`Hourglass.press(); 1`); await sleep(2200); q = await glass(); want('let run down', q.ran === null && q.at[7][0] < -1e3, q);
+      await ev(`Hourglass.press(); 1`); await sleep(700); q = await glass(); want('on its way over', q.way > .2 && q.way < .8 && q.up > 5, q);
+      await size(1180, 760); await sleep(3500); q = await glass(); want('set down in another window', q.way === 1 && q.turn === 0 && q.ran > 0 && q.ran < 9, q);
+      await ev(`Hourglass.press(); 1`); await sleep(1800); await ev(`Hourglass.press(); 1`); await sleep(300); }, wait: 0,
+    then: async () => { await key('s', 83); await sleep(3500); }, after: () => size(W, H) },
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');

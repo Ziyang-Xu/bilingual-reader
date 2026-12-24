@@ -1684,3 +1684,8 @@ body.at-door #bar { opacity: 0; pointer-events: none; }
   background: radial-gradient(50% 50% at 50% 60%, rgba(255, 196, 120, .95), rgba(255, 164, 80, .38) 55%, transparent 100%); mix-blend-mode: screen; animation: under-door 2.8s ease-in-out .7s infinite; }
 #door.ready::after { animation: none; }
 @keyframes under-door { 0%, 100% { opacity: 0; } 50% { opacity: .62; } }
+
+/* a line said for a few seconds at the foot of the window (features.js, sayLine); in the study over the bar of its places */
+#sayLine { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 99999; max-width: 80vw; padding: 8px 20px; border-radius: 3px; pointer-events: none; transition: opacity .4s;
+  background: linear-gradient(180deg, #232a2b, #151a1b); border: 1px solid var(--gold-lo); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); color: #f6ecd4; font: 14.5px/1.6 "Songti SC", serif; }
+body.shelf #sayLine { bottom: 74px; }

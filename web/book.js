@@ -20,27 +20,28 @@
 // The bookmark is a stiff card, one rigid body carried by an unseen hand along a path; its shadow
 // cast along the light onto what lies beneath it.
 import * as THREE from './vendor/three.module.js';
-import { deskLamp } from './desklamp.js?v=1798098930';
-import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798098930';
-import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798098930';
-import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798098930';
-import { viewReady } from './outdoor.js?v=1798098930';
-import { mountsReady } from './mounts.js?v=1798098930';
-import { galleryReady, galleryLetGo } from './chamber.js?v=1798098930';
-import { ROOM, MAP_ON } from './chamber.js?v=1798098930';
-import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798098930';
-import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798098930';
-import { outOf } from './cull.js?v=1798098930';
-import { letGo } from './letgo.js?v=1798098930';
-import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798098930';
-import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798098930';
+import { deskLamp } from './desklamp.js?v=1798100997';
+import { ROOM_GLSL, LEATHER, woodCanvas } from './room.js?v=1798100997';
+import { irrUniforms, irrKey, loadIrradiance } from './irradiance.js?v=1798100997';
+import { makeShelf, library, fetchShelves, entries, signature, nameOf, codeOf, roman, SHELF_LIGHT } from './shelf.js?v=1798100997';
+import { viewReady } from './outdoor.js?v=1798100997';
+import { mountsReady } from './mounts.js?v=1798100997';
+import { galleryReady, galleryLetGo } from './chamber.js?v=1798100997';
+import { ROOM, MAP_ON } from './chamber.js?v=1798100997';
+import { phase, phaseMoving, roomLight, windowLight, along, skyMode, setSkyMode } from './daytime.js?v=1798100997';
+import { drawMirror, mirUniforms, MIRROR_GLSL } from './mirror.js?v=1798100997';
+import { outOf } from './cull.js?v=1798100997';
+import { letGo } from './letgo.js?v=1798100997';
+import { pbrReady, pbrCanvas, pbrLetGo } from './pbr.js?v=1798100997';
+import { bindingReady, hasBinding, markReady, markSilk, drawBoard, drawCloth, band as bindBand, cartouche, medallion, rosette, PANEL, coverFor, coverPicture, coverAlias, clothOf, setOf } from './binding.js?v=1798100997';
 await Promise.race([Promise.all([bindingReady, markReady]), new Promise((r) => setTimeout(r, 1500))]);   // (the binding's blocking, before any cover is drawn)
-import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798098930';
-import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798098930';
-import { deskWatch } from './deskwatch.js?v=1798098930';
-import { makePost } from './post.js?v=1798098930';
-import { makeTissue, TISSUE_GLSL } from './tissue3d.js?v=1798098930';
-import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798098930';
+import { sunInRoom, getSolarPrefs, setSolarPrefs } from './solar.js?v=1798100997';
+import { lerpAt, leafCap, leafPlan, sheetOf, leafU, leafBias, pickColumns, leafStacks, leafSection, paintLeaf as leafPoints, curvature } from './leaf.js?v=1798100997';
+import { deskWatch } from './deskwatch.js?v=1798100997';
+import { makePost } from './post.js?v=1798100997';
+import { makeTissue, TISSUE_GLSL } from './tissue3d.js?v=1798100997';
+import { SAND_GLSL } from './hourglass.js?v=1798100997';
+import { makeDoor, doorStill, doorReady, gone as doorGone, inside as doorIn, quiet as doorQuiet } from './door.js?v=1798100997';
 
 THREE.ColorManagement.enabled = false;              // colours as they are: the pictures pass through
 
@@ -1075,8 +1076,14 @@ varying vec2 vUv; varying vec3 vN; varying vec3 vN0; varying vec3 vP;
 #ifdef RELIEF
 attribute vec3 across, out_; varying vec3 vAcross, vOut;
 #endif
+#ifdef SAND
+attribute vec3 aO; attribute float aB; varying vec3 vO; varying float vB;
+#endif
 void main() {
   vUv = uv;
+#ifdef SAND
+  vO = aO; vB = aB;
+#endif
   vN = normalize(mat3(modelMatrix) * normal);
 #ifdef RELIEF
   vAcross = normalize(mat3(modelMatrix) * across); vOut = normalize(mat3(modelMatrix) * out_);
@@ -1106,6 +1113,7 @@ ${TISSUE_GLSL}
 ${lampGLSL()}
 ${SHELF_GLSL}
 ${ROOM_GLSL}
+${SAND_GLSL}
 float lit(vec3 n) { return 1.0 - max(0.0, 1.0 - dot(n, L) / L.z) * k; }
 // the leaf in the air (rectangles, window px): how much of the lamp it hides from p, and how much of the day's light (along d)
 // (the rectangles' soft edges added, not the greater taken: where two meet the one falls away as the other comes on, to a whole between them; as the
@@ -1263,7 +1271,19 @@ void main() {
   vec4 mk = texture2D(ink, vUv);
   c.rgb *= (1.0 - mk.a) + mk.rgb;
 #endif
+#ifdef BLOWN
+  // (blown glass: seen along its wall at its sides, there is more of it)
+  { float e = 1.0 - abs(dot(normalize(vN), toEye(vec3(vP.x, -vP.y, vP.z)))); c *= 1.0 + 9.0 * e * e * e * e; }
+#endif
+#ifdef SAND
+  vec3 sn = vN;
+  sandy(c, sn, toEye(vec3(vP.x, -vP.y, vP.z)));
+  gl_FragColor = surfaceAt(c, sn, rough) * opacity;
+  // (lying open under the flames, its red at its brightest and the rest still rising, it went to a greenish yellow)
+  gl_FragColor.gb = min(gl_FragColor.gb, gl_FragColor.r * vec2(0.85, 0.66));
+#else
   gl_FragColor = surfaceAt(c, gl_FrontFacing ? vN : -vN, rough) * opacity;
+#endif
 #endif
 }`;
 // (solid: its picture has nothing clear in it. Not mixed with what is behind, nothing of it left out: only then does the graphics card shade
@@ -1277,8 +1297,8 @@ function litMat(tex, o = {}) {
       occ: { value: new THREE.Vector2(...(o.occ || [0, 0])) },
       gloss: { value: o.gloss || 0 }, rough: { value: o.rough ?? .4 }, metal: { value: o.metal || 0 }, gild: { value: o.gild || 0 }, lift: { value: o.lift || 0 }, sheet: { value: o.sheet || 0 }, sunK: { value: o.sunK ?? 1 },
       lqSelf: { value: o.relative ? 1 : 0 }, trans: { value: o.trans || 0 }, amb: { value: o.amb || 0 }, bump: { value: o.bump || 0 }, glassy: { value: o.glass ? 1 : 0 }, f0: { value: new THREE.Vector3(...(Array.isArray(o.f0) ? o.f0 : [1, 1, 1].map(() => o.f0 ?? .04))) },
-      relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...(o.tissue ? { ...tissue.TI, ...o.tissue } : {}), ...LU },
-    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.tissue ? { TISSUE: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}), ...(o.caseBack ? { CASEBACK: 1 } : {}) },
+      relief: { value: o.relief || null }, ink: { value: o.ink || null }, ...(o.tissue ? { ...tissue.TI, ...o.tissue } : {}), ...(o.sand || {}), ...LU },
+    defines: { ...(o.relief ? { RELIEF: 1 } : {}), ...(o.ink ? { INK: 1 } : {}), ...(o.tissue ? { TISSUE: 1 } : {}), ...(o.sand ? { SAND: 1 } : {}), ...(o.blown ? { BLOWN: 1 } : {}), ...(o.solid ? { SOLID: 1 } : {}), ...(o.caseBack ? { CASEBACK: 1 } : {}) },
     vertexShader: LIT_VS, fragmentShader: litFS(),
     transparent: !opaque, depthWrite: true, depthTest: true, side: o.side ?? THREE.FrontSide,
     ...(opaque ? { blending: THREE.NoBlending } : {
@@ -6146,7 +6166,7 @@ function roomAt(x, y) {
       if (w.id === 'notes') return { go: () => window.NotePaper?.spread?.(''), tip: w.rec.tip };
       if (w.id === 'parrot') return { go: () => {}, tip: w.rec.tip };
       const held_ = shelf.holds.find((it) => it.id === w.id);
-      if (held_) return { go: () => { held_.open(); wake(); }, tip: w.rec.tip };
+      if (held_) return { go: () => { held_.open(); wake(); }, tip: held_.tip?.() || w.rec.tip };
       if (w.id === 'lens') return { go: () => window.Magnifier?.toggle?.(), tip: w.rec.tip };
       return { go: () => {}, tip: w.rec.tip };
     }
@@ -6857,7 +6877,7 @@ function lampLook() {
     quads: [side(0, cs.XR, -.4 * th.r), side(-cs.XL, 0, th.l - th.r - .4 * th.l)] };
 }
 let wallMapTex = null, pendingMapQuery = null;
-const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798098930')).createWorldMap();
+const worldMap = FACE || !MAP_ON ? null : (await import('./worldmap.js?v=1798100997')).createWorldMap();
 if (!worldMap) document.getElementById('npMap')?.remove();   // (its button in the notes, with it)
 async function openMap(query = null) {
   if (!worldMap) return false;
