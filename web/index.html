@@ -8,7 +8,7 @@
 <style>#door { position: fixed; inset: 0; z-index: 99999; background: #1d140c; }
 #door::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity .22s ease-out; }
 #door.lit::before { opacity: 1; background: url(assets/door/door.webp) center / auto 100% no-repeat; }</style>
-<link rel="stylesheet" href="style.css?v=1798095646">
+<link rel="stylesheet" href="style.css?v=1798096228">
 </head>
 <body class="theme-light unlaid">
 <div id="door"></div>
@@ -46,6 +46,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <symbol id="i-overlay" viewBox="0 0 24 24"><rect x="4.5" y="3" width="15" height="18" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 7h9M7.5 10.5h4M7.5 14h9M7.5 17.5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="13" y="9.3" width="3.5" height="2.6" fill="currentColor" opacity=".55"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.8" cy="6" r="1.3" fill="currentColor"/><circle cx="4.8" cy="12" r="1.3" fill="currentColor"/><circle cx="4.8" cy="18" r="1.3" fill="currentColor"/></symbol>
   <symbol id="i-font" viewBox="0 0 24 24"><text x="12" y="18.5" text-anchor="middle" font-size="17" font-family="KingHwaOldSong, Songti SC, serif" fill="currentColor">字</text></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.500 10h17" stroke="currentColor" stroke-width="1.200"/><path d="M6.500 13h8" stroke="currentColor" stroke-width="1.400" stroke-linecap="round" opacity=".6"/><circle cx="12" cy="16.200" r="1" fill="currentColor"/></symbol>
   <symbol id="i-tissue" viewBox="0 0 24 24"><path d="M5 3.5h9.5l4.5 4.5v12.5H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 3.5c.2 2.2-.1 3.4-.9 4.9 1.700-.5 3.300-.6 5.400-.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 12h8M8 15.500h6" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" opacity=".45"/></symbol>
   <symbol id="i-hant" viewBox="0 0 24 24"><text x="12" y="18.5" text-anchor="middle" font-size="17" font-family="KingHwaOldSong, Songti SC, serif" fill="currentColor">繁</text></symbol>
   <symbol id="i-en" viewBox="0 0 24 24"><text x="12" y="16.8" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Georgia, serif" fill="currentColor">En</text><path d="M4 20h16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".6"/></symbol>
@@ -189,6 +190,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <div class="legend">
     <span class="li"><svg><use href="#i-overlay"/></svg></span><span>悬停对照原文与译文 · 点击固定</span><span class="k"><kbd>Esc</kbd></span>
     <span class="li"><svg><use href="#i-search"/></svg></span><span>逐词对应的小说：点德语词查德语助手（联网），再点收起；⌥-点击只固定句子</span><span class="k"></span>
+    <span class="li"><svg><use href="#i-card"/></svg></span><span>选中一句，写一张生词卡（词典里点“记成卡片”也行）</span><span class="k"><kbd>W</kbd></span>
     <span class="li"><svg><use href="#i-tissue"/></svg></span><span>护页纸：盖住译文，指到哪一句哪一句清楚，点一下留着</span><span class="k"><kbd>V</kbd></span>
     <span class="li"><svg><use href="#i-prev"/></svg><svg><use href="#i-next"/></svg></span><span>翻页</span><span class="k"><kbd>←</kbd><kbd>→</kbd></span>
     <span class="li"><svg><use href="#i-shelf"/></svg></span><span>书房：左上角书名牌。到书架前挑书、换书；看过的书留在桌上</span><span class="k"><kbd>S</kbd></span>
@@ -243,7 +245,7 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
 
 <div id="notePop" hidden>
   <div class="nphead"><span id="npInfo" class="muted"></span>
-    <span class="npbtns"><button id="npAdd" class="icon primary" title="添加笔记（N）"><svg><use href="#i-noteadd"/></svg></button><button id="npMap" class="cact" title="在书房左墙世界地图上查找此地">地图上看</button><button id="npCopy" class="icon" title="复制"><svg><use href="#i-copy"/></svg></button><button id="npClose" class="icon" title="取消选择（Esc）"><svg><use href="#i-x"/></svg></button></span></div>
+    <span class="npbtns"><button id="npAdd" class="icon primary" title="添加笔记（N）"><svg><use href="#i-noteadd"/></svg></button><button id="npCard" class="icon" title="写生词卡：点句子里的一个词，写上意思（W）"><svg><use href="#i-card"/></svg></button><button id="npMap" class="cact" title="在书房左墙世界地图上查找此地">地图上看</button><button id="npCopy" class="icon" title="复制"><svg><use href="#i-copy"/></svg></button><button id="npClose" class="icon" title="取消选择（Esc）"><svg><use href="#i-x"/></svg></button></span></div>
   <div id="npNotes"></div>
   <div id="npEditor" hidden>
     <div id="neQuote" class="quote"></div>
@@ -256,26 +258,27 @@ setTimeout(() => { document.getElementById('door')?.remove(); document.body.clas
   <section id="left" class="pane"><div id="pagebox"></div></section>
   <section id="right" class="pane"><div id="trans"></div></section>
 </main>
-<script src="patient.js?v=1798095646"></script>
-<script src="paper.js?v=1798095646"></script>
-<script src="sane.js?v=1798095646"></script>
-<script src="tables.js?v=1798095646"></script>
-<script src="booknames.js?v=1798095646"></script>
-<script src="sched.js?v=1798095646"></script>
-<script src="zoom.js?v=1798095646"></script>
-<script src="parchment.js?v=1798095646"></script>
-<script src="desk.js?v=1798095646"></script>
-<script src="cloudbook.js?v=1798095646"></script>
-<script src="lamp.js?v=1798095646"></script>
+<script src="patient.js?v=1798096228"></script>
+<script src="paper.js?v=1798096228"></script>
+<script src="sane.js?v=1798096228"></script>
+<script src="tables.js?v=1798096228"></script>
+<script src="booknames.js?v=1798096228"></script>
+<script src="sched.js?v=1798096228"></script>
+<script src="zoom.js?v=1798096228"></script>
+<script src="parchment.js?v=1798096228"></script>
+<script src="desk.js?v=1798096228"></script>
+<script src="cloudbook.js?v=1798096228"></script>
+<script src="lamp.js?v=1798096228"></script>
 <script>window.BookAnimReady = new Promise((r) => { window.__bookAnimReady = r; setTimeout(r, 4000); });</script>
-<script type="module" src="book.js?v=1798095646"></script>
-<script src="deskplan.js?v=1798095646"></script>
-<script src="features.js?v=1798095646"></script>
-<script src="marks.js?v=1798095646"></script>
-<script src="tissue.js?v=1798095646"></script>
-<script src="dict.js?v=1798095646"></script>
-<script src="deck.js?v=1798095646"></script>
-<script src="app.js?v=1798095646"></script>
-<script type="module" src="magnifier.js?v=1798095646"></script>
+<script type="module" src="book.js?v=1798096228"></script>
+<script src="deskplan.js?v=1798096228"></script>
+<script src="features.js?v=1798096228"></script>
+<script src="marks.js?v=1798096228"></script>
+<script src="tissue.js?v=1798096228"></script>
+<script src="cards.js?v=1798096228"></script>
+<script src="dict.js?v=1798096228"></script>
+<script src="deck.js?v=1798096228"></script>
+<script src="app.js?v=1798096228"></script>
+<script type="module" src="magnifier.js?v=1798096228"></script>
 </body>
 </html>

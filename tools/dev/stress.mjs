@@ -31,6 +31,7 @@ const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chro
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { chrome.kill('SIGKILL'); fs.rmSync(prof, { recursive: true, force: true }); process.exit(1); });
 const GUARD = `(() => { const f = window.fetch.bind(window); window.fetch = (input, init = {}) => { const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'object' && input.method) || 'GET').toUpperCase();
+  if (method === 'POST' && /api\\/cards$/.test(url)) return Promise.resolve(new Response(JSON.stringify({ card: { ...JSON.parse(init.body), id: 't', box: 1, due: '2099-01-01', asked: [] }, new: true })));
   if (method !== 'GET' && method !== 'HEAD' && /(^|\\/)api\\//.test(url)) return Promise.resolve(new Response('{"ok":true,"id":"t"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
   // (the server away for a moment, as when it starts itself again: from, till, in ms of the page's life; or till __away)
   const [from, till] = (localStorage.getItem('stressAway') || '').split(',').map(Number), now = performance.now();
@@ -298,6 +299,13 @@ try {
     'tissue-laid-mid-turn': { book: [BOOK, PAGE], go: () => key('ArrowRight', 39), wait: 500, then: () => key('v', 86), after: () => laidRight(true) },
     'tissue-other-book-mid-lay': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 420, then: () => ev(`openBook(${JSON.stringify(OTHER)}, 1); 1`), after: () => laidRight(true), expect: OTHER },
     'tissue-study-mid-lay': { book: [BOOK, PAGE], go: () => key('v', 86), wait: 420, then: async () => { await key('s', 83); await sleep(4200); await key('Escape', 27); }, after: () => laidRight(true) },
+    // (a word of a sentence picked out written on a card, and it put away; the study gone to with one still open)
+    'word-card': { book: [BOOK, PAGE], go: async () => {
+      const f = await ev('[...S.zh.keys()].find((k) => (S.sent.get(k)?.en || "").length > 40)'); await ev(`pin(${JSON.stringify(f)}); 1`); await sleep(300); await key('w', 87); await sleep(700);
+      const got = await ev(`(async () => { const c = document.getElementById('wordCard'), r = c.getBoundingClientRect(), b = c.querySelector('button.wc-w'); if (c.hidden || !b || r.top < 0 || r.bottom > innerHeight || r.right > innerWidth) return 'not on the desk ' + JSON.stringify(r);
+        b.click(); c.querySelector('.wc-zh').value = 'x'; c.querySelector('[data-a=keep]').click(); await new Promise((r) => setTimeout(r, 500)); const k = Cards.list().find((x) => x.id === 't'); return [k?.w === b.textContent, k?.zh, c.classList.contains('kept')].join(); })()`);
+      if (got !== 'true,x,true') throw new Error(got); await sleep(2400); if (!(await ev('document.getElementById("wordCard").hidden'))) throw new Error('the card stays');
+      await key('w', 87); }, wait: 300, then: async () => { await key('s', 83); await sleep(4200); if (await ev('Cards.open()')) { bad++; console.log('FAIL word-card: still there in the study'); } await key('Escape', 27); } },
     // (the slide's picture not to be had: its volume put back, the old fade)
     'study-deck-no-picture': { book: [BOOK, PAGE], go: async () => {
       await send('Network.enable');

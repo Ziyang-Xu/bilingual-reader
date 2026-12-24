@@ -25,7 +25,9 @@ window.Dict = (() => {
     const back = el('button', 'dict-back', '返回'), shut = el('button', 'dict-shut', '×');
     back.title = '回到这个词'; back.onclick = () => load(now.asked);
     shut.title = '收起（Esc）'; shut.onclick = () => close();
-    bar.append(back, link('变位', '动词变位（新标签页）', 'cg'), link('完整词条', '德语助手网页版（新标签页）', 'de'), shut);
+    const note = el('button', 'dict-note', '记成卡片');
+    note.title = '写一张生词卡，放进书房的卡片匣，明天起隔些日子再问'; note.onclick = () => window.Cards?.word(now.d);
+    bar.append(back, note, link('变位', '动词变位（新标签页）', 'cg'), link('完整词条', '德语助手网页版（新标签页）', 'de'), shut);
     head.append(el('div', 'dict-word'), el('button', 'dict-form'), el('div', 'dict-here'), bar);
     head.querySelector('.dict-form').onclick = () => load(now.asked === now.lemma ? now.word : now.lemma);
     card.append(head);
@@ -82,7 +84,7 @@ window.Dict = (() => {
   function show(d) {
     const { word, lemma, zh, keep } = d;
     if (!card) build();
-    now = { word, lemma: lemma || word };
+    now = { word, lemma: lemma || word, d };
     card.querySelector('.dict-here').textContent = zh.length ? `这一句里译作：${zh.join('…')}` : '';
     // (open and clear of the new sentence: it stays where it lies, the word changes)
     if (card.hidden || covers([...keep.de, ...keep.zh])) {
@@ -103,7 +105,7 @@ window.Dict = (() => {
 
   document.addEventListener('wordlookup', (e) => show(e.detail));
   // pressed anywhere else of the reader (the pages' own frames tell app.js instead)
-  document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#dictCard')) close(); }, true);
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#dictCard, #wordCard')) close(); }, true);
   addEventListener('resize', () => close());
   return { close, open: () => !!card && !card.hidden };
 })();

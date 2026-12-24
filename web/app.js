@@ -580,7 +580,7 @@ function onKey(e) {
   if (featureKey(e)) return;                       // search / notes / contents / bookmarks (features.js)
   if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
-  else if (e.key === 'Escape') { if (!window.Dict?.close() && !closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
+  else if (e.key === 'Escape') { if (window.Cards?.open()) Cards.away(); else if (!window.Dict?.close() && !closePops() && !closePanels() && !Zoom.reset(true)) pin(null); }
   else if (e.key === '0') Zoom.reset(true);
   else if (e.key === 'd' || e.key === 'D') {
     const order = ['light', 'dim', 'invert'];
@@ -622,7 +622,7 @@ function setupAutoHide() {
 async function openShelfView() {
   await window.BookAnimReady;
   if (FACE || window.BookAnim?.busy() || S.opening || S.turn.state !== 'idle') return;
-  closePops();
+  closePops(); window.Cards?.away();
   if (window.BookAnim?.shelfOpen()) return;
   await Zoom.reset(true);
   await shutDrawer();
@@ -1164,7 +1164,7 @@ function loadCurl() {
   if (curlLoaded()) return Promise.resolve();
   return (curlLoad ||= new Promise((res, rej) => {
     const el = document.createElement('script');
-    el.src = 'pagecurl.js?v=1798095646';
+    el.src = 'pagecurl.js?v=1798096228';
     el.onload = () => res();
     el.onerror = () => { curlLoad = null; el.remove(); rej(new Error('pagecurl.js not loaded')); };
     document.head.append(el);

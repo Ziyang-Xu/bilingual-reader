@@ -253,6 +253,47 @@ body.theme-dim #dictCard { background: #c4b999; }
 body.theme-invert #dictCard { background: #1e1a15; }
 body.theme-invert .dict-page { filter: invert(1) hue-rotate(180deg) sepia(.12) brightness(.88); mix-blend-mode: screen; }
 
+/* ---------------------------------------------------------------- a word on a card (cards.js): a catalogue card, ruled, its red line, the hole
+   for the drawer's rod */
+#wordCard { position: fixed; z-index: 34; width: 392px; height: 240px; box-sizing: border-box; padding: 13px 20px 10px 22px; border-radius: 2px; color: #2a2016;
+  display: grid; grid-template-rows: 30px 27px auto 1fr 18px; transform: rotate(-.7deg);
+  background: linear-gradient(180deg, transparent 43px, rgba(176, 52, 38, .55) 43px 44px, transparent 44px),
+    repeating-linear-gradient(180deg, transparent 0 21px, rgba(84, 112, 138, .24) 21px 22px) 0 48px / 100% 154px no-repeat, url("img/paper.svg") 0 0 / 300px, linear-gradient(172deg, #f8f1df, #ede2c8);
+  background-blend-mode: normal, normal, multiply, normal;
+  box-shadow: 0 0 0 .5px rgba(96, 70, 34, .5), 0 1px 2px rgba(0, 0, 0, .4), 0 12px 26px rgba(0, 0, 0, .5); transition: transform .5s cubic-bezier(.22, .8, .3, 1), filter .2s; }
+#wordCard[hidden], body.shelf #wordCard, body.face #wordCard { display: none; }
+#wordCard.below { transform: translate(30px, 300px) rotate(5deg); }
+#wordCard.top.below { transform: translate(60px, -320px) rotate(6deg); }
+#wordCard.away { transform: translate(-60px, 320px) rotate(-7deg); transition-timing-function: cubic-bezier(.6, 0, .8, .4); }
+#wordCard.top.away { transform: translate(-90px, -330px) rotate(-6deg); }
+body.theme-dim #wordCard { filter: brightness(.74); }
+body.theme-invert #wordCard { filter: brightness(.5); }
+#wordCard .wc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; white-space: nowrap; overflow: hidden; }
+#wordCard .wc-word { font: 600 21px/28px Baskerville, "Libre Baskerville", Georgia, serif; overflow: hidden; text-overflow: ellipsis; }
+#wordCard .wc-word.none { font: italic 14px/28px "Kaiti SC", "STKaiti", serif; color: #7a6448; }
+#wordCard .wc-as { font: italic 13px/28px Baskerville, Georgia, serif; color: #7a6448; }
+#wordCard .wc-zh { width: 100%; height: 26px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; color: #1c2740; caret-color: #1c2740;
+  font: 18px/26px "Xingkai SC", "HanziPen SC", "Kaiti SC", "STKaiti", cursive; }
+#wordCard .wc-zh::placeholder { color: rgba(90, 72, 46, .5); font-size: 15px; }
+#wordCard p { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; }
+#wordCard .wc-de { font: 14.5px/22px Baskerville, "Libre Baskerville", Georgia, serif; -webkit-line-clamp: 4; max-height: 88px; }
+#wordCard .wc-tr { font: 13px/22px "Kaiti SC", "STKaiti", serif; color: #5c4a34; -webkit-line-clamp: 2; max-height: 44px; }
+#wordCard .wc-w { font: inherit; text-shadow: none; letter-spacing: inherit; color: inherit; background: none; border: 0; box-shadow: none; padding: 0; margin: 0; height: auto; min-width: 0; border-radius: 0; }
+#wordCard button.wc-w { cursor: pointer; }
+#wordCard button.wc-w:hover { box-shadow: inset 0 -1px 0 rgba(40, 32, 22, .6); }
+#wordCard .wc-w.on { box-shadow: inset 0 -1.6px 0 #a8321f; }
+#wordCard:not(.kept) .wc-de { display: block; -webkit-line-clamp: none; max-height: 132px; overflow-y: auto; scrollbar-width: thin; }
+#wordCard.which .wc-de { animation: wc-which .7s; }
+@keyframes wc-which { 30% { background: rgba(168, 50, 31, .16); } }
+#wordCard .wc-foot { grid-row: 5; display: flex; justify-content: space-between; gap: 10px; font: italic 11.5px/18px Baskerville, "Kaiti SC", serif; color: #7a5f3c; white-space: nowrap; }
+#wordCard .wc-src { overflow: hidden; text-overflow: ellipsis; max-width: 44%; }
+#wordCard .wc-say { color: #8c2f1f; }
+#wordCard .wc-btns { position: absolute; right: 12px; bottom: -31px; display: flex; gap: 6px; opacity: 0; transition: opacity .15s; }
+#wordCard:hover .wc-btns, #wordCard:focus-within .wc-btns, #wordCard:not(.kept) .wc-btns { opacity: 1; }
+#wordCard .wc-btns button { height: 25px; padding: 0 11px; font: 12.5px/23px "Songti SC", serif; color: #f6ecd4; background: linear-gradient(180deg, #232a2b, #151a1b); border: 1px solid var(--gold-lo); border-radius: 3px; cursor: pointer; }
+#wordCard .wc-btns button:hover { border-color: var(--gold-hi); color: #fff; }
+#wordCard .wc-hole { position: absolute; left: 50%; bottom: 8px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #100a06, #2a1a12 70%); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .8), 0 0 0 .5px rgba(110, 84, 48, .7); }
+
 /* ---------------------------------------------------------------- notes marks */
 .sent.noted { box-shadow: inset 0 -0.28em 0 rgba(46, 160, 90, .30); }
 .hlrect.noted { box-shadow: inset 0 -4px 0 #bfe6cb; }

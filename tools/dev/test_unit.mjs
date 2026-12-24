@@ -803,4 +803,22 @@ await test('patient fetch: what is read is asked for again when nobody answers; 
   assert.deepEqual(await run(1, 'x', {}, () => Object.assign(new Error('off'), { name: 'AbortError' })), ['AbortError', 1]);
 });
 
+await test('word cards: a sentence taken apart into words, a word freed of its article, the day it is asked, a long sentence cut about its word', () => {
+  const ctx = { document: { getElementById: () => null }, location: { search: '?face=1,1' }, S: { books: [] } };
+  ctx.window = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'web/cards.js'), 'utf8'), ctx);
+  const C = ctx.Cards, words = (t) => C.wordsOf(t).filter((x) => x.word).map((x) => x.t).join('|');
+  for (const t of ['»Tag, du, nun steige nur aus«; und', "L'eau d’une source, aujourd'hui.", '', '…', 'Österreichisch-ungarische 1914']) assert.equal(C.wordsOf(t).map((x) => x.t).join(''), t);
+  assert.equal(words('»Tag, du, nun steige nur aus«; und'), 'Tag|du|nun|steige|nur|aus|und');
+  assert.equal(words('Österreichisch-ungarische 1914 naïve'), 'Österreichisch-ungarische|naïve');
+  assert.deepEqual(["l'eau", 'd’une', "aujourd'hui", "qu'il", 'Wagen', "Hans'", "lui"].map(C.bare), ['eau', 'une', "aujourd'hui", 'il', 'Wagen', 'Hans', 'lui']);
+  assert.deepEqual([['2026-12-24', '2026-12-24'], ['2026-12-20', '2026-12-24'], ['2027-01-01', '2026-12-31'], ['2027-01-02', '2026-12-31'], ['2027-01-08', '2027-01-01'], ['2027-05-01', '2027-01-01']].map(([a, b]) => C.when(a, b)),
+    ['今天', '今天', '明天', '后天', '7 天后', '4 个月后']);
+  const long = `${'Er ging nach Hause, und es war spät. '.repeat(8)}Dann aber, ganz plötzlich, vernahm er eine Stimme.`;
+  assert.equal(C.excerpt('kurz und gut', 'gut'), 'kurz und gut');
+  const cut = C.excerpt(long, 'vernahm');
+  assert.ok(cut.startsWith('… ') && cut.indexOf('vernahm') > 0 && cut.indexOf('vernahm') < 120 && long.endsWith(cut.slice(2)), cut);
+  assert.equal(C.excerpt(long, 'ging'), long);
+});
+
 console.log(`ALL ${passed} JS unit tests passed.`);
